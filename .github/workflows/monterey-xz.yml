@@ -38,6 +38,10 @@ jobs:
           fi
           test ! -d /opt/homebrew/Cellar/xz
           brew tap sclsj/12 "$GITHUB_WORKSPACE"
+          tap_dir="$(brew --repository sclsj/12)"
+          test "$(git -C "$tap_dir" rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C "$tap_dir" remote set-url origin https://github.com/sclsj/homebrew-12.git
+          brew trust sclsj/12
       - name: Build and validate XZ
         shell: bash
         env:
@@ -64,6 +68,31 @@ jobs:
           assert any('arm64_monterey' in item['bottle']['tags'] for item in data.values()), data
           PY
           shasum -a 256 ./*.tar.gz > SHA256SUMS
+      - name: Verify bottle after pouring and relocation
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          cd bottles
+          shasum -a 256 -c SHA256SUMS
+          brew uninstall --ignore-dependencies --force sclsj/12/xz
+          test ! -d /opt/homebrew/Cellar/xz
+          brew trust sclsj/12
+          archives=( "$PWD"/xz--*.arm64_monterey.bottle.tar.gz )
+          test "${#archives[@]}" = 1
+          test -f "${archives[0]}"
+          brew install "${archives[0]}"
+          cd ..
+          prefix="$(brew --prefix sclsj/12/xz)"
+          /usr/bin/python3 scripts/inspect-keg.py "$prefix" --formula xz | tee bottles/xz-poured-audit.json
+          otool -L "$prefix/bin/xz" | tee bottles/xz-poured-linkage.txt
+          if grep -q "@@HOMEBREW_" bottles/xz-poured-linkage.txt; then exit 1; fi
+          grep -E "/opt/homebrew/(opt|Cellar)/xz/" bottles/xz-poured-linkage.txt
+          brew test sclsj/12/xz
+          brew linkage --test sclsj/12/xz
+          test "$(printf 'Monterey relocation smoke test' | "$prefix/bin/xz" -c | "$prefix/bin/xz" -dc)" = 'Monterey relocation smoke test'
       - name: Upload unpublished candidate
         uses: actions/upload-artifact@v4
         with:
