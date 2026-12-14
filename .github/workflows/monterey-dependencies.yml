@@ -51,6 +51,8 @@ jobs:
           test "$(git -C "$tap_dir" rev-parse HEAD)" = "$GITHUB_SHA"
           git -C "$tap_dir" remote set-url origin https://github.com/sclsj/homebrew-12.git
           git -C "$tap_dir" remote -v
+          # Trust the pinned project tap on this disposable CI runner only.
+          brew trust sclsj/12
           brew trust --formula sclsj/12/oniguruma
           brew trust --formula sclsj/12/jq
       - name: Build target oniguruma
@@ -85,6 +87,7 @@ jobs:
           archives=( "$PWD"/oniguruma--*.arm64_monterey.bottle.tar.gz )
           test "${#archives[@]}" = 1
           test -f "${archives[0]}"
+          brew trust sclsj/12
           brew install "${archives[0]}"
           brew list --versions sclsj/12/oniguruma
           cd ..
