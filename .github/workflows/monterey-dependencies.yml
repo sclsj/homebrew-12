@@ -1,0 +1,122 @@
+name: Monterey runtime dependency experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/monterey-dependencies.yml'
+      - 'Formula/jq.rb'
+      - 'Formula/oniguruma.rb'
+      - 'scripts/inspect-keg.py'
+
+permissions:
+  contents: read
+
+jobs:
+  jq:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install native host-only build tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          sw_vers
+          brew config
+          for tool in autoconf automake libtool; do
+            if ! brew list --versions "homebrew/core/$tool"; then
+              brew install "homebrew/core/$tool"
+            fi
+            brew list --versions "homebrew/core/$tool"
+          done
+          for formula in jq oniguruma; do
+            if [ -d "/opt/homebrew/Cellar/$formula" ]; then
+              brew uninstall --ignore-dependencies --force "homebrew/core/$formula"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$formula"
+          done
+          brew tap sclsj/12 "$GITHUB_WORKSPACE"
+      - name: Build target oniguruma
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew trust --formula sclsj/12/oniguruma
+          brew trust --formula sclsj/12/jq
+          brew deps --include-build sclsj/12/oniguruma
+          brew install --build-bottle --verbose sclsj/12/oniguruma
+          mkdir -p "$GITHUB_WORKSPACE/bottles"
+          /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix sclsj/12/oniguruma)" --formula oniguruma | tee bottles/oniguruma-audit.json
+          brew test sclsj/12/oniguruma
+          brew linkage --test sclsj/12/oniguruma
+          cd bottles
+          brew bottle --json --no-rebuild sclsj/12/oniguruma
+          shasum -a 256 ./*.tar.gz > SHA256SUMS
+      - name: Consume the target dependency bottle
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          cd bottles
+          shasum -a 256 -c SHA256SUMS
+          brew uninstall --force sclsj/12/oniguruma
+          test ! -d /opt/homebrew/Cellar/oniguruma
+          archives=( "$PWD"/oniguruma--*.arm64_monterey.bottle.tar.gz )
+          test "${#archives[@]}" = 1
+          test -f "${archives[0]}"
+          brew install "${archives[0]}"
+          brew list --versions sclsj/12/oniguruma
+          cd ..
+          /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix sclsj/12/oniguruma)" --formula oniguruma | tee bottles/oniguruma-poured-audit.json
+          brew test sclsj/12/oniguruma
+          brew linkage --test sclsj/12/oniguruma
+      - name: Build jq using the poured target library
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew deps --include-build sclsj/12/jq
+          brew install --build-bottle --verbose sclsj/12/jq
+          /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix sclsj/12/jq)" --formula jq --allow-dep oniguruma | tee bottles/jq-audit.json
+          /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix sclsj/12/oniguruma)" --formula oniguruma | tee bottles/oniguruma-final-audit.json
+          grep -q '/opt/homebrew/opt/oniguruma/' bottles/jq-audit.json
+          brew test sclsj/12/jq
+          brew linkage --test sclsj/12/jq
+          test "$(printf '"abc123"' | "$(brew --prefix sclsj/12/jq)/bin/jq" -r 'match("[0-9]+").string')" = 123
+          cd bottles
+          brew bottle --json --no-rebuild sclsj/12/jq
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          archives = list(Path('.').glob('*.arm64_monterey.bottle*.tar.gz'))
+          metadata = list(Path('.').glob('*.arm64_monterey.bottle.json'))
+          assert len(archives) == len(metadata) == 2, (archives, metadata)
+          for path in metadata:
+              data = json.loads(path.read_text())
+              assert any('arm64_monterey' in item['bottle']['tags'] for item in data.values()), data
+          PY
+          shasum -a 256 ./*.tar.gz > SHA256SUMS
+      - name: Upload unpublished candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-jq-oniguruma-arm64-monterey
+          path: bottles/
+          if-no-files-found: error
+          retention-days: 14
