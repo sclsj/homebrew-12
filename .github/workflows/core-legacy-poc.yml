@@ -1,0 +1,169 @@
+name: Official core identity and legacy client experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/core-legacy-poc.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  xz:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
+      LEGACY_BREW: '4.4.17'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare official core identity at pinned revision
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          sw_vers
+          brew --version
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then
+            /usr/bin/git -C "$core" init
+          fi
+          if /usr/bin/git -C "$core" remote get-url origin; then
+            /usr/bin/git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            /usr/bin/git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$CURRENT_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$CURRENT_CORE"
+          brew trust homebrew/core
+          if [ -d /opt/homebrew/Cellar/xz ]; then
+            brew uninstall --ignore-dependencies --force homebrew/core/xz
+          fi
+          test ! -d /opt/homebrew/Cellar/xz
+          mkdir -p "$GITHUB_WORKSPACE/bottles"
+          /usr/bin/python3 - "$core/Formula/x/xz.rb" "$GITHUB_WORKSPACE/bottles/xz-client.rb" <<'PY'
+          import re, sys
+          from pathlib import Path
+          path, client = map(Path, sys.argv[1:])
+          original = path.read_text()
+          text, count = re.subn(r'\n  bottle do\n.*?\n  end\n', '\n', original, count=1, flags=re.S)
+          assert count == 1
+          # Keep source/build instructions identical, but remove the modern-only
+          # metadata field and use an older assertion supported by Brew 4.
+          text, count = re.subn(r'^  compatibility_version \d+\n', '', text, flags=re.M)
+          assert count == 1
+          text = text.replace('refute_path_exists path', 'refute_predicate path, :exist?')
+          path.write_text(text)
+          client.write_text(text)
+          PY
+          /usr/bin/git -C "$core" diff -- Formula/x/xz.rb
+      - name: Build and bottle official core package
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew config
+          brew install --build-bottle --verbose homebrew/core/xz
+          /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix homebrew/core/xz)" --formula xz | tee bottles/xz-audit.json
+          brew test homebrew/core/xz
+          brew linkage --test homebrew/core/xz
+          cd bottles
+          brew bottle --json --no-rebuild --root-url=http://127.0.0.1:8765 homebrew/core/xz
+          /usr/bin/python3 - <<'PY'
+          import json, hashlib, shutil
+          from pathlib import Path
+          j, = Path('.').glob('*.arm64_monterey.bottle.json')
+          data = json.loads(j.read_text())
+          assert set(data) == {'xz'} or set(data) == {'homebrew/core/xz'}, data.keys()
+          entry = next(iter(data.values()))['bottle']['tags']['arm64_monterey']
+          archive = Path(entry['local_filename'])
+          sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+          assert sha == entry['sha256'], entry
+          assert entry['cellar'] in (':any', 'any', ':any_skip_relocation', 'any_skip_relocation'), entry
+          cellar = ':' + entry['cellar'].lstrip(':')
+          name = entry['filename']
+          assert Path(name).name == name and '/' not in name
+          server = Path('serve')
+          server.mkdir()
+          shutil.copyfile(archive, server / name)
+          # Some old clients choose a differently escaped filename.
+          if name != archive.name:
+              shutil.copyfile(archive, server / archive.name)
+          recipe = Path('xz-client.rb')
+          text = recipe.read_text()
+          block = ('  bottle do\n'
+                   '    root_url "http://127.0.0.1:8765"\n'
+                   f'    sha256 cellar: {cellar}, arm64_monterey: "{sha}"\n'
+                   '  end\n\n')
+          assert '  deny_network_access!' in text
+          recipe.write_text(text.replace('  deny_network_access!', block + '  deny_network_access!', 1))
+          print(recipe.read_text())
+          PY
+          brew uninstall --ignore-dependencies --force homebrew/core/xz
+          test ! -d /opt/homebrew/Cellar/xz
+      - name: Switch disposable runner to legacy client and historical core
+        shell: bash
+        run: |
+          set -euxo pipefail
+          core="/opt/homebrew/Library/Taps/homebrew/homebrew-core"
+          /usr/bin/git -C "$core" restore Formula/x/xz.rb
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$LEGACY_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$LEGACY_CORE"
+          cp bottles/xz-client.rb "$core/Formula/x/xz.rb"
+          # Use published 4.4.17 release, not the unavailable local dirty commit.
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git "refs/tags/$LEGACY_BREW"
+          /usr/bin/git -C /opt/homebrew checkout --detach FETCH_HEAD
+          /opt/homebrew/bin/brew --version
+      - name: Install via normal formula name with legacy brew
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew config
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory bottles/serve > bottles/http.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in {1..20}; do
+            if /usr/bin/curl -fsS http://127.0.0.1:8765/ >/dev/null; then break; fi
+            sleep 1
+          done
+          brew info --json=v2 homebrew/core/xz > bottles/legacy-formula.json
+          brew install --force-bottle xz 2>&1 | tee bottles/legacy-install.log
+          grep -E 'Pouring .*arm64_monterey' bottles/legacy-install.log
+          prefix="$(brew --prefix xz)"
+          test "$("$prefix/bin/xz" --version | head -1)" = 'xz (XZ Utils) 5.8.5'
+          /usr/bin/python3 scripts/inspect-keg.py "$prefix" --formula xz | tee bottles/legacy-poured-audit.json
+          test "$(printf 'legacy client bottle test' | "$prefix/bin/xz" -c | "$prefix/bin/xz" -dc)" = 'legacy client bottle test'
+          grep -E 'GET .*\.tar\.gz.* 200' bottles/http.log
+          brew list --versions xz
+      - name: Upload experimental artifacts and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-core-xz-legacy-client
+          path: |
+            bottles/*.json
+            bottles/*.log
+            bottles/*.rb
+            bottles/*.tar.gz
+          if-no-files-found: warn
+          retention-days: 14
