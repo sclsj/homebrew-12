@@ -1,0 +1,93 @@
+name: Monterey bottle proof of concept
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/monterey-poc.yml'
+      - 'Formula/hello.rb'
+
+permissions:
+  contents: read
+
+jobs:
+  hello:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record native host and toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          sw_vers
+          xcode-select -p
+          xcrun clang --version
+          xcrun --show-sdk-version
+          brew --version
+          git -C "$(brew --repository)" rev-parse HEAD
+          brew config
+          brew tap sclsj/12 "$GITHUB_WORKSPACE"
+          git -C "$(brew --repository sclsj/12)" rev-parse HEAD
+      - name: Build experimental Monterey bottle
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew config
+          brew deps --include-build sclsj/12/hello
+          brew install --build-bottle --verbose sclsj/12/hello
+          exe="$(brew --prefix sclsj/12/hello)/bin/hello"
+          file "$exe"
+          test "$(lipo -archs "$exe")" = arm64
+          vtool -show-build "$exe" | tee "$RUNNER_TEMP/hello-build.txt"
+          otool -L "$exe" | tee "$RUNNER_TEMP/hello-linkage.txt"
+          python3 - "$RUNNER_TEMP/hello-build.txt" "$RUNNER_TEMP/hello-linkage.txt" <<'PY'
+          import re, sys
+          from pathlib import Path
+          build, linkage = (Path(p).read_text() for p in sys.argv[1:])
+          versions = re.findall(r'^\s*minos\s+([0-9.]+)', build, re.M)
+          assert versions, "Missing LC_BUILD_VERSION minimum OS"
+          for version in versions:
+              assert tuple(map(int, version.split('.'))) <= (12, 0, 0), version
+          assert re.search(r'^\s*platform\s+MACOS\s*$', build, re.M), build
+          for line in linkage.splitlines()[1:]:
+              path = line.strip().split(' (', 1)[0]
+              assert path.startswith(('/usr/lib/', '/System/Library/')), path
+          PY
+          brew test sclsj/12/hello
+          brew linkage --test sclsj/12/hello
+          mkdir -p "$GITHUB_WORKSPACE/bottles"
+          cd "$GITHUB_WORKSPACE/bottles"
+          brew bottle --json --no-rebuild sclsj/12/hello
+          ls -lah
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          archives = list(Path('.').glob('*.arm64_monterey.bottle*.tar.gz'))
+          metadata = list(Path('.').glob('*.arm64_monterey.bottle.json'))
+          assert len(archives) == len(metadata) == 1, (archives, metadata)
+          data = json.loads(metadata[0].read_text())
+          assert any('arm64_monterey' in item['bottle']['tags'] for item in data.values()), data
+          PY
+          cp "$RUNNER_TEMP/hello-build.txt" "$RUNNER_TEMP/hello-linkage.txt" .
+          shasum -a 256 ./*.tar.gz > SHA256SUMS
+      - name: Upload unpublished candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-hello-arm64-monterey
+          path: bottles/
+          if-no-files-found: error
+          retention-days: 14
