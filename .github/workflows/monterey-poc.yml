@@ -47,6 +47,7 @@ jobs:
         run: |
           set -euxo pipefail
           brew config
+          brew trust --formula sclsj/12/hello
           brew deps --include-build sclsj/12/hello
           brew install --build-bottle --verbose sclsj/12/hello
           exe="$(brew --prefix sclsj/12/hello)/bin/hello"
