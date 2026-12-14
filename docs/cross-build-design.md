@@ -24,3 +24,9 @@ Homebrew's macOS SDK locator prefers an installed matching SDK, falling back to 
 5. Only after explicit readiness, migrate to the homebrew/core identity using the user's fork as the core remote. Preserve the frozen local revision until verified; maintain a separate generated branch with consistent bottle metadata and verified dependencies. Never claim an upstream bottle checksum for a custom bottle.
 
 No automatic publication is enabled.
+
+## December 14 validation results
+- User ran XZ 5.8.5 on their actual Monterey machine using the candidate from run 49246819151. Direct extraction initially failed because the binary retained the Homebrew Cellar relocation placeholder and dyld selected system liblzma. With DYLD_LIBRARY_PATH scoped to the extracted keg's lib directory, xz and liblzma both reported 5.8.5, compression/decompression returned the expected string, and DYLD_PRINT_LIBRARIES confirmed the candidate liblzma was loaded. This is real Monterey smoke-test evidence, not a full native bottle-pour or exhaustive runtime test.
+- Run 49250045072: XZ passed uninstall, local bottle pour, post-pour recursive Mach-O audit, relocation checks, linkage tests and compression round trip on macOS 15. This is a different build artifact from the one tested locally.
+- Run 49249998416: official Sequoia bottles of m4, autoconf, automake and libtool were used as host build tools. Target Oniguruma was built, checked, bottled, removed, poured and checked again. jq was built against that poured library; audit verified libonig linkage, and regex and formula tests passed. Both candidate bottles uploaded. Neither has yet been runtime-tested on real Monterey.
+- Trust issue resolved experimentally by canonicalizing the tap remote and explicitly trusting the pinned project tap on disposable CI runners. No global trust disablement.
