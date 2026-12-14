@@ -11,7 +11,7 @@ class Hello < Formula
   def install
     ENV.append "LDFLAGS", "-liconv" if OS.mac?
 
-    system "./configure", "--disable-dependency-tracking", *std_configure_args
+    system "./configure", "--disable-dependency-tracking", "--disable-nls", *std_configure_args
     system "make", "install"
   end
 
