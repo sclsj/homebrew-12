@@ -1,0 +1,73 @@
+name: Monterey shared-library experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/monterey-xz.yml'
+      - 'Formula/xz.rb'
+      - 'scripts/inspect-keg.py'
+permissions:
+  contents: read
+jobs:
+  xz:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+      HOMEBREW_FORCE_BREWED_CURL: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare ephemeral runner
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          sw_vers
+          xcrun clang --version
+          brew config
+          if [ -d /opt/homebrew/Cellar/xz ]; then
+            brew uninstall --ignore-dependencies --force homebrew/core/xz
+          fi
+          test ! -d /opt/homebrew/Cellar/xz
+          brew tap sclsj/12 "$GITHUB_WORKSPACE"
+      - name: Build and validate XZ
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew trust --formula sclsj/12/xz
+          brew deps --include-build sclsj/12/xz
+          brew install --build-bottle --verbose sclsj/12/xz
+          mkdir -p "$GITHUB_WORKSPACE/bottles"
+          /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix sclsj/12/xz)" --formula xz | tee bottles/xz-audit.json
+          brew test sclsj/12/xz
+          brew linkage --test sclsj/12/xz
+          cd bottles
+          brew bottle --json --no-rebuild sclsj/12/xz
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          archives = list(Path('.').glob('*.arm64_monterey.bottle*.tar.gz'))
+          metadata = list(Path('.').glob('*.arm64_monterey.bottle.json'))
+          assert len(archives) == len(metadata) == 1, (archives, metadata)
+          data = json.loads(metadata[0].read_text())
+          assert any('arm64_monterey' in item['bottle']['tags'] for item in data.values()), data
+          PY
+          shasum -a 256 ./*.tar.gz > SHA256SUMS
+      - name: Upload unpublished candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-xz-arm64-monterey
+          path: bottles/
+          if-no-files-found: error
+          retention-days: 14
