@@ -47,6 +47,12 @@ jobs:
             test ! -d "/opt/homebrew/Cellar/$formula"
           done
           brew tap sclsj/12 "$GITHUB_WORKSPACE"
+          tap_dir="$(brew --repository sclsj/12)"
+          test "$(git -C "$tap_dir" rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C "$tap_dir" remote set-url origin https://github.com/sclsj/homebrew-12.git
+          git -C "$tap_dir" remote -v
+          brew trust --formula sclsj/12/oniguruma
+          brew trust --formula sclsj/12/jq
       - name: Build target oniguruma
         shell: bash
         env:
