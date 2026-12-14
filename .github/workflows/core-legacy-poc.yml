@@ -91,12 +91,14 @@ jobs:
           j, = Path('.').glob('*.arm64_monterey.bottle.json')
           data = json.loads(j.read_text())
           assert set(data) == {'xz'} or set(data) == {'homebrew/core/xz'}, data.keys()
-          entry = next(iter(data.values()))['bottle']['tags']['arm64_monterey']
+          bottle = next(iter(data.values()))['bottle']
+          entry = bottle['tags']['arm64_monterey']
           archive = Path(entry['local_filename'])
           sha = hashlib.sha256(archive.read_bytes()).hexdigest()
           assert sha == entry['sha256'], entry
-          assert entry['cellar'] in (':any', 'any', ':any_skip_relocation', 'any_skip_relocation'), entry
-          cellar = ':' + entry['cellar'].lstrip(':')
+          raw_cellar = entry.get('cellar', bottle.get('cellar'))
+          assert raw_cellar in (':any', 'any', ':any_skip_relocation', 'any_skip_relocation'), raw_cellar
+          cellar = ':' + raw_cellar.lstrip(':')
           name = entry['filename']
           assert Path(name).name == name and '/' not in name
           server = Path('serve')
@@ -147,7 +149,7 @@ jobs:
             sleep 1
           done
           brew info --json=v2 homebrew/core/xz > bottles/legacy-formula.json
-          brew install --force-bottle xz 2>&1 | tee bottles/legacy-install.log
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install xz 2>&1 | tee bottles/legacy-install.log
           grep -E 'Pouring .*arm64_monterey' bottles/legacy-install.log
           prefix="$(brew --prefix xz)"
           test "$("$prefix/bin/xz" --version | head -1)" = 'xz (XZ Utils) 5.8.5'
