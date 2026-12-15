@@ -1,0 +1,23 @@
+name: Build infrastructure unit tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/infrastructure-tests.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dependency planner regression tests
+        run: python3 tests/test-planner.py -v
+      - name: Cache index regression tests
+        run: python3 tests/test-cache.py -v
