@@ -24,6 +24,10 @@ jobs:
       HOMEBREW_NO_ANALYTICS: '1'
       HOMEBREW_NO_EMOJI: '1'
       HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
       CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
       CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
       LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
@@ -56,6 +60,8 @@ jobs:
           cmake --version
           otool -L "$(command -v cmake)"
           mkdir -p bottles/recipes
+          /usr/bin/curl --version
+          brew config
       - name: Resolve real target metadata and check dependency plan
         shell: bash
         env:
@@ -83,7 +89,10 @@ jobs:
         run: |
           set -euxo pipefail
           core="$(brew --repository homebrew/core)"
-          for formula in xz lz4 zstd; do
+          # Fetch before changing the runner's installed native libraries.
+          brew fetch --build-from-source xz lz4 zstd
+          order="$(/usr/bin/python3 -c 'import json; print(" ".join(n for layer in json.load(open("bottles/build-plan.json"))["layers"] for n in layer))')"
+          for formula in $order; do
             recipe="$core/Formula/$(printf %.1s "$formula")/$formula.rb"
             cp "$recipe" "bottles/recipes/$formula.rb"
             /usr/bin/python3 - "$recipe" <<'PY'
@@ -119,24 +128,80 @@ jobs:
           grep -E '/opt/homebrew/(opt|Cellar)/xz/' bottles/zstd-poured-audit.json
           grep -E '/opt/homebrew/(opt|Cellar)/lz4/' bottles/zstd-poured-audit.json
           brew test zstd
-      - name: Switch to legacy client and historical core
+      - name: Upload verified build candidates for a separate runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-compression-build
+          path: bottles/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload diagnostics if build failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-compression-build-failure
+          path: bottles/
+          if-no-files-found: warn
+          retention-days: 14
+  legacy:
+    needs: compression
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
+      LEGACY_BREW: '4.4.17'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-compression-build
+          path: bottles
+      - name: Prepare legacy core and client on a fresh runner
         shell: bash
         run: |
           set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          /usr/bin/curl --version
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then /usr/bin/git -C "$core" init; fi
+          if /usr/bin/git -C "$core" remote get-url origin; then
+            /usr/bin/git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            /usr/bin/git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$CURRENT_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          brew trust homebrew/core
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$LEGACY_CORE"
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git "refs/tags/$LEGACY_BREW"
+          legacy_brew="$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)"
           for formula in zstd lz4 xz; do
-            brew uninstall --ignore-dependencies --force "$formula"
+            if [ -d "/opt/homebrew/Cellar/$formula" ]; then
+              brew uninstall --ignore-dependencies --force "$formula"
+            fi
             test ! -d "/opt/homebrew/Cellar/$formula"
           done
-          core="/opt/homebrew/Library/Taps/homebrew/homebrew-core"
-          /usr/bin/git -C "$core" restore Formula/x/xz.rb Formula/l/lz4.rb Formula/z/zstd.rb
-          /usr/bin/git -C "$core" fetch --depth=1 origin "$LEGACY_CORE"
-          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          /usr/bin/git -C "$core" checkout --detach "$LEGACY_CORE"
           test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$LEGACY_CORE"
           for formula in xz lz4 zstd; do
             cp "bottles/$formula-client.rb" "$core/Formula/$(printf %.1s "$formula")/$formula.rb"
           done
-          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git "refs/tags/$LEGACY_BREW"
-          /usr/bin/git -C /opt/homebrew checkout --detach FETCH_HEAD
+          /usr/bin/git -C /opt/homebrew checkout --detach "$legacy_brew"
           brew --version
       - name: Legacy client resolves and installs the complete chain
         shell: bash
