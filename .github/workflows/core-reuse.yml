@@ -97,6 +97,16 @@ jobs:
           assert plan["layers"] == [["lz4", "lzo", "xz"], ["zstd"], ["squashfs"]], plan
           PY
           brew fetch --build-from-source squashfs
+          # Download registry blob before touching any native library. Pin the
+          # digest from the exact core recipe; do not depend on mutable tags.
+          lzo_sha=e16072e8ef7a8810284ccea232a7333a2b620367814b133a455217d22e89ae8e
+          grep -E "arm64_monterey: *\"$lzo_sha\"" "$(brew --repository homebrew/core)/Formula/l/lzo.rb"
+          mkdir -p previous/official
+          /usr/bin/curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+            --header 'Authorization: Bearer QQ==' \
+            "https://ghcr.io/v2/homebrew/core/lzo/blobs/sha256:$lzo_sha" \
+            --output previous/official/lzo--2.10.arm64_monterey.bottle.tar.gz
+          printf '%s  %s\n' "$lzo_sha" previous/official/lzo--2.10.arm64_monterey.bottle.tar.gz | shasum -a 256 -c -
       - name: Pour previous custom bottles and official Monterey LZO
         shell: bash
         env:
@@ -110,7 +120,7 @@ jobs:
             fi
             test ! -d "/opt/homebrew/Cellar/$formula"
           done
-          brew install --force-bottle lzo 2>&1 | tee bottles/lzo-install.log
+          brew install "$PWD/previous/official/lzo--2.10.arm64_monterey.bottle.tar.gz" 2>&1 | tee bottles/lzo-install.log
           grep -E 'Pouring .*arm64_monterey' bottles/lzo-install.log
           for formula in lz4 xz zstd; do
             archives=( "$PWD"/previous/"$formula"--*.arm64_monterey.bottle.tar.gz )
