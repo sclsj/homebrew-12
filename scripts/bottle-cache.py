@@ -13,7 +13,7 @@ from pathlib import Path
 
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 FIELDS = {"formula", "version", "recipe_sha256", "build_policy_sha256",
-          "target", "prefix", "brew_revision", "compiler", "sdk",
+          "target", "prefix", "brew_revision", "compiler", "sdk", "host_os",
           "host_tools", "runtime_bottles"}
 
 def digest(value):
@@ -57,7 +57,7 @@ def register(index, inputs, archive, expected_sha):
     actual = sha256_file(archive)
     if actual != digest(expected_sha):
         raise ValueError("Archive checksum mismatch")
-    entry = {"inputs": inputs, "sha256": actual, "size": archive.stat().st_size}
+    entry = {"inputs": json.loads(canonical(inputs)), "sha256": actual, "size": archive.stat().st_size}
     if key in index and index[key] != entry:
         raise ValueError("Conflicting output for existing build key")
     index[key] = entry
