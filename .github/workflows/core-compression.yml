@@ -1,0 +1,187 @@
+name: Official core compression dependency chain
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/core-compression.yml'
+      - 'scripts/legacy-formula.py'
+      - 'scripts/plan-dependencies.py'
+      - 'scripts/inspect-keg.py'
+      - 'tests/test-planner.py'
+permissions:
+  contents: read
+jobs:
+  compression:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
+      LEGACY_BREW: '4.4.17'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out pinned core and prepare native build tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          sw_vers
+          brew --version
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then /usr/bin/git -C "$core" init; fi
+          if /usr/bin/git -C "$core" remote get-url origin; then
+            /usr/bin/git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            /usr/bin/git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$CURRENT_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$CURRENT_CORE"
+          brew trust homebrew/core
+          if ! brew list --versions cmake; then brew install cmake; fi
+          cmake --version
+          otool -L "$(command -v cmake)"
+          mkdir -p bottles/recipes
+      - name: Resolve real target metadata and check dependency plan
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew info --json=v2 homebrew/core/xz homebrew/core/lz4 homebrew/core/zstd > bottles/target-metadata.json
+          /usr/bin/python3 scripts/plan-dependencies.py bottles/target-metadata.json zstd | tee bottles/build-plan.json
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("bottles/build-plan.json").read_text())
+          assert data["target_dependencies"] == {"xz": [], "lz4": [], "zstd": ["lz4", "xz"]}, data
+          assert data["layers"] == [["lz4", "xz"], ["zstd"]], data
+          assert "cmake" in data["host_tool_candidates"], data
+          assert not data["dual_role_candidates"], data
+          PY
+      - name: Build and pour target packages in dependency order
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          core="$(brew --repository homebrew/core)"
+          for formula in xz lz4 zstd; do
+            recipe="$core/Formula/$(printf %.1s "$formula")/$formula.rb"
+            cp "$recipe" "bottles/recipes/$formula.rb"
+            /usr/bin/python3 - "$recipe" <<'PY'
+          import re, sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          source, n = re.subn(r'\n  bottle do\n.*?\n  end\n', '\n', p.read_text(), count=1, flags=re.S)
+          assert n == 1
+          p.write_text(source)
+          PY
+            if [ -d "/opt/homebrew/Cellar/$formula" ]; then
+              brew uninstall --ignore-dependencies --force "homebrew/core/$formula"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$formula"
+            brew install --build-bottle --verbose "homebrew/core/$formula"
+            dep_args=()
+            if [ "$formula" = zstd ]; then dep_args=(--allow-dep xz --allow-dep lz4); fi
+            /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix "$formula")" --formula "$formula" "${dep_args[@]}" | tee "bottles/$formula-audit.json"
+            brew test "$formula"
+            brew linkage --test "$formula"
+            (cd bottles && brew bottle --json --no-rebuild --root-url=http://127.0.0.1:8765 "$formula")
+            metadata=( bottles/"$formula"--*.arm64_monterey.bottle.json )
+            archive=( "$PWD"/bottles/"$formula"--*.arm64_monterey.bottle.tar.gz )
+            test "${#metadata[@]}" = 1
+            test "${#archive[@]}" = 1
+            /usr/bin/python3 scripts/legacy-formula.py "bottles/recipes/$formula.rb" "${metadata[0]}" "bottles/$formula-client.rb" --root-url http://127.0.0.1:8765
+            brew uninstall --ignore-dependencies --force "$formula"
+            test ! -d "/opt/homebrew/Cellar/$formula"
+            brew install "${archive[0]}"
+            /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix "$formula")" --formula "$formula" "${dep_args[@]}" | tee "bottles/$formula-poured-audit.json"
+            brew linkage --test "$formula"
+          done
+          grep -E '/opt/homebrew/(opt|Cellar)/xz/' bottles/zstd-poured-audit.json
+          grep -E '/opt/homebrew/(opt|Cellar)/lz4/' bottles/zstd-poured-audit.json
+          brew test zstd
+      - name: Switch to legacy client and historical core
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for formula in zstd lz4 xz; do
+            brew uninstall --ignore-dependencies --force "$formula"
+            test ! -d "/opt/homebrew/Cellar/$formula"
+          done
+          core="/opt/homebrew/Library/Taps/homebrew/homebrew-core"
+          /usr/bin/git -C "$core" restore Formula/x/xz.rb Formula/l/lz4.rb Formula/z/zstd.rb
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$LEGACY_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$LEGACY_CORE"
+          for formula in xz lz4 zstd; do
+            cp "bottles/$formula-client.rb" "$core/Formula/$(printf %.1s "$formula")/$formula.rb"
+          done
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git "refs/tags/$LEGACY_BREW"
+          /usr/bin/git -C /opt/homebrew checkout --detach FETCH_HEAD
+          brew --version
+      - name: Legacy client resolves and installs the complete chain
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+        run: |
+          set -euxo pipefail
+          brew config
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory bottles/serve > bottles/http.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in {1..20}; do
+            if /usr/bin/curl -fsS http://127.0.0.1:8765/ >/dev/null; then break; fi
+            sleep 1
+          done
+          brew info --json=v2 xz lz4 zstd > bottles/legacy-metadata.json
+          brew install zstd 2>&1 | tee bottles/legacy-install.log
+          for formula in xz lz4 zstd; do
+            grep -E "GET /$formula-.*arm64_monterey.*tar.gz.* 200" bottles/http.log
+            dep_args=()
+            if [ "$formula" = zstd ]; then dep_args=(--allow-dep xz --allow-dep lz4); fi
+            /usr/bin/python3 scripts/inspect-keg.py "$(brew --prefix "$formula")" --formula "$formula" "${dep_args[@]}" | tee "bottles/$formula-legacy-audit.json"
+          done
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for name in ("xz", "lz4", "zstd"):
+              metadata, = Path("bottles").glob(f"{name}--*.arm64_monterey.bottle.json")
+              entry = next(iter(json.loads(metadata.read_text()).values()))
+              version = entry["formula"]["pkg_version"]
+              receipt = json.loads((Path("/opt/homebrew/Cellar") / name / version / "INSTALL_RECEIPT.json").read_text())
+              assert receipt["poured_from_bottle"], (name, receipt)
+          PY
+          prefix="$(brew --prefix zstd)"
+          for format in zstd xz lz4; do
+            test "$(printf 'legacy dependency chain test' | "$prefix/bin/zstd" --format="$format" -c | "$prefix/bin/zstd" -dc)" = 'legacy dependency chain test'
+          done
+          brew list --versions xz lz4 zstd
+      - name: Upload candidate artifacts and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-core-compression-chain
+          path: |
+            bottles/*.json
+            bottles/*.log
+            bottles/*.rb
+            bottles/*.tar.gz
+          if-no-files-found: warn
+          retention-days: 14
