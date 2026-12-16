@@ -157,6 +157,77 @@ class Routing(unittest.TestCase):
             self.assertEqual(run("-C",partial,"cat-file","blob",rev+":"+path,env=env),payload)
             self.assertEqual(m.load_git(partial,rev,path),payload)
 
+    def exact_legacy_sources(self):
+        self.rev=m.LEGACY4417_DSL_CORE
+        self.lock["core_revision"]=self.rev
+        self.data["inventory"]["core_revision"]=self.rev
+        self.data["catalog"]["core_revision"]=self.rev
+        for row in self.data["catalog"]["formulae"]:
+            row["tap_git_head"]=self.rev
+        fixture=Path(__file__).with_name("fixtures")/"reviewed-leaf-legacy-dsl"
+        cases={
+            "ade":("0.1.2e","https://github.com/opencv/ade/archive/refs/tags/v0.1.2e.tar.gz",
+                   "107711887d413127955d64a0e42974ec379c1ebb81832c79a21a9e3a2110e4bf"),
+            "googletest":("1.18.0","https://github.com/google/googletest/archive/refs/tags/v1.18.0.tar.gz",
+                          "6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5"),
+            "primesieve":("13.0","https://github.com/kimwalisch/primesieve/archive/refs/tags/v13.0.tar.gz",
+                          "e671f2925cc30efbdee3849bb6a8dacfe6b3402955e307577590091f7dbf811d"),
+            "asyncplusplus":("1.2","https://github.com/Amanieu/asyncplusplus/archive/refs/tags/v1.2.tar.gz",
+                            "0711c8db231bf3eb1066400f49ed73b5c3211a10eb3b8c3e64da3d5fdee8a4bf"),
+        }
+        for name,(version,url,source) in cases.items():
+            self.add(name)
+            item=self.lock["recipes"][name]
+            raw=(fixture/(name+".rb")).read_bytes()
+            sha=m.p.digest(raw)
+            if name in m.LEGACY4417_DSL_PINS:
+                self.assertEqual(m.LEGACY4417_DSL_PINS[name],(item["path"],sha))
+                # An evidence assertion about the matched exact immutable
+                # fixture only; no lookalike source scanning in the router.
+                declaration=b"  compatibility_version "+(b"2" if name=="primesieve" else b"1")
+                self.assertIn(declaration,raw.split(b"  bottle do",1)[0].splitlines())
+            self.raw[item["path"]]=raw
+            item.update(version=version,source_url=url,source_sha256=source,recipe_sha256=sha)
+            row=self.data["catalog"]["formulae"][-1]
+            row.update(ruby_source_checksum={"sha256":sha},versions={"stable":version},
+                       build_dependencies=["cmake"],urls={"stable":{"url":url,"checksum":source}})
+
+    def replace_measured_recipe(self,name,raw):
+        review=self.lock["recipes"][name]
+        sha=m.p.digest(raw)
+        self.raw[review["path"]]=raw
+        review["recipe_sha256"]=sha
+        row=next(row for row in self.data["catalog"]["formulae"] if row["name"]==name)
+        row["ruby_source_checksum"]={"sha256":sha}
+
+    def test_exact_brew4417_route_preserves_host_only_control(self):
+        self.exact_legacy_sources()
+        result=self.run_routing()
+        self.assertEqual(result["routes"][m.LEGACY4417_DSL_ROUTE],["ade","googletest","primesieve"])
+        self.assertEqual(result["per_formula"]["asyncplusplus"]["route"],"nonleaf-or-special-requirement-review")
+        self.assertFalse(result["build_or_publication_authorized"])
+
+    def test_lookalikes_or_version_drift_do_not_inherit_hold(self):
+        self.exact_legacy_sources()
+        path=self.lock["recipes"]["ade"]["path"]
+        original=self.raw[path]
+        self.raw[path]=original+b"# modified after review\n"
+        self.assertEqual(self.run_routing()["per_formula"]["ade"]["route"],"stale-core-recipe-or-version")
+        for replacement in (
+            b"  # compatibility_version 1",
+            b'  desc "compatibility_version 1"',
+            b"  desc <<~DESC\n  compatibility_version 1\n  DESC",
+        ):
+            with self.subTest(replacement=replacement):
+                self.replace_measured_recipe("ade",original.replace(b"  compatibility_version 1",replacement))
+                self.assertEqual(self.run_routing()["per_formula"]["ade"]["route"],"nonleaf-or-special-requirement-review")
+
+    def test_proven_hold_does_not_override_existing_suppression(self):
+        self.exact_legacy_sources()
+        self.data["quarantine"]["observations"].append(
+            {"target":m.p.TARGET,"formula":"ade","state":"quarantined-fixture"})
+        self.assertEqual(self.run_routing()["per_formula"]["ade"]["route"],"suppressed-quarantined")
+
     def test_input_hash_or_recipe_byte_drift(self):
         data=self.inputs()
         self.lock["input_sha256"]["reservations"]="f"*64

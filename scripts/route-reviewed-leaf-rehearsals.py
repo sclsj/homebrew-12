@@ -25,6 +25,19 @@ LOCK_KEYS={"schema","mode","target","core_revision","brew_sha","catalog_run_id",
 INPUTS=("inventory","catalog","evidence","quarantine","reservations")
 OFFICIAL="https://ghcr.io/v2/homebrew/core"
 
+# Independently reviewed exact Core recipes with an active, unconditional
+# class-body compatibility_version declaration. Brew 4.4.17
+# (55f399c10dc7e6cc07497bdfccdecc96329e3b57) cannot evaluate this DSL.
+# This is a bounded fact table, not a grep-based Ruby parser. Unknown
+# recipes keep their existing routes and still need the ordinary rehearsal.
+LEGACY4417_DSL_CORE="a3533922a798949706845bbaf0a03f642ef1f7da"
+LEGACY4417_DSL_PINS={
+    "ade":("Formula/a/ade.rb","14cc8fa0b09c402c4fb61e2190c60f993eddaf49be8a55c843298471d7dbc00c"),
+    "googletest":("Formula/g/googletest.rb","703c197ab2a936fc7e0a50a0462fb23f3facbd9c8e8df5c1283acf0b2e2048f1"),
+    "primesieve":("Formula/p/primesieve.rb","cd5fc005d1c3f319389036b112d88ce3dece57c3e1de7375d14814c6f0c1ccf9"),
+}
+LEGACY4417_DSL_ROUTE="unsupported-brew-4.4.17-dsl-compatibility-version"
+
 
 def need(ok,code):
     if not ok:
@@ -136,12 +149,20 @@ def routing(lock, inputs, read_recipe):
             output[name]={"route":"missing-measured-brew-row"}
             continue
         g=graph[name]
-        if g["target_dependencies"] or g["host_tools"] or g["manual_flags"]:
+        # The catalog's Brew pin describes measurement, not the separate
+        # standard Brew 4.4.17 rehearsal. Surface this proven earlier blocker
+        # for the three exact pins even if they also have a host-only tool.
+        exact_legacy_hold=(lock["core_revision"]==LEGACY4417_DSL_CORE and
+                           LEGACY4417_DSL_PINS.get(name)==(review["path"],review["recipe_sha256"]))
+        if not exact_legacy_hold and (g["target_dependencies"] or g["host_tools"] or g["manual_flags"]):
             output[name]={"route":"nonleaf-or-special-requirement-review"}
             continue
         raw=read_recipe(lock["core_revision"],review["path"])
         if not p.digest(raw)==g["recipe_sha256"]==review["recipe_sha256"] or g["version"]!=review["version"]:
             output[name]={"route":"stale-core-recipe-or-version"}
+            continue
+        if exact_legacy_hold:
+            output[name]={"route":LEGACY4417_DSL_ROUTE}
             continue
         status,scan=shortlist.scan(raw)
         if status!="review-candidate" or scan["source_sha256"]!=review["source_sha256"] or scan["source_url"]!=review["source_url"]:
