@@ -1,0 +1,9 @@
+{
+  "canonical_builder": "805dde4d62f2e9c07c3a4eac0a3d7552658502cb",
+  "guard_sha256": {
+    "scripts/cache-public-bottles.py": "d1ecd468a4524e8183255406fd156dacce5caff483ab6f88ea0d91ee3e215f7f",
+    "scripts/stage-bottles.py": "c859bf5d23aa4786690592e32c4868880b541ccaa0172636e63e4c970a060a6b",
+    "scripts/verified-cohort-staging.py": "c5842bd856a87b6e2ca49cafc8187a29f96a8edbb4fe2b58275d6d031758830f"
+  },
+  "schema": 1
+}
