@@ -1,0 +1,20 @@
+{
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "schema": 1,
+  "sources": {
+    "libdeflate": {
+      "recipe": "Formula/lib/libdeflate.rb",
+      "recipe_sha256": "e4bd5d412e3741dd9fed778d518974ab6dbd38679e416f854959c13dea21c35b",
+      "sha256": "ba2050017be82bac2b18b0bb0e27f1991fc2365cbe5ad5582e05371c617ab1cb",
+      "url": "https://github.com/ebiggers/libdeflate/archive/refs/tags/v1.27.tar.gz",
+      "version": "1.27"
+    },
+    "lzip": {
+      "recipe": "Formula/l/lzip.rb",
+      "recipe_sha256": "052340fac8b05644c036f2ec9a5bbac8a0c1d44a108ef6b398ed54f40f35e551",
+      "sha256": "641cf30961525cbe3b340cc883436c8854e9f5032f459f444de4782b621e6572",
+      "url": "https://download.savannah.nongnu.org/releases/lzip/lzip-1.26.tar.gz",
+      "version": "1.26"
+    }
+  }
+}
