@@ -1,0 +1,113 @@
+name: Diagnose exact stock HTML/XML Utils 8.8 linkage without retaining outputs
+on:
+  push:
+    branches: [dot/html-xml-utils88-linker-diagnostic]
+    paths:
+      - .github/workflows/html-xml-utils88-linker-diagnostic.yml
+      - scripts/classify-html-xml-utils88-linker.py
+      - tests/test-classify-html-xml-utils88-linker.py
+permissions:
+  contents: read
+concurrency:
+  group: html-xml-utils88-linker-diagnostic
+  cancel-in-progress: true
+jobs:
+  disposable-stock-prefix-diagnostic:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/html-xml-utils88-linker-diagnostic'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Original reviewed formula, ordinary tests and finite diagnostic only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          phase=disposable-arm64-stock-homebrew
+          work=
+          finish() {
+            local rc="$?"
+            if [ "$rc" -ne 0 ]; then printf '::error title=HTML/XML utils stock diagnostic::%s\n' "$phase"; fi
+            if [ -n "$work" ]; then /bin/rm -rf -- "$work"; fi
+          }
+          trap finish EXIT
+          test "$GITHUB_ACTIONS:$RUNNER_ENVIRONMENT:$GITHUB_REPOSITORY:$GITHUB_REF" = \
+            'true:github-hosted:sclsj/homebrew-12:refs/heads/dot/html-xml-utils88-linker-diagnostic'
+          test "$(/usr/bin/uname -s):$(/usr/bin/uname -m)" = Darwin:arm64
+          test "$(/usr/bin/id -u)" -ne 0
+          prefix=/opt/homebrew
+          brew="$prefix/bin/brew"
+          core="$prefix/Library/Taps/homebrew/homebrew-core"
+          test "$("$brew" --prefix)" = "$prefix"
+          work="$(/usr/bin/mktemp -d "$RUNNER_TEMP/html-xml-diagnostic.XXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          test "$(/usr/bin/stat -f '%Lp' "$work")" = 700
+          mkdir "$work/tmp" "$work/logs" "$work/cache" "$work/boot"
+          export HOMEBREW_LOGS="$work/logs" HOMEBREW_TEMP="$work/tmp" HOMEBREW_CACHE="$work/cache"
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1
+          export HOMEBREW_CURL_PATH=/usr/bin/curl HOMEBREW_GIT_PATH=/usr/bin/git
+          export HOMEBREW_FORMULA_BUILD_NETWORK=deny HOMEBREW_FORMULA_POSTINSTALL_NETWORK=deny HOMEBREW_FORMULA_TEST_NETWORK=deny
+          unset HOMEBREW_AVOID_NESTED_SANDBOXING HOMEBREW_NO_SANDBOX HOMEBREW_FORCE_BREWED_GIT HOMEBREW_FORCE_BREWED_CURL
+          quiet() { "$@" >"$work/$phase.log" 2>&1; }
+          original=b8443ca5951c6e793802490f83ebfab3c45aa338
+          core_sha=a3533922a798949706845bbaf0a03f642ef1f7da
+          formula_path=Formula/h/html-xml-utils.rb
+          formula_pin=98341c00c40c78a6a4acd01732acb4b461fcf19123f3b8e04aa727852c05b10d
+          source_url=https://www.w3.org/Tools/HTML-XML-utils/html-xml-utils-8.8.tar.gz
+          source_pin=950027e1780787ca88271570aae890e0ac9b906f764554c2dee263d4cf7b74b8
+          name=homebrew/core/html-xml-utils
+
+          phase=fixtures
+          quiet /usr/bin/python3 -I -S -B tests/test-classify-html-xml-utils88-linker.py
+          phase=exact-Brew-true-tag-and-core
+          quiet /usr/bin/git -C "$prefix" fetch --depth=1 https://github.com/Homebrew/brew.git \
+            +refs/tags/7.0.19:refs/tags/7.0.19
+          test "$(/usr/bin/git -C "$prefix" rev-parse 'refs/tags/7.0.19^{commit}')" = "$original"
+          quiet /usr/bin/git -C "$prefix" checkout --detach "$original"
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then quiet /usr/bin/git -C "$core" init; fi
+          if /usr/bin/git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            quiet /usr/bin/git -C "$core" remote set-url origin https://github.com/Homebrew/homebrew-core.git
+          else
+            quiet /usr/bin/git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
+          fi
+          quiet /usr/bin/git -C "$core" fetch --depth=1 origin "$core_sha"
+          quiet /usr/bin/git -C "$core" checkout --detach "$core_sha"
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$core_sha"
+          test "$(/usr/bin/shasum -a 256 "$core/$formula_path" | /usr/bin/awk '{print $1}')" = "$formula_pin"
+          test "$("$brew" --version 2>>"$work/$phase.log" | /usr/bin/sed -n '1p')" = 'Homebrew 7.0.19'
+
+          phase=ordinary-Brew-test-tooling-and-sandbox
+          quiet /usr/bin/env "HOMEBREW_CACHE=$work/boot" \
+            "$brew" install-bundler-gems --add-groups=formula_test
+          quiet /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
+          phase=same-ambient-gettext-exclusion
+          if [ -d /opt/homebrew/Cellar/gettext ]; then quiet "$brew" unlink gettext; fi
+          for p in /opt/homebrew/include/libintl.h /opt/homebrew/lib/libintl*.dylib; do
+            test ! -e "$p" && test ! -L "$p"
+          done
+          test ! -e "$prefix/Cellar/html-xml-utils" && test ! -L "$prefix/Cellar/html-xml-utils"
+          test ! -e "$prefix/opt/html-xml-utils" && test ! -L "$prefix/opt/html-xml-utils"
+
+          phase=normal-pinned-source-fetch
+          export HOMEBREW_FAKE_MACOS=12.0 MACOSX_DEPLOYMENT_TARGET=12.0
+          quiet "$brew" fetch --build-from-source "$name"
+          urlkey="$(printf '%s' "$source_url" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}')"
+          archive="$work/cache/downloads/$urlkey--html-xml-utils-8.8.tar.gz"
+          test -f "$archive" && test ! -L "$archive"
+          test "$(/usr/bin/stat -f '%z' "$archive")" = 434009
+          test "$(/usr/bin/shasum -a 256 "$archive" | /usr/bin/awk '{print $1}')" = "$source_pin"
+
+          phase=exact-original-stock-build
+          rc=0
+          stock() (umask 022; "$brew" "$@")
+          quiet stock install --build-bottle --verbose --keep-tmp "$name" || rc=$?
+          # No cat/tail, stdout/stderr from Brew never leaves this private job.
+          /usr/bin/python3 -I -S -B scripts/classify-html-xml-utils88-linker.py "$work" "$rc" \
+            2>>"$work/private-classifier.stderr" || true
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          phase=exact-original-formula-test
+          quiet stock test "$name"
+          printf 'stock-html-xml-utils-original-diagnostic-test-success-no-retention\n'
