@@ -101,5 +101,70 @@ class ExportsTest(unittest.TestCase):
             decode_export_trie(b"\0\x01_a",[])
 
 
+chained_bind_walk = audit_module.chained_bind_walk
+
+import unittest
+
+def format6_image(words,*,fmt=6,start=0,segment_offset=4096,page_size=4096):
+    page=bytearray(4096)
+    for p,w in words.items():
+        struct.pack_into("<Q",page,p,w)
+    blob=struct.pack("<7I",0,28,68,76,2,1,0)
+    blob+=struct.pack("<4I",3,0,16,0)
+    blob+=struct.pack("<IHHQIHH",24,page_size,fmt,segment_offset,0,1,start)
+    blob+=struct.pack("<2I",1,(5<<9)|0x100|2)+b"_old\0_optional\0"
+    def seg(name,offset,vm_size,file_size):
+        return struct.pack("<II16s4Q4I",0x19,72,name,0x100000000+offset,vm_size,
+                           offset,file_size,7,5,0,0)
+    cmds=seg(b"__TEXT",0,4096,4096)+seg(b"__DATA",4096,4096,4096)
+    cmds+=seg(b"__LINKEDIT",8192,4096,len(blob))+struct.pack("<4I",0x80000034,16,8192,len(blob))
+    head=struct.pack("<8I",0xfeedfacf,0x0100000c,0,2,4,len(cmds),0x80,0)+cmds
+    return head.ljust(4096,b"\0")+page+blob
+
+class ChainedWalkTest(unittest.TestCase):
+    def test_word_walk_uses_24_bit_import_row_not_provider_ordinal(self):
+        img=format6_image({0:(1<<63)|(2<<51)|1,8:4})
+        r=chained_bind_walk(img)
+        self.assertEqual((r["referenced_import_rows"],r["word_count"],
+                          r["unverified_rebase_targets"]),([1],2,1))
+        self.assertEqual(r["imports"][1],(2,"_optional",True))
+
+    def test_chain_can_have_no_starts(self):
+        r=chained_bind_walk(format6_image({},start=0xffff))
+        self.assertEqual((r["word_count"],r["referenced_import_rows"]),(0,[]))
+
+    def test_ordinal_out_of_range_and_not_narrowed_to_16_bits(self):
+        for row in (2,65536):
+            with self.assertRaisesRegex(ValueError,"ordinal out of range"):
+                chained_bind_walk(format6_image({0:(1<<63)|row}))
+
+    def test_distinct_bind_and_rebase_reserved_bits(self):
+        for bad in ((1<<63)|(1<<32),1<<44):
+            with self.assertRaisesRegex(ValueError,"reserved"):
+                chained_bind_walk(format6_image({0:bad}))
+
+    def test_next_cannot_overlap_or_escape(self):
+        for step in (1,1024):
+            with self.assertRaisesRegex(ValueError,"overlaps pointer or crosses"):
+                chained_bind_walk(format6_image({0:(1<<63)|(step<<51)}))
+
+    def test_out_of_bounds_first_start(self):
+        with self.assertRaisesRegex(ValueError,"outside page"):
+            chained_bind_walk(format6_image({},start=4092))
+
+    def test_multi_start_and_other_format_unverified(self):
+        for options in ({"start":0x8001},{"fmt":2},{"page_size":8192}):
+            with self.assertRaises(Unsupported):
+                chained_bind_walk(format6_image({},**options))
+
+    def test_segment_offset_lies_are_rejected(self):
+        with self.assertRaisesRegex(ValueError,"segment offset"):
+            chained_bind_walk(format6_image({},segment_offset=0))
+
+    def test_truncated_file_is_rejected(self):
+        with self.assertRaises(ValueError):
+            chained_bind_walk(format6_image({0:1<<63})[:-4])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -165,8 +165,16 @@ def parse(data):
             require("chained" not in encodings,"duplicate chained fixup command")
             encodings.add("chained")
             off,length=fields("<II",b,8)
-            imports.extend(chained_imports(take(data,off,length)))
-            incomplete.append("chained pointer walk and pointer-format availability not audited")
+            table=chained_imports(take(data,off,length))
+            try:
+                walk=chained_bind_walk(data)
+            except Unsupported as exc:
+                imports.extend(table)
+                incomplete.append(str(exc))
+            else:
+                require(walk["imports"]==table,"chained walk/table mismatch")
+                imports.extend(table[i] for i in walk["referenced_import_rows"])
+                incomplete.append("format-6 chain traversal checked; rebase targets and runtime pointer semantics not certified")
     require(p==len(block),"trailing unread load commands")
     require(len(versions)==1 and versions[0][0]==1 and 0<versions[0][1]<=MAC12,
             "missing/ambiguous macOS target or deployment target above 12.0")
@@ -282,6 +290,122 @@ def decode_export_trie(blob, dependencies):
             require(child<len(blob),"out-of-range export-trie child")
             pending.append((child,prefix+suffix,ancestors|{offset}))
     return exports, aliases, attrs
+
+
+
+# This helper expects the existing require/take/fields/Unsupported bindings.
+def chained_bind_walk(image):
+    """Walk on-disk format-6 (DYLD_CHAINED_PTR_64_OFFSET) single-start chains.
+
+    Return import-table *row indices*, not dylib ordinals. The caller looks
+    each row up through chained_imports() to resolve the provider ordinal.
+    This slice checks chain extent, shape, width and row index. Rebase target
+    semantics, pointer auth, and multi-start pages are not implemented.
+    """
+    magic,cpu,sub,kind,n,span,_,_=fields("<8I",image)
+    if magic!=0xfeedfacf or cpu!=0x0100000c or sub&0xffffff not in (0,1):
+        raise Unsupported("chained pointer walk requires thin non-arm64e ARM64")
+    if kind not in (2,6,8):
+        raise Unsupported("unsupported image filetype for chained pointer walk")
+    cmds=take(image,32,span)
+    p=0
+    segments=[]
+    fixup=None
+    for _ in range(n):
+        cmd,sz=fields("<II",cmds,p)
+        require(sz>=8 and sz%8==0,"invalid command size for chained pointer walk")
+        c=take(cmds,p,sz)
+        p+=sz
+        if cmd==0x19:
+            require(sz>=72,"truncated LC_SEGMENT_64")
+            name,va,vs,fo,fs,_,_,nsects,_=fields("<16s4Q4I",c,8)
+            require(sz==72+nsects*80,"bad LC_SEGMENT_64 section count")
+            require(va+vs<=1<<64 and fs<=vs and fo+fs<=len(image),
+                    "invalid chained segment mapping")
+            if len(segments)>=1024:
+                raise Unsupported("chained segment count exceeds budget")
+            segments.append((name.rstrip(b"\0"),va,vs,fo,fs))
+        elif cmd==0x80000034:
+            require(fixup is None and sz==16,"duplicate or invalid chained fixups command")
+            fixup=fields("<2I",c,8)
+    require(p==len(cmds),"trailing unread load commands")
+    if fixup is None:
+        raise Unsupported("no chained fixup pointer metadata")
+    text=[x for x in segments if x[0]==b"__TEXT" and x[3]==0 and x[4]>=32+span]
+    linkedit=[x for x in segments if x[0]==b"__LINKEDIT"]
+    if len(text)!=1 or len(linkedit)!=1:
+        raise Unsupported("requires unambiguous __TEXT and __LINKEDIT mappings")
+    # Do not accept overlapping file-backed VM mappings: the pointer's
+    # byte-to-VM mapping must come from an unambiguous segment.
+    for idx in (1,3):
+        extents=sorted((s[idx],s[idx]+s[idx+1]) for s in segments if s[idx+1])
+        require(all(first[1]<=second[0] for first,second in zip(extents,extents[1:])),
+                "overlapping chained segment mappings")
+    off,size=fixup
+    _,_,_,le,lesize=linkedit[0]
+    require(le<=off<=le+lesize and off+size<=le+lesize,"chained fixups outside __LINKEDIT")
+    blob=take(image,off,size)
+    imports=chained_imports(blob)
+    _,starts,imp_off,_,_,_,_=fields("<7I",blob)
+    segment_count,=fields("<I",blob,starts)
+    if segment_count!=len(segments):
+        raise Unsupported("chained starts table does not cover exact segment count")
+    entries_end=starts+4+4*segment_count
+    ranges=[]
+    refs=set()
+    words=0
+    rebases=0
+    for idx,seg in enumerate(segments):
+        relative,=fields("<I",blob,starts+4+4*idx)
+        if not relative:
+            continue
+        start=starts+relative
+        require(entries_end<=start and start+22<=imp_off,"out-of-bounds chained segment starts")
+        entry_size,page_size,fmt,seg_offset,max_pointer,page_count=fields("<IHHQIH",blob,start)
+        require(22+2*page_count<=entry_size and start+entry_size<=imp_off,
+                "out-of-bounds chained page start array")
+        ranges.append((start,start+entry_size))
+        if fmt!=6 or page_size not in (4096,16384) or max_pointer:
+            raise Unsupported(f"unsupported chained pointer format or page policy: {fmt}")
+        name,va,vs,fo,fs=seg
+        if name in (b"__PAGEZERO",b"__LINKEDIT"):
+            raise Unsupported("fixup starts in a segment outside ordinary data")
+        require(va>=text[0][1] and va-text[0][1]==seg_offset,
+                "chained VM segment offset does not match load commands")
+        require(fo%4==0 and (page_count==0 or (page_count-1)*page_size<vs),
+                "invalid chained page segment extent")
+        for page in range(page_count):
+            at,=fields("<H",blob,start+22+2*page)
+            if at==0xffff:
+                continue
+            if at&0x8000:
+                raise Unsupported("multi-start chained pages not audited")
+            base=page*page_size
+            limit=min(page_size,fs-base,vs-base)
+            require(at%4==0 and at+8<=limit,"chained word outside page or file-backed segment")
+            while True:
+                word,=fields("<Q",image,fo+base+at)
+                words+=1
+                if words>1_000_000:
+                    raise Unsupported("chained pointer count exceeds budget")
+                if word>>63:
+                    ordinal=word&0xffffff
+                    require(((word>>32)&0x7ffff)==0,"nonzero reserved chained bind bits")
+                    require(ordinal<len(imports),"chained bind import ordinal out of range")
+                    refs.add(ordinal)
+                else:
+                    require(((word>>44)&0x7f)==0,"nonzero reserved chained rebase bits")
+                    # Do not assert that a VM rebase target is valid here.
+                    rebases+=1
+                step=((word>>51)&0xfff)*4
+                if not step:
+                    break
+                require(step>=8 and at+step+8<=limit,"chain overlaps pointer or crosses page/file bounds")
+                at+=step
+    require(all(first[1]<=second[0] for first,second in zip(sorted(ranges),sorted(ranges)[1:])),
+            "overlapping chained segment start records")
+    return {"format":"DYLD_CHAINED_PTR_64_OFFSET","referenced_import_rows":sorted(refs),
+            "imports":imports,"word_count":words,"unverified_rebase_targets":rebases}
 
 
 def main():
