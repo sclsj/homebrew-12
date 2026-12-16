@@ -1,0 +1,171 @@
+name: Rehearse exact Tree and xxHash release candidates
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-expansion-rehearsal.yml'
+      - 'scripts/attach-leaf-sources.py'
+      - 'locks/expansion-49789011838-sources.json'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  rehearse:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      HISTORICAL_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
+      PINNED_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      LEGACY_BREW: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+      BATCH_ARTIFACT: '16996080074'
+      BATCH_RUN: '49789011838'
+      BATCH_DIGEST: b91013ca491c2a2b228c010c36e0a4fd0cba05ff22a9f5719c0a53e8d0d599b9
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download exact CI-tested output
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BATCH_RUN" |
+            jq -e '.status == "completed" and .conclusion == "success" and
+                   .path == ".github/workflows/monterey-expansion-leaves.yml"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BATCH_ARTIFACT" |
+            jq -e --arg run "$BATCH_RUN" --arg digest "$BATCH_DIGEST" '
+              .name == "monterey-leaf-expansion-evidence" and .expired == false and
+              (.workflow_run.id | tostring) == $run and .digest == ("sha256:" + $digest)' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BATCH_ARTIFACT/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$BATCH_DIGEST" | shasum -a 256 -c -
+          mkdir candidate
+          unzip -q candidate.zip -d candidate
+          test -f candidate/release-layout/assets/manifest.json
+      - name: Prepare corresponding source and a clean historical tap
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "::error title=Release preparation::Line %s failed\n" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          mkdir -p evidence sources
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          git -C "$core" fetch --depth=1 origin "$PINNED_CORE"
+          git -C "$core" checkout --detach "$PINNED_CORE"
+          git -C "$core" fetch --depth=1 origin "$HISTORICAL_CORE"
+          jq -r '.sources | to_entries[] | [.key,.value.version,.value.url,.value.sha256] | @tsv' \
+            locks/expansion-49789011838-sources.json > evidence/source-inputs.tsv
+          while IFS=$'\t' read -r name version url digest; do
+            path="sources/$name-$version-source.tar.gz"
+            /usr/bin/curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$path"
+            printf '%s  %s\n' "$digest" "$path" | shasum -a 256 -c -
+          done < evidence/source-inputs.tsv
+          /usr/bin/python3 scripts/attach-leaf-sources.py --layout candidate/release-layout \
+            --lock locks/expansion-49789011838-sources.json --core "$core" --sources sources --output release-assets
+          (cd release-assets && shasum -a 256 -c SHA256SUMS)
+          brew trust homebrew/core
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$LEGACY_BREW"
+          for n in tree xxhash; do
+            if [ -d "/opt/homebrew/Cellar/$n" ]; then
+              brew uninstall --ignore-dependencies --force "$n"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$n"
+          done
+          git -C "$core" checkout --detach "$HISTORICAL_CORE"
+          git -C /opt/homebrew checkout --detach "$LEGACY_BREW"
+          printf 'HOMEBREW_CACHE=%s\n' "$RUNNER_TEMP/monterey-leaf-rehearsal" >> "$GITHUB_ENV"
+          /usr/bin/python3 - "$core" <<'PY'
+          import json, sys
+          from pathlib import Path
+          m = json.loads(Path("release-assets/manifest.json").read_text())
+          for n in sorted(m["bottles"]):
+              rel = Path("Formula") / n[0] / f"{n}.rb"
+              incoming = (Path("candidate/release-layout/core") / rel).read_text()
+              original = f'root_url "{m["release_root_url"]}"'
+              if incoming.count(original) != 1:
+                  raise SystemExit(f"Unexpected candidate root for {n}")
+              (Path(sys.argv[1]) / rel).write_text(incoming.replace(original,
+                  'root_url "http://127.0.0.1:8765"'))
+          PY
+      - name: Rehearse ordinary Brew 4.4.17 installs from the release layout
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "::error title=Legacy install rehearsal::Line %s failed\n" "$LINENO" >&2' ERR
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory release-assets > evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..20}; do
+            if /usr/bin/curl -fsS http://127.0.0.1:8765/manifest.json >/dev/null; then break; fi
+            sleep 1
+          done
+          brew info --json=v2 tree xxhash > evidence/metadata.json
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          bottles = json.loads(Path("release-assets/manifest.json").read_text())["bottles"]
+          fs = json.loads(Path("evidence/metadata.json").read_text())["formulae"]
+          if {f["name"] for f in fs} != set(bottles):
+              raise SystemExit("Unexpected formula set")
+          for f in fs:
+              r = bottles[f["name"]]
+              b = f["bottle"]["stable"]
+              if (f["versions"]["stable"] != r["version"] or f["revision"] or
+                  b["root_url"] != "http://127.0.0.1:8765" or
+                  b["files"]["arm64_monterey"]["sha256"] != r["sha256"] or
+                  f["dependencies"] or f["recommended_dependencies"]):
+                  raise SystemExit(f"Wrong metadata for {f['name']}")
+          PY
+          brew install tree xxhash 2>&1 | tee evidence/install.log
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          bottles = json.loads(Path("release-assets/manifest.json").read_text())["bottles"]
+          http = Path("evidence/http.log").read_text()
+          for n, r in bottles.items():
+              receipt = Path("/opt/homebrew/Cellar", n, r["version"], "INSTALL_RECEIPT.json")
+              if json.loads(receipt.read_text()).get("poured_from_bottle") is not True:
+                  raise SystemExit(f"Not installed from a bottle: {n}")
+              if f'GET /{r["filename"]} HTTP/1.1" 200' not in http:
+                  raise SystemExit(f"Missing exact bottle request: {n}")
+          PY
+          brew test tree xxhash
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tree-xxhash-release-ready
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tree-xxhash-rehearsal-evidence
+          path: evidence/
+          if-no-files-found: warn

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "run_id": 49789011838,
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": {
+    "tree": {
+      "version": "2.3.2",
+      "url": "https://github.com/Old-Man-Programmer/tree/archive/refs/tags/2.3.2.tar.gz",
+      "sha256": "22cf32e84e3eb508d97a9e991c2c3cc006b9dcf4afed201d96311c5c57d08fcf",
+      "recipe": "Formula/t/tree.rb",
+      "notices": {"tree-GPL.txt": "tree-2.3.2/LICENSE"}
+    },
+    "xxhash": {
+      "version": "0.8.4",
+      "url": "https://github.com/Cyan4973/xxHash/archive/refs/tags/v0.8.4.tar.gz",
+      "sha256": "5738270935e7c3d38a79b3adf7c9692566ce7895a25f67de43ad52ab504acd32",
+      "recipe": "Formula/x/xxhash.rb",
+      "notices": {"xxhash-BSD.txt": "xxHash-0.8.4/LICENSE", "xxhash-CLI-GPL.txt": "xxHash-0.8.4/cli/COPYING"}
+    }
+  }
+}
