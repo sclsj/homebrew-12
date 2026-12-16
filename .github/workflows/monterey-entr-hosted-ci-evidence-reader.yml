@@ -1,0 +1,209 @@
+name: Read exact entr hosted CI evidence (no package transfer)
+on:
+  push:
+    branches: [dot/entr-hosted-ci-evidence-reader]
+    paths:
+      - '.github/workflows/monterey-entr-hosted-ci-evidence-reader.yml'
+permissions:
+  actions: read
+jobs:
+  read-exact-entr-ci-proof:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/entr-hosted-ci-evidence-reader'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Read the one fixed successful producer and JSON-only evidence ZIP
+        id: proof
+        env:
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          root=https://api.github.com/repos/sclsj/homebrew-12
+          fetch() {
+            if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+                --max-time 20 --max-filesize 400000 --header "Authorization: Bearer $READ_TOKEN" \
+                --header "X-GitHub-Api-Version: 2022-11-28" --header "Accept: application/vnd.github+json" \
+                "$root/$1" --output "$work/$2"; then
+              printf '%s\n' 'Pinned entr verification input unavailable; no outcome or digest emitted.' >&2
+              exit 1
+            fi
+          }
+          fetch actions/runs/49856973890 run.json
+          fetch actions/runs/49856973890/jobs jobs.json
+          fetch actions/artifacts/17027646031 artifact.json
+          fetch actions/artifacts/17027646031/zip proof.zip
+          unset READ_TOKEN
+          ENTR_REPORT_INPUT="$work" /usr/bin/python3 - <<'ENTR_READER'
+          import hashlib
+          import io
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import zipfile
+
+          REPO = "sclsj/homebrew-12"
+          REPO_ID = 1496035881
+          RUN = 49856973890
+          HEAD = "6dd030113815cd894db6b8c066ab178828f294bb"
+          BRANCH = "dot/entr-source-hosted-candidate"
+          WORKFLOW = ".github/workflows/monterey-entr-source-hosted-candidate.yml"
+          ARTIFACT = 17027646031
+          ARTIFACT_NAME = "entr-hosted-entr-ci-evidence-NOT-PUBLISHABLE"
+          ZIP_SIZE = 2197
+          ZIP_SHA = "b98b5366e10db643d76bcea69072897ba05d8c9b819567e3fb93886888d6765b"
+          CORE = "a3533922a798949706845bbaf0a03f642ef1f7da"
+          BREW = "b8443ca5951c6e793802490f83ebfab3c45aa338"
+          RECIPE = "5225302db41b665e4533f833b7a675e702c8abe00c5a6744d4695f0c2df2a8ea"
+          SOURCE = "0ef2ce7db728167844a91904944cd07c7ccc6fd3041b849cad861224d106a845"
+          NOTICE = "0c404a92df2531d97fed6d8be68cb44d99cf71d2a2d54910d92bf9fb9da3d8f0"
+          URL = "https://eradman.com/entrproject/code/entr-5.9.tar.gz"
+          KEY = hashlib.sha256(URL.encode("ascii")).hexdigest()
+          FILES = {"source-replay.json", "standard-build.json", "outcome.json"}
+          HEX = re.compile(r"[0-9a-f]{64}\Z")
+
+
+          def require(ok, code):
+              if not ok:
+                  raise ValueError(code)
+
+
+          def strict(data):
+              def unique(pairs):
+                  found = {}
+                  for key,value in pairs:
+                      require(key not in found, "duplicate-evidence-json-key")
+                      found[key] = value
+                  return found
+              result = json.loads(data, object_pairs_hook=unique)
+              require(isinstance(result, dict), "bad-evidence-json-type")
+              return result
+
+
+          def scope(run, jobs, artifact):
+              require(all(run.get(k) == v for k,v in {
+                  "id": RUN, "run_attempt": 1, "head_branch": BRANCH, "head_sha": HEAD, "event": "push",
+                  "path": WORKFLOW, "status": "completed", "conclusion": "success",
+              }.items()), "wrong-completed-producer")
+              require(all(run.get(k, {}).get("id") == REPO_ID and run.get(k,{}).get("full_name") == REPO
+                          for k in ("repository","head_repository")), "wrong-producer-repository")
+              rows = jobs["jobs"]
+              require(len(rows) == jobs.get("total_count") == 2, "wrong-source-and-hosted-job-count")
+              expected = {
+                  153631214280: ("entr-official-source", "Verify the official HTTPS source and its ISC notice"),
+                  153631329741: ("entr-macos-hosted-candidate", "Replay the exact original source, then use standard build and repour gates"),
+              }
+              require({x.get("id") for x in rows} == set(expected), "wrong-jobs-ids")
+              for job in rows:
+                  name, stage = expected[job["id"]]
+                  require(job.get("name") == name and job.get("run_id") == RUN and job.get("head_sha") == HEAD
+                          and job.get("head_branch") == BRANCH and job.get("status") == "completed"
+                          and job.get("conclusion") == "success" and
+                          len([s for s in job["steps"] if s.get("name") == stage and s.get("conclusion") == "success"]) == 1,
+                          "required-same-run-job-or-stage-not-successful")
+              require(all(artifact.get(k) == v for k,v in {
+                  "id": ARTIFACT, "name": ARTIFACT_NAME, "digest": "sha256:"+ZIP_SHA, "size_in_bytes": ZIP_SIZE,
+              }.items()) and artifact.get("expired") is False, "wrong-immutable-proof-artifact")
+              require(artifact.get("workflow_run") == {
+                  "id": RUN, "repository_id": REPO_ID, "head_repository_id": REPO_ID,
+                  "head_branch": BRANCH, "head_sha": HEAD,
+              }, "proof-artifact-not-owned-by-producer")
+
+
+          def docs(raw):
+              require(len(raw) == ZIP_SIZE and hashlib.sha256(raw).hexdigest() == ZIP_SHA, "wrong-exact-proof-zip")
+              results = {}
+              seen = set()
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  require(3 <= len(z.infolist()) <= 4, "wrong-json-only-zip-members")
+                  for m in z.infolist():
+                      require(m.filename not in seen, "duplicate-proof-member")
+                      seen.add(m.filename)
+                      if m.filename == "entr-candidate-evidence/" and m.is_dir():
+                          continue
+                      name = m.filename.removeprefix("entr-candidate-evidence/")
+                      require(name in FILES and name not in results and not m.is_dir()
+                              and stat.S_IFMT(m.external_attr >> 16) in (0,stat.S_IFREG)
+                              and 0 < m.file_size <= 20000, "not-an-expected-proof-json-file")
+                      results[name] = strict(z.read(m))
+              require(set(results) == FILES, "missing-source-build-or-outcome-proof")
+              return results
+
+
+          def result(d):
+              source, build, final = (d[k] for k in ("source-replay.json","standard-build.json","outcome.json"))
+              require(source == {
+                  "status":"entr-source-prefetch-offline-cache-replayed","scope":"source-only","recipe_sha256":RECIPE,
+                  "brew_revision":BREW,"core_revision":CORE,"source_https_url":URL,"source_sha256":SOURCE,
+                  "source_size":22991,"url_cache_key":KEY,"cache_basename":KEY+"--entr-5.9.tar.gz",
+                  "fulfilled_source_cache_path_verified":True,"archive_or_release_admitted":False,"package_built_or_tested":False,
+                  "notice":{"path":"entr-5.9/LICENSE","license":"ISC","sha256":NOTICE,"size":834},
+              } and source["fulfilled_source_cache_path_verified"] is True
+                and source["archive_or_release_admitted"] is False and source["package_built_or_tested"] is False,
+                "wrong-exact-same-run-source-proof")
+              claims = ("whole_monterey_abi_verified","monterey_native_runtime_verified","legacy_named_install_verified",
+                        "publication_authorized")
+              need_fields = {"status","scope","core_revision","brew_revision","formula","version","recipe_sha256","source_sha256",
+                             "source_license","source_notice_sha256","bottle_sha256","bottle_size","brew_metadata_sha256",
+                             "reported_cellar","standard_mach_o","eligible_for_standard_local_export",*claims}
+              require(set(build) == need_fields and all(build.get(k)==v for k,v in {
+                  "status":"hosted-standard-entr-build-and-repour-passed","scope":"ci-only","core_revision":CORE,
+                  "brew_revision":BREW,"formula":"entr","version":"5.9","recipe_sha256":RECIPE,
+                  "source_sha256":SOURCE,"source_license":"ISC","source_notice_sha256":NOTICE,
+              }.items()) and all(build[k] is False for k in claims), "wrong-standard-build-scope")
+              require(HEX.fullmatch(build["bottle_sha256"]) and HEX.fullmatch(build["brew_metadata_sha256"])
+                      and type(build["bottle_size"]) is int and 0 < build["bottle_size"] <= 10_000_000, "wrong-original-bottle-pins")
+              m = build["standard_mach_o"]
+              require(set(m) == {"binary_path","architecture","minimum_macos"} and m["binary_path"] == "bin/entr"
+                      and m["architecture"] == "arm64" and re.fullmatch(r"\d+(?:\.\d+){0,2}",m["minimum_macos"]),
+                      "wrong-standard-mach-o-scope")
+              minimum = tuple((list(map(int,m["minimum_macos"].split(".")))+[0,0])[:3])
+              require(minimum <= (12,0,0), "wrong-standard-mach-o-minimum")
+              if build["reported_cellar"] == "/opt/homebrew/Cellar":
+                  require(build["eligible_for_standard_local_export"] is False and final ==
+                          build | {"status":"hosted-entr-standard-build-fixed-cellar-evidence-only"}, "wrong-fixed-cellar-outcome")
+                  category = "fixed-cellar-evidence-only"
+              else:
+                  require(build["reported_cellar"] in ("any","any_skip_relocation")
+                          and build["eligible_for_standard_local_export"] is True
+                          and HEX.fullmatch(final["standard_local_manifest_sha256"]) and final ==
+                          build | {"status":"ci-only-standard-local-candidate-verified-not-retained",
+                                   "standard_local_manifest_sha256":final["standard_local_manifest_sha256"]},
+                          "wrong-relocatable-local-outcome")
+                  category = "relocatable-local-candidate-not-retained"
+              require(all(final[k] is False for k in claims), "unverified-release-or-runtime-claim")
+              return {"category":category,"bottle_sha256":build["bottle_sha256"],"metadata_sha256":build["brew_metadata_sha256"]}
+
+
+          def main():
+              work = Path(os.environ["ENTR_REPORT_INPUT"])
+              try:
+                  scope(*(strict((work/f).read_bytes()) for f in ("run.json","jobs.json","artifact.json")))
+                  output = result(docs((work/"proof.zip").read_bytes()))
+              except (OSError, ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile):
+                  raise SystemExit("Pinned entr CI proof refused. No outcome or digest emitted.") from None
+              with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as f:
+                  for k,v in output.items():
+                      f.write(k+"="+v+"\n")
+              print("Pinned entr evidence accepted. See only the classified scope and fingerprints in fixed Jobs steps.")
+
+          if __name__ == "__main__":
+              main()
+          ENTR_READER
+      - name: Outcome [relocatable-local-candidate-not-retained]
+        if: steps.proof.outcome == 'success' && steps.proof.outputs.category == 'relocatable-local-candidate-not-retained'
+        run: 'true'
+      - name: Outcome [fixed-cellar-evidence-only]
+        if: steps.proof.outcome == 'success' && steps.proof.outputs.category == 'fixed-cellar-evidence-only'
+        run: 'true'
+      - name: "Reported fresh bottle SHA-256 ${{ steps.proof.outputs.bottle_sha256 }}"
+        if: steps.proof.outcome == 'success' && steps.proof.outputs.bottle_sha256 != ''
+        run: 'true'
+      - name: "Reported original Brew metadata SHA-256 ${{ steps.proof.outputs.metadata_sha256 }}"
+        if: steps.proof.outcome == 'success' && steps.proof.outputs.metadata_sha256 != ''
+        run: 'true'
