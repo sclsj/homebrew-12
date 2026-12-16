@@ -351,6 +351,23 @@
         "sha256": "e9efbb6c2ebec7970188d162ff2110918787b633dbb7526547cfc27521392c1a",
         "version": "1.11.5"
       }
+    },
+    "closed-cohort-49844675159": {
+      "cabextract": {
+        "dependencies": {},
+        "sha256": "1f3afcc7f3dfb3e5ee9da0abb78cc6fb97cf7ff8ae3cb6730126e1041e8e34af",
+        "version": "1.12"
+      },
+      "discount": {
+        "dependencies": {},
+        "sha256": "6a2a7fb7fe67762a7045d6f8b446a8c16f9fd10f3fa274c510c6c0f9a3cd2f8d",
+        "version": "3.0.2.0"
+      },
+      "dpic": {
+        "dependencies": {},
+        "sha256": "23dbf70490dc833eaa6eaa2a67410dff43dd4afa4509b8c401eef384a2dcf764",
+        "version": "2025.08.01"
+      }
     }
   },
   "events": [
@@ -671,6 +688,21 @@
       "release_manifest_sha256": "ebd91d70153736b2c00d5b244bc8c4fffe1dd79536e609929d725ae02c21f186",
       "scope": "Exact hosted source build, source-license and non-evaluating inline test proof, ordinary legacy Brew pours and formula tests, independent reads of all 11 public HTTPS assets. No native or full Monterey ABI proof.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49842775865",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49844675159",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "cabextract",
+        "discount",
+        "dpic"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49844675159",
+      "release_manifest_sha256": "1b56a08fdcebc5ae8010f0ad42444570d7701ca55e4f237018681586d94209c7",
+      "scope": "Exact hosted source build, original corresponding source and notices, ordinary legacy Brew pours and formula tests, independent reads of all 15 public HTTPS assets. No native or full Monterey ABI proof.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49845360939",
       "target": "arm64_monterey"
     }
   ],

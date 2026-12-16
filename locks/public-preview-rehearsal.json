@@ -2,17 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49841561404",
-  "core_sha": "e5e06e5d4fcaaaf4e5ec49bc367d6e095e3cd61b",
-  "baseline": "bf16d0bb1ee72a763072fbd163b785bd44e09932",
+  "core_ref": "monterey-arm64-ci-preview-49844675159",
+  "core_sha": "576b140afc43a7db1ca5bcfa7810180f64c815a6",
+  "baseline": "e5e06e5d4fcaaaf4e5ec49bc367d6e095e3cd61b",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49841561404",
-      "manifest_sha256": "ebd91d70153736b2c00d5b244bc8c4fffe1dd79536e609929d725ae02c21f186",
+      "tag": "monterey-arm64-batch-49844675159",
+      "manifest_sha256": "1b56a08fdcebc5ae8010f0ad42444570d7701ca55e4f237018681586d94209c7",
       "recipes": {
-        "gpatch": "Formula/g/gpatch.rb",
-        "scdoc": "Formula/s/scdoc.rb"
+        "cabextract": "Formula/c/cabextract.rb",
+        "discount": "Formula/d/discount.rb",
+        "dpic": "Formula/d/dpic.rb"
       }
     }
   ]
