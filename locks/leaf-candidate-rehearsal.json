@@ -1,22 +1,22 @@
 {
   "schema": 1,
-  "run_id": 49847032591,
+  "run_id": 49847001637,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17022057705,
+    "id": 17023238615,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "2a1d1a06c982bfd3c2ef8cc6565149e091dcf4ed3a95b8aa8fe7092dc2a344ae",
+    "sha256": "c15d64c00f4fbe5d5d53d0b7e73dad0e75ec1b87ebb9168ace30f8ead8c79adc",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "clzip": {
-      "version": "1.16",
-      "url": "https://download.savannah.gnu.org/releases/lzip/clzip/clzip-1.16.tar.gz",
-      "sha256": "f339a3a5dfc2220532dc36f937a7a58e3a3278b174f2815cc5615107e55966e4",
-      "recipe": "Formula/c/clzip.rb",
-      "source_extension": "tar.gz",
+    "ansifilter": {
+      "version": "2.24",
+      "url": "https://gitlab.com/saalen/ansifilter/-/archive/2.24/ansifilter-2.24.tar.bz2",
+      "sha256": "e1f2ae665e49631c30f483e9048d4f6c7fc6f4854d945fbe3c68995c6bf5ec65",
+      "recipe": "Formula/a/ansifilter.rb",
+      "source_extension": "tar.bz2",
       "notices": {
-        "clzip-1-LICENSE.txt": "clzip-1.16/COPYING"
+        "ansifilter-1-LICENSE.txt": "ansifilter-2.24/COPYING"
       }
     }
   }
