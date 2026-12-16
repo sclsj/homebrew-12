@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "run_id": 49890718958,
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "ci_artifact": {
+    "id": 17042676830,
+    "name": "monterey-closed-cohort-evidence",
+    "sha256": "3d5b804ebe4e0ce75f6841e7034c314913ac721c78c14cf9aa84d5a3aee53d72",
+    "workflow": ".github/workflows/monterey-closed-cohort.yml"
+  },
+  "sources": {
+    "vttest": {
+      "version": "20251205",
+      "url": "https://invisible-mirror.net/archives/vttest/vttest-20251205.tgz",
+      "sha256": "cd6886f9aefe6a3f6c566fa61271a55710901a71849c630bf5376aa984bf77cc",
+      "recipe": "Formula/v/vttest.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "vttest-1-LICENSE.txt": "vttest-20251205/COPYING",
+        "vttest-2-LICENSE.txt": "vttest-20251205/README",
+        "vttest-3-LICENSE.txt": "vttest-20251205/package/debian/copyright",
+        "vttest-4-LICENSE.txt": "vttest-20251205/config.guess",
+        "vttest-5-LICENSE.txt": "vttest-20251205/config.sub",
+        "vttest-6-LICENSE.txt": "vttest-20251205/install-sh"
+      }
+    }
+  }
+}

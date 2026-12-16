@@ -84,7 +84,7 @@ class Renderer(unittest.TestCase):
             lambda l: l.update(run_id=True),
             lambda l: l["ci_artifact"].update(name="reviewed-leaf-release-ready"),
             lambda l: l["ci_artifact"].update(workflow=".github/workflows/not-reviewed.yml"),
-            lambda l: l["sources"].pop("llhttp") and l["sources"].pop("nsync"),
+            lambda l: l["sources"].clear(),
             lambda l: l["sources"].update({"extra": l["sources"]["nsync"]}),  # path mismatches name
             lambda l: l["sources"]["nsync"].update(runtime_dependencies={"zstd":"1"}),
             lambda l: l["sources"]["nsync"].update(version="1.0\npermissions: write-all"),
@@ -164,8 +164,35 @@ class Renderer(unittest.TestCase):
         out = R.render(*pair(lock=lambda l: add(l, 2)))
         self.assertIn(b'set(m["bottles"]) != {"double-conversion","extra_0","extra_1","llhttp","nsync"}', out)
         self.assertIn(b'row["dependencies"] != deps', out)
-        with self.assertRaisesRegex(ValueError, "not-standard-two-five-root-cohort"):
+        with self.assertRaisesRegex(ValueError, "not-standard-one-five-root-cohort"):
             R.render(*pair(lock=lambda l: add(l, 3)))
+
+    def test_public_singleton_golden_only_normalizes_description(self):
+        historical_sentence = (
+            b"This bottle built, poured and passed the stock version smoke test on hosted macOS 15 "
+            b"while Homebrew selected the Monterey target."
+        )
+        for n in ("vttest", "geographiclib"):
+            with self.subTest(formula=n):
+                gold = read(f"{n}.workflow.txt")
+                self.assertEqual(gold.count(historical_sentence), 1)
+                golden = gold.replace(historical_sentence, R.SINGLE_NOTE.encode("ascii"))
+                lock, binding = read(f"{n}.lock.json"), read(f"{n}.binding.json")
+                self.assertEqual(R.render(lock, binding), golden)
+                self.assertIn(f'set(m["bottles"]) != {{"{n}"}}'.encode(), golden)
+                self.assertIn(b'row["dependencies"] != deps', golden)
+                self.assertIn(b'contents: write', golden)
+                self.assertIn(b'actions: read', golden)
+
+    def test_empty_cohort_not_singleton_and_cmake_profile_remains_reviewed(self):
+        with self.assertRaisesRegex(ValueError, "not-standard-one-five-root-cohort"):
+            R.render(*pair(lock=lambda lock: lock.update(sources={})))
+        lock = read("geographiclib.lock.json")
+        binding = json.loads(read("geographiclib.binding.json"))
+        unqualified = R.render(lock, raw(binding))
+        binding["notes_profile"] = "cmake-host-only"
+        self.assertEqual(R.render(lock, raw(binding)),
+                         unqualified.replace(R.SINGLE_NOTE.encode(), R.SINGLE_CMAKE_NOTE.encode()))
 
     def test_cli_mismatch_produces_no_workflow(self):
         p = subprocess.run([sys.executable, str(SCRIPT), str(HERE/"fixtures/two.lock.json"),

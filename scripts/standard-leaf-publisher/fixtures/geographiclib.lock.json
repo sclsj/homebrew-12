@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "run_id": 49918637156,
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": {
+    "geographiclib": {
+      "recipe": "Formula/g/geographiclib.rb",
+      "version": "2.7",
+      "url": "https://github.com/geographiclib/geographiclib/archive/refs/tags/r2.7.tar.gz",
+      "sha256": "5aaca14cd75f13aa2690273d76e88e8ddf4aeb267d6be2c3e0ba948deb9ceea5",
+      "source_extension": "tar.gz",
+      "notices": {
+        "geographiclib-LICENSE.txt": "geographiclib-r2.7/LICENSE.txt"
+      }
+    }
+  },
+  "ci_artifact": {
+    "id": 17053523318,
+    "sha256": "a1bc8a7194d5f921fa9feea49fd87abecf432cd418e9cfc5c266e2aa3bbca3bf",
+    "name": "monterey-closed-cohort-evidence",
+    "workflow": ".github/workflows/monterey-closed-cohort.yml"
+  }
+}

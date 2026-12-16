@@ -14,6 +14,8 @@ TEMPLATE_SHA = "b6f7c593995420a7c19bc9097cc4f116726f36e1ef08da3e89c6261935cad250
 CORE = "a3533922a798949706845bbaf0a03f642ef1f7da"
 STANDARD_NOTE = "They built, poured and passed formula smoke tests on hosted macOS 15 while Homebrew selected the Monterey target."
 CMAKE_NOTE = "They built with CMake on hosted macOS 15, poured and passed the original formula smoke tests while Homebrew selected the Monterey target."
+SINGLE_NOTE = "This bottle built, poured and passed the original formula smoke tests on hosted macOS 15 while Homebrew selected the Monterey target."
+SINGLE_CMAKE_NOTE = "This bottle built with CMake on hosted macOS 15, poured and passed the original formula smoke tests while Homebrew selected the Monterey target."
 NAME = r"[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*"
 VERSION = r"(?:[0-9]{8}|0[0-9]{2}|[0-9]+(?:\.[0-9]+){1,4}(?:[a-z][0-9]*)?)"
 SAFE_FILE = r"[A-Za-z0-9][A-Za-z0-9._+-]{0,160}"
@@ -73,7 +75,7 @@ def validate(lock_raw, binding_raw):
          a["name"] == "monterey-closed-cohort-evidence" and
          a["workflow"] == ".github/workflows/monterey-closed-cohort.yml", "not-standard-ci-artifact")
     roots = lock["sources"]
-    want(isinstance(roots, dict) and 2 <= len(roots) <= 5, "not-standard-two-five-root-cohort")
+    want(isinstance(roots, dict) and 1 <= len(roots) <= 5, "not-standard-one-five-root-cohort")
     asset_count = 3  # SHA256SUMS, manifest.json, SOURCE-PROVENANCE.json
     notice_assets = set()
     for name, v in roots.items():
@@ -109,7 +111,7 @@ def validate(lock_raw, binding_raw):
 
 
 def english(items):
-    return ", ".join(items[:-1]) + " and " + items[-1]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def render(lock_raw, binding_raw):
@@ -122,12 +124,23 @@ def render(lock_raw, binding_raw):
     names = ["ToFroDOS" if n == "tofrodos" else n for n in roots]
     titled = english(names)
     noted = english([f"{d} {versions[n]}" for n,d in zip(roots,names)])
+    cmake = binding["notes_profile"] == "cmake-host-only"
+    if len(roots) == 1:
+        title_edit = ("double-conversion, llhttp and nsync cohort CI-only candidates",
+                      titled + " CI-only candidate", 2)
+        note_edit = ("CI-only experimental ARM64 bottle candidates for double-conversion 3.4.0, llhttp 9.5.0 and nsync 1.30.0.",
+                     "CI-only experimental ARM64 bottle candidate for " + noted + ".", 1)
+        proof_note = SINGLE_CMAKE_NOTE if cmake else SINGLE_NOTE
+    else:
+        title_edit = ("double-conversion, llhttp and nsync cohort", titled + " cohort", 2)
+        note_edit = ("double-conversion 3.4.0, llhttp 9.5.0 and nsync 1.30.0.", noted + ".", 1)
+        proof_note = CMAKE_NOTE if cmake else STANDARD_NOTE
     # Replace only documented fields in the reviewed template. Expected occurrence
     # counts protect against accidental broadened or unfilled substitutions.
     edits = (
-        ("double-conversion, llhttp and nsync cohort", titled + " cohort", 2),
-        ("double-conversion 3.4.0, llhttp 9.5.0 and nsync 1.30.0.", noted + ".", 1),
-        (CMAKE_NOTE, CMAKE_NOTE if binding["notes_profile"] == "cmake-host-only" else STANDARD_NOTE, 1),
+        title_edit,
+        note_edit,
+        (CMAKE_NOTE, proof_note, 1),
         ('{"double-conversion","llhttp","nsync"}',
          "{" + ",".join(json.dumps(n) for n in roots) + "}", 1),
         ('{"double-conversion":"3.4.0","llhttp":"9.5.0","nsync":"1.30.0"}',
