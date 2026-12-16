@@ -2,17 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49861419920",
-  "core_sha": "705d59252a715f186ca8356d851814170bf9b322",
-  "baseline": "c140174d61eab12fd5ead380cbed14953ee47df0",
+  "core_ref": "monterey-arm64-ci-preview-49863189188",
+  "core_sha": "e9edf0345e7abc79d901aaae8911de683ab892ef",
+  "baseline": "705d59252a715f186ca8356d851814170bf9b322",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49861419920",
-      "manifest_sha256": "f9eb853750c7d3e6c6786cf2f059d0fcd1fbf5d797f63dc4d9bb308c19d4f0c9",
+      "tag": "monterey-arm64-batch-49863189188",
+      "manifest_sha256": "61bc2a75946428e1f472dedf4be0f0b3cffc544c4080541e0f1fb902d701d184",
       "recipes": {
-        "snowball": "Formula/s/snowball.rb",
-        "timelimit": "Formula/t/timelimit.rb"
+        "lavat": "Formula/l/lavat.rb",
+        "ripmime": "Formula/r/ripmime.rb",
+        "wcstools": "Formula/w/wcstools.rb"
       }
     }
   ]
