@@ -6,6 +6,7 @@ on:
       - '.github/workflows/monterey-entr-fresh-retained-candidate.yml'
       - 'scripts/prove-entr-named-legacy-candidate.py'
       - 'tests/test-prove-entr-named-legacy-candidate.py'
+      - 'tests/fixed-entr-native-test-network.rb'
 permissions:
   contents: read
 jobs:
@@ -243,10 +244,40 @@ jobs:
           /usr/bin/curl -q -fsSI http://127.0.0.1:8765/entr-5.9.arm64_monterey.bottle.tar.gz > /dev/null
           "$brew" info --json=v2 entr > "$private/legacy-info.json" 2> "$private/legacy-info.stderr"
           "$brew" install entr > "$private/legacy-install.log" 2>&1
-          phase=ordinary-legacy-formula-test
+          phase=ordinary-legacy-pour-proof-before-test
+          named=(--layout "$layout" --result "$private/final.json" --run-id "$GITHUB_RUN_ID"
+                 --prepared "$private/prepared.json" --cache "$HOMEBREW_CACHE"
+                 --info "$private/legacy-info.json" --receipt /opt/homebrew/Cellar/entr/5.9/INSTALL_RECEIPT.json
+                 --loopback-recipe "$recipe" --served "$loop/serve/entr-5.9.arm64_monterey.bottle.tar.gz"
+                 --legacy-binary /opt/homebrew/Cellar/entr/5.9/bin/entr --http-log "$private/legacy-http.log")
+          "$py" "$helper" pretest "${named[@]}" > "$private/test-preflight.json"
+          test_recipe="$(jq -er .loopback_recipe_sha256 "$private/test-preflight.json")"
+          [[ "$test_recipe" =~ ^[a-f0-9]{64}$ ]]
+
+          phase=ordinary-legacy-formula-test-native-sandbox-control
           /usr/bin/sandbox-exec -p "$sandbox" /usr/bin/true
           export HOMEBREW_FORMULA_TEST_NETWORK=deny
-          if ! /usr/bin/sandbox-exec -p "$sandbox" "$brew" test entr > "$private/legacy-test.log" 2>&1; then
+          test -z "${HOMEBREW_NO_SANDBOX+x}"
+          native_sources=(Library/Homebrew/dev-cmd/test.rb Library/Homebrew/test.rb
+            Library/Homebrew/formula.rb Library/Homebrew/sandbox.rb Library/Homebrew/env_config.rb
+            Library/Homebrew/extend/os/mac/sandbox.rb)
+          /usr/bin/git --no-replace-objects -C /opt/homebrew diff --quiet "$legacy" -- "${native_sources[@]}"
+          canary="$private/legacy-native-network.log"
+          if ! HOMEBREW_DEVELOPER=1 "$brew" ruby -- tests/fixed-entr-native-test-network.rb "$test_recipe" > "$canary" 2>&1; then
+            label=legacy-native-network-unclassified
+            for code in native-sandbox-unavailable native-formula-identity-mismatch native-test-policy-not-deny \
+                        control-loopback-unavailable control-loopback-ambiguous control-loopback-network-permitted; do
+              if /usr/bin/grep -Fxq "ENTR_NATIVE_NETWORK_FAIL=$code" "$canary"; then label="$code"; break; fi
+            done
+            printf '::error title=entr legacy native sandbox control::%s\n' "$label"
+            exit 1
+          fi
+          /usr/bin/grep -Eq $'^ENTR_NATIVE_LOOPBACK_PERMISSION_DENIED\r?$' "$canary"
+          /usr/bin/grep -Fxq "ENTR_NATIVE_NETWORK_CANARY_COMPLETE $test_recipe" "$canary"
+          phase=ordinary-legacy-formula-test
+          # Use the exact native formula-test sandbox just proven effective.
+          # Existing proxy sink remains defense in depth; no retry or fallback.
+          if ! "$brew" test entr > "$private/legacy-test.log" 2>&1; then
             label=legacy-test-unclassified
             if grep -Eiq 'sandbox_init|sandbox-exec:|sandbox:.*failed|failed to apply sandbox' "$private/legacy-test.log"; then
               label=legacy-test-sandbox-launch
@@ -264,15 +295,12 @@ jobs:
             printf '::error title=entr ordinary legacy test::%s\n' "$label"
             exit 1
           fi
+          /usr/bin/git --no-replace-objects -C /opt/homebrew diff --quiet "$legacy" -- "${native_sources[@]}"
           /usr/bin/sandbox-exec -p "$sandbox" "$brew" linkage --test entr > "$private/legacy-linkage.log" 2>&1
           test "$(/usr/bin/git -C /opt/homebrew rev-parse HEAD)" = "$legacy"
 
           phase=retain-only-qualified-public-layout
-          "$py" "$helper" complete --layout "$layout" --result "$private/final.json" \
-            --run-id "$GITHUB_RUN_ID" --prepared "$private/prepared.json" --cache "$HOMEBREW_CACHE" \
-            --info "$private/legacy-info.json" --receipt /opt/homebrew/Cellar/entr/5.9/INSTALL_RECEIPT.json \
-            --loopback-recipe "$recipe" --served "$loop/serve/entr-5.9.arm64_monterey.bottle.tar.gz" \
-            --legacy-binary /opt/homebrew/Cellar/entr/5.9/bin/entr --http-log "$private/legacy-http.log" \
+          "$py" "$helper" complete "${named[@]}" --native-network-proof "$canary" \
             --test-log "$private/legacy-test.log" --retain "$keeper" > "$private/legacy-proof.json"
           cp "$private/legacy-proof.json" "$evidence/legacy-proof.json"
           test -f "$keeper/assets/entr-5.9.arm64_monterey.bottle.tar.gz"

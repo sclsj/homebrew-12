@@ -90,5 +90,31 @@ class EntrNamed(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"bottle-selector"):
             g.verify_named(passed,proof)
 
+    def test_native_loopback_denial_binds_exact_fresh_rendered_recipe(self):
+        pin="a"*64
+        prepared={"loopback_recipe_sha256":pin}
+        denied=b"ENTR_NATIVE_LOOPBACK_PERMISSION_DENIED\r\n"
+        complete=f"ENTR_NATIVE_NETWORK_CANARY_COMPLETE {pin}\n".encode()
+        g.verify_native_test_proof(denied+complete,prepared)
+        for bad in (denied,complete,denied+denied+complete,
+                    denied+complete.replace(b"a"*64,b"b"*64),
+                    denied+complete+b"ENTR_NATIVE_NETWORK_FAIL=control-loopback-network-permitted\n"):
+            with self.subTest(log=bad),self.assertRaisesRegex(ValueError,"denial-or-exact"):
+                g.verify_native_test_proof(bad,prepared)
+
+    def test_pretest_requires_fresh_pour_checks_without_using_test_log(self):
+        prepared={"loopback_recipe_sha256":"a"*64}
+        inputs={"receipt":{"poured_from_bottle":True}}
+        spec=object()
+        with patch.object(g,"checked_named_inputs",return_value=({},None,prepared,inputs)) as fresh:
+            with patch.object(g,"verify_named_pour") as pour:
+                self.assertEqual(g.pretest(spec),{"status":"fresh-named-legacy-pour-admitted-for-original-test-only",
+                                                "loopback_recipe_sha256":"a"*64})
+                fresh.assert_called_once_with(spec)
+                pour.assert_called_once_with(inputs,prepared)
+            with patch.object(g,"verify_named_pour",side_effect=ValueError("wrong freshly poured bottle")):
+                with self.assertRaisesRegex(ValueError,"freshly poured bottle"):
+                    g.pretest(spec)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)

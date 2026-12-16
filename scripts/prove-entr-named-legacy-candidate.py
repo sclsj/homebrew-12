@@ -198,7 +198,7 @@ def verify_info(info, prepared):
          and row.get("url")==LOOPBACK+"/"+FILENAME,"wrong-legacy-bottle-choice")
 
 
-def verify_named(inputs, prepared):
+def verify_named_pour(inputs, prepared):
     verify_info(inputs["info"],prepared)
     need(sha(inputs["loopback_recipe"])==prepared["loopback_recipe_sha256"],"installed-test-recipe-mismatch")
     need(sha(inputs["served"])==prepared["bottle_sha256"] and
@@ -208,10 +208,21 @@ def verify_named(inputs, prepared):
     need(sha(inputs["binary"])==prepared["binary_sha256"],"poured-legacy-binary-differs")
     need(re.search(rb'"GET /'+re.escape(FILENAME.encode())+rb' HTTP/1\.[01]" 200(?:\s|$)',inputs["http_log"]),
          "missing-exact-loopback-get-success")
+
+def verify_named(inputs, prepared):
+    verify_named_pour(inputs, prepared)
     need(re.search(rb"\bTesting (?:homebrew/core/)?entr\b",inputs["test_log"]),"ordinary-original-legacy-test-not-observed")
 
+def verify_native_test_proof(log, prepared):
+    need(not re.search(rb"(?m)^ENTR_NATIVE_NETWORK_FAIL=",log) and
+         len(re.findall(rb"(?m)^ENTR_NATIVE_LOOPBACK_PERMISSION_DENIED\r?$",log))==1 and
+         re.findall(rb"(?m)^ENTR_NATIVE_NETWORK_CANARY_COMPLETE ([a-f0-9]{64})\r?$",log)
+         == [prepared["loopback_recipe_sha256"].encode("ascii")],
+         "native-loopback-denial-or-exact-test-recipe-not-proven")
 
-def complete(a):
+
+
+def checked_named_inputs(a):
     prepared=obj(raw(a.prepared))
     st=obj(raw(a.result))
     data,loop,digest=layout_inputs(a.layout,st,a.run_id)
@@ -224,8 +235,22 @@ def complete(a):
     need(len(cache_paths)==1,"wrong-legacy-bottle-cache-count")
     inputs={"info":obj(raw(a.info)),"receipt":obj(raw(a.receipt)), "loopback_recipe":raw(a.loopback_recipe,16384),
             "served":raw(a.served),"cache_bottle":raw(cache_paths[0]),"binary":raw(a.legacy_binary),
-            "http_log":raw(a.http_log),"test_log":raw(a.test_log)}
-    verify_named(inputs,prepared)
+            "http_log":raw(a.http_log)}
+    return data,digest,prepared,inputs
+
+
+def pretest(a):
+    _,_,prepared,inputs=checked_named_inputs(a)
+    verify_named_pour(inputs,prepared)
+    return {"status":"fresh-named-legacy-pour-admitted-for-original-test-only",
+            "loopback_recipe_sha256":prepared["loopback_recipe_sha256"]}
+
+
+def complete(a):
+    data,digest,prepared,inputs=checked_named_inputs(a)
+    native=raw(a.native_network_proof,65536)
+    verify_native_test_proof(native,prepared)
+    verify_named(inputs|{"test_log":raw(a.test_log)},prepared)
     need(not a.retain.exists() and not a.retain.is_symlink(),"retained-output-path-must-be-fresh")
     for path,contents in data.items():
         dest=a.retain/path
@@ -238,6 +263,8 @@ def complete(a):
             "retained_exact_four_file_layout_sha256":prepared["layout"],
             "named_legacy_pour_scope":"disposable-hosted-arm64-macos-15-fake-monterey-12-standard-prefix",
             "named_legacy_install_and_original_formula_test_passed":True,
+            "native_formula_test_network_denial_proven":True,"native_loopback_control_sha256":sha(native),
+            "native_test_loopback_recipe_sha256":prepared["loopback_recipe_sha256"],
             "full_monterey_abi_verified":False,"native_monterey_verified":False,"publication_authorized":False}
 
 
@@ -245,16 +272,18 @@ def main():
     cli=argparse.ArgumentParser(description=__doc__)
     sub=cli.add_subparsers(dest="action",required=True)
     prep=sub.add_parser("prepare")
+    before=sub.add_parser("pretest")
     end=sub.add_parser("complete")
+    named=("layout","result","prepared","cache","info","receipt","loopback-recipe","served","legacy-binary","http-log")
     for p,names in ((prep,("layout","result","source","original-recipe","brew7-binary","loopback")),
-                    (end,("layout","result","prepared","cache","info","receipt","loopback-recipe",
-                          "served","legacy-binary","http-log","test-log","retain"))):
+                    (before,named),
+                    (end,named+("test-log","native-network-proof","retain"))):
         p.add_argument("--run-id",required=True,type=int)
         for arg in names:
             p.add_argument("--"+arg,required=True,type=Path)
     a=cli.parse_args()
     try:
-        fn=prepare if a.action=="prepare" else complete
+        fn={"prepare":prepare,"pretest":pretest,"complete":complete}[a.action]
         print(json.dumps(fn(a),sort_keys=True))
     except ValueError as e:
         cli.exit(1,"entr named candidate gate refused: "+str(e)+"\n")
