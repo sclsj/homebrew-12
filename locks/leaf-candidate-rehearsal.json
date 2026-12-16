@@ -1,42 +1,22 @@
 {
   "schema": 1,
-  "run_id": 49866054718,
+  "run_id": 49869998456,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17032686799,
+    "id": 17033047788,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "9157335529a2852c6a92b67b8a7ce7894b661de2735c980e2c31fcfcf4c6f5c3",
+    "sha256": "90fc27c1d1aeabef9c86832930013b963ea4c958eb4639ddd5c10ec4f0bbd8d4",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "lrzsz": {
-      "version": "0.13.1",
-      "url": "https://www.ohse.de/uwe/releases/lrzsz-0.13.1.tar.gz",
-      "sha256": "112f91059fbd118e016d800c1a5c5a1702e965d8b9bfbda6015e44e20bfb93c9",
-      "recipe": "Formula/l/lrzsz.rb",
-      "source_extension": "tar.gz",
+    "libusb": {
+      "version": "1.0.30",
+      "url": "https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2",
+      "sha256": "fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf",
+      "recipe": "Formula/lib/libusb.rb",
+      "source_extension": "tar.bz2",
       "notices": {
-        "lrzsz-1-LICENSE.txt": "lrzsz-0.13.1/COPYING"
-      }
-    },
-    "mpck": {
-      "version": "0.22",
-      "url": "https://checkmate.gissen.nl/checkmate-0.22.tar.gz",
-      "sha256": "104e5002c4796759c3fdbb987c531f82236bd622399e323b2a406c88ed82cad5",
-      "recipe": "Formula/m/mpck.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "mpck-1-LICENSE.txt": "checkmate-0.22/COPYING"
-      }
-    },
-    "stress": {
-      "version": "1.0.7",
-      "url": "https://github.com/resurrecting-open-source-projects/stress/releases/download/1.0.7/stress-1.0.7.tar.gz",
-      "sha256": "80d966622c4e8d0981f64f56c06a191ef7c9a32c2660b3b957ef7f014dfd78cd",
-      "recipe": "Formula/s/stress.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "stress-1-LICENSE.txt": "stress-1.0.7/COPYING"
+        "libusb-1-LICENSE.txt": "libusb-1.0.30/COPYING"
       }
     }
   }
