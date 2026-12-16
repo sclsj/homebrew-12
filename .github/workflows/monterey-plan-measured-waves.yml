@@ -65,6 +65,17 @@ jobs:
             --evidence wave-inputs/evidence.json --quarantine wave-inputs/quarantine.json > wave-report/draft.json
           jq -e '.build_or_release_authorized == false and .monterey_abi_verified == false and .native_runtime_verified == false' wave-report/draft.json
           jq -c '{waves,resolved_input_states,unmeasured_inventory_count}' wave-report/draft.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          c=json.loads(Path("wave-inputs/catalog.json").read_text())
+          d=json.loads(Path("wave-report/draft.json").read_text())
+          notice={"roots":{k:v["state"] for k,v in c["outcomes"].items()},
+                  "draft_waves":d["waves"],
+                  "reasons":{k:v["category"] for k,v in d["resolved_input_states"].items()}}
+          out=json.dumps(notice,sort_keys=True).replace("%","%25")
+          print("::notice title=Measured drafting scope::"+out[:3000])
+          PY
       - uses: actions/upload-artifact@v4
         if: success()
         with:
