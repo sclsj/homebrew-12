@@ -1,22 +1,22 @@
 {
   "schema": 1,
-  "run_id": 49851553287,
+  "run_id": 49852858122,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17026705076,
+    "id": 17025491588,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "ae9d5c9b00d6266ff91931ee3d6248a20cd48eca98393919e4cafe5f0e630c6e",
+    "sha256": "5cb7a4e8a06244f1a6acb7d8572590b0adaab9d987251c1c249cf9c10d8db7cb",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "colortail": {
-      "version": "0.3.5",
-      "url": "https://github.com/joakim666/colortail/releases/download/0.3.5/colortail-0.3.5.tar.gz",
-      "sha256": "8d259560c6f4a4aaf1f4bbdb2b62d3e1053e7e19fefad7de322131b7e80e294d",
-      "recipe": "Formula/c/colortail.rb",
+    "c2048": {
+      "version": "1.0.5",
+      "url": "https://github.com/mevdschee/2048.c/archive/refs/tags/v1.0.5.tar.gz",
+      "sha256": "83b9008dc77d7ab2ad721d7316551fb015dce97c40337a354040fe45d8296fd4",
+      "recipe": "Formula/c/c2048.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "colortail-1-LICENSE.txt": "colortail-0.3.5/COPYING"
+        "c2048-1-LICENSE.txt": "2048.c-1.0.5/LICENSE"
       }
     }
   }
