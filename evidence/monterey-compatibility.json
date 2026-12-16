@@ -305,6 +305,40 @@
         "sha256": "558ce553f1a0a000e077a28669ba01df0bc3a6e29b19f40be140046397942622",
         "version": "1.6.0"
       }
+    },
+    "closed-cohort-49841044571": {
+      "abduco": {
+        "dependencies": {},
+        "sha256": "5f07bfb692abc4430788875163b4b96a4d0845b93a25b433278a1d9e702af5f8",
+        "version": "0.6"
+      },
+      "fzy": {
+        "dependencies": {},
+        "sha256": "6da246483415b84688e9da9d859e8e5d15204f2c9e96e0cad31526fe16238f5f",
+        "version": "1.1"
+      },
+      "libspnav": {
+        "dependencies": {},
+        "sha256": "4c6b837596ffeadf0e7dc59355941715375cc20b46b913d3865e396b3a5ded50",
+        "version": "1.2"
+      },
+      "libxmp-lite": {
+        "dependencies": {},
+        "sha256": "5726c0182d91ee090ee58111df9e801af46dc57375bcf80b19e85f8b31daab84",
+        "version": "4.7.4"
+      }
+    },
+    "matrix-postflight-49841549621": {
+      "libgsm": {
+        "dependencies": {},
+        "sha256": "2b06ee03b558e6f3ef76fa22a83b399a7b2aa93e12a4f446f681acee9cd948d3",
+        "version": "1.0.24"
+      },
+      "libsvm": {
+        "dependencies": {},
+        "sha256": "0fd9c114003166ecf4cd9062f22d5c599b6ac12b4a1f95ec13bfc37f5c80bb26",
+        "version": "3.37"
+      }
     }
   },
   "events": [
@@ -581,6 +615,36 @@
       "release_manifest_sha256": "89e7320ec05c65426600612df0491e98af251c1e288039fbf87074d26e47c517",
       "scope": "Fresh isolated hosted source build, ordinary legacy Brew pours and formula tests, exact corresponding source and notices, independent reads of all 13 public HTTPS assets. No native or full Monterey ABI proof.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49836778656",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49841044571",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "abduco",
+        "fzy",
+        "libspnav",
+        "libxmp-lite"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49841044571",
+      "release_manifest_sha256": "5c4185e462f98617d0d4b581a608899600517dc23afdb27e252ad13561a67418",
+      "scope": "Exact hosted source build, ordinary legacy Brew pours and formula tests, exact corresponding source and notices, independent reads of all 20 public HTTPS assets. No native or full Monterey ABI proof.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49841711750",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "matrix-postflight-49841549621",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "libgsm",
+        "libsvm"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49841549621",
+      "release_manifest_sha256": "a28ad1d07b7c3d8214d63314b7447652f7ecc27bbc5781fb09620ba9a3449313",
+      "scope": "Exact hosted source build, ordinary legacy Brew pours and formula tests, exact corresponding source and notices, independent reads of all 11 public HTTPS assets. No native or full Monterey ABI proof.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49841784332",
       "target": "arm64_monterey"
     }
   ],
