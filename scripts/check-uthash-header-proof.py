@@ -209,7 +209,8 @@ def installed_records(root, poured):
                 need(stat.S_ISREG(s.st_mode) and s.st_nlink == 1, f"installed link/special file: {name}")
                 results.append(observe(name, stat.S_IMODE(s.st_mode), regular(child), poured))
     visit(root)
-    need({f["path"] for f in results} == EXPECTED, "missing reviewed installed file")
+    expected = EXPECTED if poured else EXPECTED - {"sbom.spdx.json"}
+    need({f["path"] for f in results} == expected, "wrong reviewed installed inventory for this phase")
     return {"files": sorted(results, key=lambda f:f["path"]), "poured_from_bottle": poured}
 
 

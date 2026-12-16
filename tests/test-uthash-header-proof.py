@@ -122,6 +122,8 @@ class Audit(unittest.TestCase):
              patch.object(proof, "RECIPE", proof.sha(RECIPE)):
             root = Path(tmp).resolve()
             for name, content in BASE.items():
+                if name == "sbom.spdx.json":
+                    continue
                 p = root / name
                 p.parent.mkdir(exist_ok=True)
                 p.write_bytes(content)
