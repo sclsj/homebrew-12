@@ -1,42 +1,33 @@
 {
   "schema": 1,
-  "run_id": 49863189188,
+  "run_id": 49863993383,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17030089133,
+    "id": 17028164994,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "b28d0b7382839917ebc0292804716fe7674de84b6eac6e1bff427e1c74f75113",
+    "sha256": "11b69a9aeda6664bcd19f6806900177efbb803bec13bedee53f661889bc3f5c9",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "lavat": {
-      "version": "3.0.0",
-      "url": "https://github.com/AngelJumbo/lavat/archive/refs/tags/v3.0.0.tar.gz",
-      "sha256": "c5364203a75395953560b173fae90c316b753a046acb8f557c9e684eec6d76ba",
-      "recipe": "Formula/l/lavat.rb",
+    "jcal": {
+      "version": "0.6.0",
+      "url": "https://download.savannah.gnu.org/releases/jcal/jcal-0.6.0.tar.gz",
+      "sha256": "1ff30b55c2aaa8483ce13674c1ed08c4a6cca31bcaa598bd23889c17dbb2a419",
+      "recipe": "Formula/j/jcal.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "lavat-1-LICENSE.txt": "lavat-3.0.0/LICENSE"
+        "jcal-1-LICENSE.txt": "jcal-0.6.0/COPYING",
+        "jcal-2-LICENSE.txt": "jcal-0.6.0/COPYING.LESSER"
       }
     },
-    "ripmime": {
-      "version": "1.4.1.0",
-      "url": "https://github.com/inflex/ripMIME/archive/refs/tags/1.4.1.0.tar.gz",
-      "sha256": "6d551d6b65b4da6c6b8dfd05be8141026cc760ca1fb8a707b7bf96c199c9f52d",
-      "recipe": "Formula/r/ripmime.rb",
-      "source_extension": "tar.gz",
+    "npth": {
+      "version": "1.8",
+      "url": "https://gnupg.org/ftp/gcrypt/npth/npth-1.8.tar.bz2",
+      "sha256": "8bd24b4f23a3065d6e5b26e98aba9ce783ea4fd781069c1b35d149694e90ca3e",
+      "recipe": "Formula/n/npth.rb",
+      "source_extension": "tar.bz2",
       "notices": {
-        "ripmime-1-LICENSE.txt": "ripMIME-1.4.1.0/LICENSE"
-      }
-    },
-    "wcstools": {
-      "version": "3.9.7",
-      "url": "https://distfiles.macports.org/wcstools/wcstools-3.9.7.tar.gz",
-      "sha256": "525f6970eb818f822db75c1526b3122b1af078affa572dce303de37df5c7b088",
-      "recipe": "Formula/w/wcstools.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "wcstools-1-LICENSE.txt": "wcstools-3.9.7/COPYING"
+        "npth-1-LICENSE.txt": "npth-1.8/COPYING.LIB"
       }
     }
   }
