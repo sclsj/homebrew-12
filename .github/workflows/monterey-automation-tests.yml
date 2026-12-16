@@ -41,8 +41,8 @@ jobs:
             python3 - <<'PYLOG'
           from pathlib import Path
           lines = Path("fixture.log").read_text(errors="replace").splitlines()[-22:]
-          for line in lines:
-              print("::error title=ARM64 fixture::" + line[:350].replace("%", "%25"))
+          message = "\n".join(lines[-14:]).replace("%", "%25").replace("\n", "%0A").replace("\r", "%0D")
+          print("::error title=ARM64 fixture::" + message[-5000:])
           PYLOG
             exit 1
           fi
