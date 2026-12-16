@@ -1,42 +1,28 @@
 {
   "schema": 1,
-  "run_id": 49835591900,
+  "run_id": 49835605605,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17019040496,
+    "id": 17016748767,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "235b6e347c8cd46d646eab2604dd276b687645781d9e1fa2c14fc674b5df0a31",
+    "sha256": "72d9b151640e2e3f9511772a72959d3987f730bb395ac2455917767a233cfa79",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "tinyxml2": {
-      "version": "11.0.0",
-      "url": "https://github.com/leethomason/tinyxml2/archive/refs/tags/11.0.0.tar.gz",
-      "sha256": "5556deb5081fb246ee92afae73efd943c889cef0cafea92b0b82422d6a18f289",
-      "recipe": "Formula/t/tinyxml2.rb",
+    "jpeg-turbo": {
+      "version": "3.2.1",
+      "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz",
+      "sha256": "c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f",
+      "recipe": "Formula/j/jpeg-turbo.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "tinyxml2-1-LICENSE.txt": "tinyxml2-11.0.0/LICENSE.txt"
-      }
-    },
-    "yaml-cpp": {
-      "version": "0.9.0",
-      "url": "https://github.com/jbeder/yaml-cpp/archive/refs/tags/yaml-cpp-0.9.0.tar.gz",
-      "sha256": "25cb043240f828a8c51beb830569634bc7ac603978e0f69d6b63558dadefd49a",
-      "recipe": "Formula/y/yaml-cpp.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "yaml-cpp-1-LICENSE.txt": "yaml-cpp-yaml-cpp-0.9.0/LICENSE"
-      }
-    },
-    "c-ares": {
-      "version": "1.34.9",
-      "url": "https://github.com/c-ares/c-ares/releases/download/v1.34.9/c-ares-1.34.9.tar.gz",
-      "sha256": "9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f",
-      "recipe": "Formula/c/c-ares.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "c-ares-1-LICENSE.txt": "c-ares-1.34.9/LICENSE.md"
+        "jpeg-turbo-1-LICENSE.txt": "libjpeg-turbo-3.2.1/LICENSE.md",
+        "jpeg-turbo-2-LICENSE.txt": "libjpeg-turbo-3.2.1/README.ijg",
+        "jpeg-turbo-3-LICENSE.txt": "libjpeg-turbo-3.2.1/release/License.rtf",
+        "jpeg-turbo-4-LICENSE.txt": "libjpeg-turbo-3.2.1/src/spng/LICENSE",
+        "jpeg-turbo-5-LICENSE.txt": "libjpeg-turbo-3.2.1/src/spng/libpng-LICENSE.txt",
+        "jpeg-turbo-6-LICENSE.txt": "libjpeg-turbo-3.2.1/src/spng/zlib/LICENSE",
+        "jpeg-turbo-7-LICENSE.txt": "libjpeg-turbo-3.2.1/testimages/LICENSE.txt"
       }
     }
   }
