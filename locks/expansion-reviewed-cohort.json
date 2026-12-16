@@ -6,47 +6,28 @@
   "official_dependencies": {},
   "reviewed_system_build_tools": {},
   "roots": [
-    "bzip2",
-    "dos2unix",
-    "gnu-which",
-    "gperf",
-    "hello"
+    "multitime",
+    "genext2fs"
   ],
   "formulas": {
-    "bzip2": {
-      "path": "Formula/b/bzip2.rb",
-      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
-      "version": "1.0.8",
+    "multitime": {
+      "path": "Formula/m/multitime.rb",
+      "sha256": "0a55962ebd23eb4e00e62a8a5166040f69d00b1715704f8c1bd46d56cf510a28",
+      "version": "1.5",
       "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "autoconf"
+      ]
     },
-    "dos2unix": {
-      "path": "Formula/d/dos2unix.rb",
-      "sha256": "12c704bb9ff3ac332e8a042b94f5a18c3a49ecc39c7a23181e73592157a91fe1",
-      "version": "7.5.8",
+    "genext2fs": {
+      "path": "Formula/g/genext2fs.rb",
+      "sha256": "5f370268b19f9fd938f4fb90d239ce4b3927f33898cdc9c0036684bba40e67f0",
+      "version": "1.6.3",
       "dependencies": [],
-      "host_tools": []
-    },
-    "gnu-which": {
-      "path": "Formula/g/gnu-which.rb",
-      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
-      "version": "2.26",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "gperf": {
-      "path": "Formula/g/gperf.rb",
-      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
-      "version": "3.3",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "hello": {
-      "path": "Formula/h/hello.rb",
-      "sha256": "2a003a319028369ab54ff7c974885c149a40346a28d01d60084e446826c42167",
-      "version": "2.12.3",
-      "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "autoconf",
+        "automake"
+      ]
     }
   }
 }
