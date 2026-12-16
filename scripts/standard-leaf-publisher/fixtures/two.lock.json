@@ -1,0 +1,36 @@
+{
+  "ci_artifact": {
+    "id": 17038358063,
+    "name": "monterey-closed-cohort-evidence",
+    "sha256": "8c6d07957e6fdde26e1e2b330689d51705655147e69f960be8ffc74b75889bd1",
+    "workflow": ".github/workflows/monterey-closed-cohort.yml"
+  },
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "run_id": 49883541934,
+  "schema": 1,
+  "sources": {
+    "pmccabe": {
+      "notices": {
+        "pmccabe-1-LICENSE.txt": "pmccabe-v2.9/COPYING",
+        "pmccabe-2-LICENSE.txt": "pmccabe-v2.9/README"
+      },
+      "recipe": "Formula/p/pmccabe.rb",
+      "sha256": "8b0e207c171bb3c8b9dcc226b85a8a8f1f87c98cc8e71e760a99c3058042ec48",
+      "source_extension": "tar.bz2",
+      "url": "https://gitlab.com/pmccabe/pmccabe/-/archive/v2.9/pmccabe-v2.9.tar.bz2",
+      "version": "2.9"
+    },
+    "tofrodos": {
+      "notices": {
+        "tofrodos-1-LICENSE.txt": "tofrodos-3.0.0/COPYING-GPL2.txt",
+        "tofrodos-2-LICENSE.txt": "tofrodos-3.0.0/COPYING-GPL3.txt",
+        "tofrodos-3-LICENSE.txt": "tofrodos-3.0.0/README.md"
+      },
+      "recipe": "Formula/t/tofrodos.rb",
+      "sha256": "3c2e14a33d704b48cde344540095a09e696f6b7907169ae6f2ff78ab54ad6f8d",
+      "source_extension": "tar.gz",
+      "url": "https://github.com/ChristopherHeng/tofrodos/archive/refs/tags/3.0.0.tar.gz",
+      "version": "3.0.0"
+    }
+  }
+}

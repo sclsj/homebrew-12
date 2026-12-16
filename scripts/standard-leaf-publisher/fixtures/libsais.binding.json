@@ -1,0 +1,11 @@
+{
+  "artifact_id": 17049580839,
+  "artifact_name": "reviewed-leaf-release-ready",
+  "artifact_sha256": "e97a675bbb0984c1ab42963038a18fb1be79d925a59d896a5d547b2cf88785b2",
+  "legacy_head": "8d782f874434ba47c14699b59a2e2529f83f1f8a",
+  "legacy_run_id": 49904243681,
+  "lock_sha256": "bf94a7a7439d70f843b384dd6695baea3fbdcb84afaeced11c8911cba6c6ecc8",
+  "notes_profile": "standard",
+  "schema": 1,
+  "source_run_id": 49901519369
+}

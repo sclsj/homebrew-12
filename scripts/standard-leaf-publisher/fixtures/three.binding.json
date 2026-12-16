@@ -1,0 +1,11 @@
+{
+  "artifact_id": 17046256956,
+  "artifact_name": "reviewed-leaf-release-ready",
+  "artifact_sha256": "bb9cf1bb431c300f2c1f229844754fe2921d327dca945fb6d19e8ba9e9da40f5",
+  "legacy_head": "4d3f294dc97eec068eabac0b72f288f764f2149b",
+  "legacy_run_id": 49899274156,
+  "lock_sha256": "c5ca775589f5fc49a56d35ef8a40e4be2fbcabda0444205c7b54e39f7c1b6a24",
+  "notes_profile": "cmake-host-only",
+  "schema": 1,
+  "source_run_id": 49898166459
+}

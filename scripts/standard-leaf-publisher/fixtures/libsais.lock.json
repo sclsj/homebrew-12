@@ -1,0 +1,45 @@
+{
+  "ci_artifact": {
+    "id": 17046084596,
+    "name": "monterey-closed-cohort-evidence",
+    "sha256": "c4efee2b0479590b415b5433da9359692f533a6b59ebd430a9cc45b9fc03531c",
+    "workflow": ".github/workflows/monterey-closed-cohort.yml"
+  },
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "run_id": 49901519369,
+  "schema": 1,
+  "sources": {
+    "libsais": {
+      "notices": {
+        "libsais-Apache-2.0-with-LLVM.txt": "libsais-2.12.3/LICENSE"
+      },
+      "recipe": "Formula/lib/libsais.rb",
+      "sha256": "ebb0c2ef810290642fa16dbea1824608cb42b46447bdadb24a6b252ee7153b2a",
+      "source_extension": "tar.gz",
+      "url": "https://github.com/IlyaGrebnov/libsais/archive/refs/tags/v2.12.3.tar.gz",
+      "version": "2.12.3"
+    },
+    "spatialindex": {
+      "notices": {
+        "spatialindex-2002-copyright-source.txt": "spatialindex-src-2.1.0/src/rtree/Statistics.cc",
+        "spatialindex-2003-copyright-source.txt": "spatialindex-src-2.1.0/include/spatialindex/TPRTree.h",
+        "spatialindex-2004-copyright-source.txt": "spatialindex-src-2.1.0/src/tools/Tools.cc",
+        "spatialindex-2009-build-copyright-source.txt": "spatialindex-src-2.1.0/src/CMakeLists.txt",
+        "spatialindex-2009-copyright-source.txt": "spatialindex-src-2.1.0/src/capi/Index.cc",
+        "spatialindex-2010-l-copyright-source.txt": "spatialindex-src-2.1.0/src/capi/CountVisitor.cc",
+        "spatialindex-2010-m-copyright-source.txt": "spatialindex-src-2.1.0/src/capi/CustomStorage.cc",
+        "spatialindex-2011-copyright-source.txt": "spatialindex-src-2.1.0/include/spatialindex/tools/rand48.h",
+        "spatialindex-2014-copyright-source.txt": "spatialindex-src-2.1.0/include/spatialindex/capi/sidx_export.h",
+        "spatialindex-2023-copyright-source.txt": "spatialindex-src-2.1.0/src/spatialindex/Ball.cc",
+        "spatialindex-AUTHORS.txt": "spatialindex-src-2.1.0/AUTHORS",
+        "spatialindex-Birgmeier-copyright-source.txt": "spatialindex-src-2.1.0/src/tools/rand48.cc",
+        "spatialindex-COPYING.txt": "spatialindex-src-2.1.0/COPYING"
+      },
+      "recipe": "Formula/s/spatialindex.rb",
+      "sha256": "c59932395e98896038d59199f2e2453595df6d730ffbe09d69df2a661bcb619b",
+      "source_extension": "tar.bz2",
+      "url": "https://github.com/libspatialindex/libspatialindex/releases/download/2.1.0/spatialindex-src-2.1.0.tar.bz2",
+      "version": "2.1.0"
+    }
+  }
+}
