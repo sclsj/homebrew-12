@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "run_id": 49794795467,
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "ci_artifact": {
+    "id": 16997133063,
+    "name": "monterey-observed-leaf-evidence",
+    "sha256": "331edd462b6117af62d2be469ef24f06abdc84a07ac7fe41a85d4a22a7413cfe",
+    "workflow": ".github/workflows/monterey-observed-leaves.yml"
+  },
+  "sources": {
+    "libdeflate": {
+      "version": "1.27",
+      "url": "https://github.com/ebiggers/libdeflate/archive/refs/tags/v1.27.tar.gz",
+      "sha256": "ba2050017be82bac2b18b0bb0e27f1991fc2365cbe5ad5582e05371c617ab1cb",
+      "recipe": "Formula/lib/libdeflate.rb",
+      "notices": {
+        "libdeflate-MIT.txt": "libdeflate-1.27/COPYING"
+      }
+    },
+    "lzip": {
+      "version": "1.26",
+      "url": "https://download.savannah.nongnu.org/releases/lzip/lzip-1.26.tar.gz",
+      "sha256": "641cf30961525cbe3b340cc883436c8854e9f5032f459f444de4782b621e6572",
+      "recipe": "Formula/l/lzip.rb",
+      "notices": {
+        "lzip-GPL.txt": "lzip-1.26/COPYING"
+      }
+    }
+  }
+}
