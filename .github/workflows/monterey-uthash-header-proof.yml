@@ -69,7 +69,16 @@ jobs:
           export HOMEBREW_CACHE="$RUNNER_TEMP/uthash-proof-cache"
           test ! -e "$HOMEBREW_CACHE"
           "$brew" config > "$ev/brew-config.txt"
-          "$brew" ruby -e 'require "utils/gems"; Homebrew.install_bundler_gems!(groups: ["formula_test"], setup_path: false)' > "$ev/test-bootstrap.log" 2>&1
+          if ! "$brew" install-bundler-gems --add-groups=formula_test > "$ev/test-bootstrap.log" 2>&1; then
+            /usr/bin/python3 - "$ev/test-bootstrap.log" <<'PYU'
+          import re,sys
+          from pathlib import Path
+          rows=Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          msg=" ".join(l[:240] for l in rows[-10:] if not re.search(r"Authorization|Bearer|token|password",l,re.I))
+          print("::error title=Pinned Brew 7 test bootstrap::"+msg[-1800:].replace("%","%25"))
+          PYU
+            exit 1
+          fi
       - name: Fresh original source build, ordinary pour, and ARM64 macOS 12.0 consumer
         shell: bash
         env:
