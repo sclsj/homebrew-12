@@ -463,6 +463,13 @@
         "sha256": "a97b2e3fb92e4fd63e69edb09cb9b1aeceb13d3aa19ff7801c8191e994312d0e",
         "version": "1.9.5"
       }
+    },
+    "fixed-chibi-scheme-49847607135": {
+      "chibi-scheme": {
+        "dependencies": {},
+        "sha256": "58c3ea8a8cf373fae135f508818053151fbac97dc15bee852c749ad6130836c7",
+        "version": "0.12"
+      }
     }
   },
   "events": [
@@ -933,6 +940,19 @@
       "release_manifest_sha256": "f9eb853750c7d3e6c6786cf2f059d0fcd1fbf5d797f63dc4d9bb308c19d4f0c9",
       "scope": "Fresh exact hosted source builds, corresponding sources and notices, ordinary legacy Brew pours and formula tests, every public HTTPS asset independently verified. No native or full Monterey ABI proof.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49862256351",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "fixed-chibi-scheme-49847607135",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey; standard prefix /opt/homebrew and Cellar /opt/homebrew/Cellar only",
+      "label": "ci-verified",
+      "packages": [
+        "chibi-scheme"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49847607135",
+      "release_manifest_sha256": "3928dcf0b3d94bdf27897faa68c76a442faad3140473c47c158d34025dbf5f53",
+      "scope": "All ten public HTTPS assets independently rehashed; ordinary named exact HTTPS fetch and network-denied local-cache pour, unchanged formula test under independently verified native network sandbox, linkage, and loader passed. Earlier exact negative tests refused all three wrong-location permutations. No native Monterey, full Monterey ABI, or relocatability claim.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49862504324",
       "target": "arm64_monterey"
     }
   ],
