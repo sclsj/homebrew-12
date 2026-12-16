@@ -12,6 +12,18 @@
         "version": "0.8.4"
       }
     },
+    "leaf-batch-49794795467": {
+      "libdeflate": {
+        "dependencies": {},
+        "sha256": "8575ce830bb21131e4c6e9697f59661eb31dbfee97eefba1244ce53b1322f210",
+        "version": "1.27"
+      },
+      "lzip": {
+        "dependencies": {},
+        "sha256": "cdc8b638ccce0891ccfcc014bdfd9accc5a064f8cc55cfe9f8b296a746f58d85",
+        "version": "1.26"
+      }
+    },
     "public-pilot": {
       "brotli": {
         "dependencies": {},
@@ -117,6 +129,20 @@
       "release_manifest_sha256": "6361ac7dedf0f1f8ad96a647d05f93ac4f5fccafdb1de8b6e8d330c70237330d",
       "scope": "CI build and legacy normal-pour rehearsal; exact hashes, formula functional tests, corresponding sources, and checksum-verified public HTTPS readback. Not Monterey ABI or native-runtime verified.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49790920202",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "leaf-batch-49794795467",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "libdeflate",
+        "lzip"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49794795467",
+      "release_manifest_sha256": "3235164e9eae2ff87e22845d307995372af26fc7e06aa9b3a275a513db44a294",
+      "scope": "CI build with observed inputs, legacy normal-pour rehearsal, exact tests and static member screening, corresponding source, and anonymous public HTTPS readback; no native or full ABI claim.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49795342017",
       "target": "arm64_monterey"
     }
   ],
