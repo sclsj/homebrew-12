@@ -1,0 +1,168 @@
+name: Generic pilot batch from durable staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pilot-batch.yml'
+      - 'scripts/resolve-batch.py'
+      - 'scripts/execute-batch.py'
+permissions:
+  contents: read
+concurrency:
+  group: generic-pilot-batch
+  cancel-in-progress: true
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Draft visibility requires write permission. This job only reads assets;
+    # no write-capable token is granted to the formula compilation job.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: '484110593'
+      MANIFEST_SHA: '349a51cf3ddc4773235aab705b45636c05661031e4067ebc289bff639954ae87'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve exact previously verified draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" | jq -e '.draft == true and .tag_name == "monterey-compression-poc-49549921174"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" > assets.json
+          mkdir staging
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          assets = json.loads(Path("assets.json").read_text())
+          assert len(assets) == 9 and len({a["name"] for a in assets}) == 9
+          for a in assets:
+              assert re.fullmatch(r"manifest\.json|[0-9a-f]{64}\.(?:json|tar\.gz)", a["name"])
+              assert a["state"] == "uploaded"
+          PY
+          while IFS=$'\t' read -r id name; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "staging/$name"
+          done < <(jq -r '.[] | [.id,.name] | @tsv' assets.json)
+          printf '%s  staging/manifest.json\n' "$MANIFEST_SHA" | sha256sum -c -
+          python3 scripts/stage-bottles.py verify locks/staging-compression.json staging
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pilot-verified-staging-input
+          path: staging/
+          if-no-files-found: error
+          retention-days: 7
+  build:
+    needs: retrieve
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot-verified-staging-input
+          path: staging
+      - name: Prepare pinned core
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then /usr/bin/git -C "$core" init; fi
+          if /usr/bin/git -C "$core" remote get-url origin; then
+            /usr/bin/git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            /usr/bin/git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$CURRENT_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$CURRENT_CORE"
+          brew trust homebrew/core
+          mkdir -p bottles
+          brew config | tee bottles/host-config.txt
+          printf '%s  staging/manifest.json\n' 349a51cf3ddc4773235aab705b45636c05661031e4067ebc289bff639954ae87 | shasum -a 256 -c -
+          /usr/bin/python3 scripts/stage-bottles.py verify locks/staging-compression.json staging
+      - name: Discover recursive target graph and resolve approved sources
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          /usr/bin/python3 tests/test-resolve.py
+          /usr/bin/python3 scripts/resolve-batch.py \
+            --lock locks/staging-compression.json --core-revision "$CURRENT_CORE" \
+            --metadata-out bottles/target-metadata.json \
+            --allow-build brotli --allow-build oniguruma --allow-build jq \
+            --allow-host cmake --allow-host autoconf --allow-host automake --allow-host libtool \
+            --allow-host gnu-sed --allow-host help2man \
+            squashfs jq brotli | tee bottles/plan.json
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = json.loads(Path("bottles/plan.json").read_text())
+          assert p["counts"] == {"staged": 4, "official": 1, "build": 3}, p
+          assert {j["name"] for j in p["jobs"] if j["action"] == "build"} == {"brotli", "oniguruma", "jq"}, p
+          PY
+      - name: Prepare approved native host tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          /usr/bin/python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          p = json.loads(Path("bottles/plan.json").read_text())
+          tools = sorted({tool for j in p["jobs"] if j["action"] == "build" for tool in j["host_tools"]})
+          for tool in tools:
+              result = subprocess.run(["brew", "list", "--versions", tool], capture_output=True, text=True)
+              if result.returncode or not result.stdout.strip():
+                  subprocess.run(["brew", "install", "homebrew/core/" + tool], check=True)
+              subprocess.run(["brew", "list", "--versions", tool], check=True)
+          PY
+      - name: Execute resolved batch without implicit rebuilds
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          /usr/bin/python3 scripts/execute-batch.py bottles/plan.json staging locks/staging-compression.json bottles | tee bottles/executor.log
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          records = json.loads(Path("bottles/execution.json").read_text())
+          assert len(records) == 8
+          assert {n for n,r in records.items() if r["action"] == "build"} == {"brotli", "oniguruma", "jq"}
+          PY
+      - name: Upload candidate bottles and execution diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-pilot-batch-candidates
+          path: |
+            bottles/*.json
+            bottles/*.txt
+            bottles/*.log
+            bottles/*.tar.gz
+          if-no-files-found: warn
+          retention-days: 14
