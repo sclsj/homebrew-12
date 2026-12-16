@@ -99,7 +99,16 @@ jobs:
           HOMEBREW_FAKE_MACOS: '12.0'
           MACOSX_DEPLOYMENT_TARGET: '12.0'
         run: |
-          set -euxo pipefail
+          set -Eeuxo pipefail
+          phase=preflight
+          trap 'printf "::error title=Legacy upgrade pilot::Phase %s failed at shell line %s\n" "$phase" "$LINENO" >&2' ERR
+          switch_kegs() {
+            test "${GITHUB_ACTIONS:-}" = true
+            test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+            HOMEBREW_MONTEREY_PILOT_RUNNER="$RUNNER_ENVIRONMENT" \
+              HOMEBREW_MONTEREY_PILOT_SWITCH="$1" HOMEBREW_DEVELOPER=1 \
+              brew ruby scripts/pilot-switch-kegs.rb
+          }
           brew config
           /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory overlay/serve > overlay/http.log 2>&1 &
           server_pid=$!
@@ -108,6 +117,7 @@ jobs:
             if /usr/bin/curl -fsS http://127.0.0.1:8765/ >/dev/null; then break; fi
             sleep 1
           done
+          phase=install-historical
           brew install squashfs jq brotli 2>&1 | tee overlay/baseline-install.log
           /usr/bin/python3 scripts/check-upgrade-kegs.py before
           # Compile a consumer against the historical headers and opt-path
@@ -166,10 +176,12 @@ jobs:
           done
           # Explicitly isolate the scoped experiment from unrelated runner
           # dependents. Production must not disable that check by default.
+          phase=upgrade-libraries
           brew upgrade xz lz4 oniguruma 2>&1 | tee overlay/phase-one.log
           /usr/bin/python3 scripts/check-upgrade-kegs.py partial
           test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.5.6'
           smoke
+          phase=upgrade-dependents
           brew upgrade zstd squashfs jq brotli 2>&1 | tee overlay/phase-two.log
           /usr/bin/python3 scripts/check-upgrade-kegs.py after
           test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.6.0'
@@ -191,7 +203,9 @@ jobs:
             name="$(basename "$recipe" .rb)"
             cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
           done
-          HOMEBREW_MONTEREY_PILOT_SWITCH=rollback HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
+          phase=relink-rollback
+          switch_kegs rollback
+          phase=verify-rollback
           /usr/bin/python3 scripts/check-upgrade-kegs.py rollback
           test "$(overlay/consumer)" = 'XZ 5.6.2; Zstd 1.5.6'
           smoke
@@ -199,7 +213,9 @@ jobs:
             name="$(basename "$recipe" .rb)"
             cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
           done
-          HOMEBREW_MONTEREY_PILOT_SWITCH=restore HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
+          phase=relink-restore
+          switch_kegs restore
+          phase=verify-restore
           /usr/bin/python3 scripts/check-upgrade-kegs.py restore
           test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.6.0'
           test "$(shasum -a 256 overlay/consumer | cut -d' ' -f1)" = "$consumer_sha"

@@ -8,13 +8,16 @@ require "pathname"
 # separately checks RUNNER_ENVIRONMENT in the shell before changing kegs.
 checks = {
   "GitHub Actions" => ENV["GITHUB_ACTIONS"] == "true",
-  "Brew hosted-runner marker" => ENV["HOMEBREW_GITHUB_HOSTED_RUNNER"] == "1",
+  "verified hosted runner" => ENV["HOMEBREW_MONTEREY_PILOT_RUNNER"] == "github-hosted",
   "prefix" => HOMEBREW_PREFIX.to_s == "/opt/homebrew",
   "Cellar" => HOMEBREW_CELLAR.to_s == "/opt/homebrew/Cellar",
   "Monterey target" => ENV["HOMEBREW_FAKE_MACOS"] == "12.0",
 }
 failed = checks.reject { |_name, valid| valid }.keys
-abort "Disposable hosted CI only: failed #{failed.join(", ")}" unless failed.empty?
+unless failed.empty?
+  warn "::error title=Disposable CI guard::Failed checks: #{failed.join(", ")}"
+  abort "Disposable hosted CI only"
+end
 
 phase = ENV["HOMEBREW_MONTEREY_PILOT_SWITCH"]
 abort "Unsupported phase" unless ["rollback", "restore"].include?(phase)
