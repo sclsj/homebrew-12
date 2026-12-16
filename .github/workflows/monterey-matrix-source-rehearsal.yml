@@ -98,8 +98,16 @@ jobs:
             /usr/bin/curl --disable -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$path"
             printf '%s  %s\n' "$digest" "$path" | shasum -a 256 -c -
           done < leaf-evidence/source-inputs.tsv
-          /usr/bin/python3 scripts/attach-leaf-sources.py --layout candidate/release-layout \
-            --lock candidate/admitted-source-lock.json --core "$core" --sources sources --output release-assets
+          if jq -e '.inline_gpatch_source_review == "exact-gpatch-2.8.1-inline-test-only-v1"' candidate/admitted-source-lock.json >/dev/null; then
+            /usr/bin/ruby --disable-gems tests/test-gpatch-inline-test.rb "$core/Formula/g/gpatch.rb"
+            /usr/bin/python3 tests/gpatch-source-integration-fixture.py --core "$core" --sources sources
+            /usr/bin/python3 scripts/attach-reviewed-gpatch-sources.py --layout candidate/release-layout \
+              --lock candidate/admitted-source-lock.json --core "$core" --sources sources --output release-assets \
+              --proof leaf-evidence/gpatch-inline-source-review.json
+          else
+            /usr/bin/python3 scripts/attach-leaf-sources.py --layout candidate/release-layout \
+              --lock candidate/admitted-source-lock.json --core "$core" --sources sources --output release-assets
+          fi
           (cd release-assets && shasum -a 256 -c SHA256SUMS)
           brew trust homebrew/core
           git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17

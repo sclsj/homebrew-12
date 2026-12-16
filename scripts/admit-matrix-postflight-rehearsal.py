@@ -15,6 +15,9 @@ from urllib.parse import urlsplit
 s = importlib.util.spec_from_file_location("postflight", Path(__file__).with_name("export-matrix-group.py"))
 post = importlib.util.module_from_spec(s)
 s.loader.exec_module(post)
+s = importlib.util.spec_from_file_location("gpatch_inline", Path(__file__).with_name("gpatch-inline-source-proof.py"))
+gpatch = importlib.util.module_from_spec(s)
+s.loader.exec_module(gpatch)
 matrix, strict, p = post.matrix, post.strict, post.p
 require = p.require
 POST = ".github/workflows/monterey-matrix-group-postflight.yml"
@@ -32,7 +35,7 @@ def read(path):
 
 def review(pin):
     require(set(pin) == {"schema", "mode", "core_revision", "postflight", "upstream", "sources"} and
-            pin["schema"] == 1 and pin["mode"] == "exact-matrix-postflight-source-rehearsal-v1" and
+            pin["schema"] == 1 and pin["mode"] in {"exact-matrix-postflight-source-rehearsal-v1", gpatch.ADMISSION_MODE} and
             pin["core_revision"] == matrix.CORE, "Unexpected separate matrix source-rehearsal lock")
     f = pin["postflight"]
     require(set(f) == {"run_id", "run_attempt", "workflow_head", "artifact_id", "artifact_sha256",
@@ -121,8 +124,15 @@ def checked_source_recipe(core, n, row):
 def materialize(a, pin, lock, output):
     f, u = pin["postflight"], pin["upstream"]
     rows = source_rows(pin, lock)
+    inline_review = pin["mode"] == gpatch.ADMISSION_MODE
+    if inline_review:
+        require(set(rows) == {"gpatch", "scdoc"}, "Exact original text-tools group required for inline gpatch review")
     for n, row in rows.items():
-        checked_source_recipe(a.core, n, row)
+        if inline_review and n == "gpatch":
+            raw = matrix.git(a.core, "show", f'{matrix.CORE}:{row["recipe"]}')
+            gpatch.recipe_proof(n, pin["core_revision"], row, raw)
+        else:
+            checked_source_recipe(a.core, n, row)
     with zipfile.ZipFile(a.archive) as z:
         members = strict.checked_members(z)
         candidate = strict.read_small(z, members, MANIFEST)
@@ -183,6 +193,8 @@ def materialize(a, pin, lock, output):
     sources = {"schema": 1, "run_id": f["run_id"], "core_revision": matrix.CORE, "sources": rows,
                "ci_artifact": {"id": f["artifact_id"], "sha256": f["artifact_sha256"], "workflow": POST,
                                "name": f'monterey-matrix-postflight-candidate-NOT-PUBLISHED-{f["run_id"]}'}}
+    if inline_review:
+        sources["inline_gpatch_source_review"] = gpatch.POLICY
     (output / "admitted-source-lock.json").write_text(json.dumps(sources, sort_keys=True, indent=2) + "\n")
 
 

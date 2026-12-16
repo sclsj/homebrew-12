@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "mode": "exact-matrix-postflight-inline-gpatch-source-rehearsal-v1",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "upstream": {
+    "schema": 1,
+    "mode": "exact-successful-matrix-group-postflight-v1",
+    "group": "text-tools",
+    "matrix_run_id": 49837379459,
+    "run_attempt": 1,
+    "artifact_id": 17018651611,
+    "workflow_head": "923c8a11d5c8213cd6b4343dc19dd8d9c5ccd58f",
+    "matrix_sha256": "c27621a93484e323c355abca5ca66b911639d937d6d4f28d63367efefeb6446b",
+    "group_lock_sha256": "b3be10a51cddff2782d762bc956fab39e538f106afac1f91ee66d3d1b4056f9d",
+    "artifact_sha256": "6b989cf6a7187116ebcaf0e0f76ec402329257a510f6f62cff48fd1ab8fa06e7"
+  },
+  "postflight": {
+    "run_id": 49841561404,
+    "run_attempt": 1,
+    "workflow_head": "64c3158a0b5acb342d1d2ad334bc0a7d54cd3087",
+    "artifact_id": 17019987666,
+    "artifact_sha256": "101b0af4dd2ba00397c4e7b5ff3796b2eda7e600a6d724b5a2ce623e852e6117",
+    "review_lock_sha256": "c7fb2a5b150f833480c9a91d86a302fdb8d73f509827ee7033410ef65a25326b",
+    "candidate_manifest_sha256": "ebd91d70153736b2c00d5b244bc8c4fffe1dd79536e609929d725ae02c21f186"
+  },
+  "sources": {
+    "gpatch": {
+      "version": "2.8.1",
+      "url": "https://ftpmirror.gnu.org/patch/patch-2.8.1.tar.xz",
+      "sha256": "3240c7959c5347c8ed347e3c4201c0337bf4240d5cf09d68889e58eeaba30e17",
+      "recipe": "Formula/g/gpatch.rb",
+      "source_extension": "tar.xz",
+      "notices": {
+        "gpatch-1-LICENSE.txt": "patch-2.8.1/COPYING"
+      }
+    },
+    "scdoc": {
+      "version": "1.11.5",
+      "url": "https://git.sr.ht/~sircmpwn/scdoc/archive/1.11.5.tar.gz",
+      "sha256": "98780bbdf16c1bce89ef3a8c0f537ac6e4ea77087b609e7698857614488a2a62",
+      "recipe": "Formula/s/scdoc.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "scdoc-1-LICENSE.txt": "scdoc-1.11.5/COPYING"
+      }
+    }
+  }
+}

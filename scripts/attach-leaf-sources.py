@@ -42,7 +42,7 @@ def verify_dependency_closure(bottles, allow):
         visit(name)
 
 
-def stage(layout, lock_path, core, source, output):
+def stage(layout, lock_path, core, source, output, *, inline_gpatch_review=False):
     lock = json.loads(lock_path.read_text())
     assets = layout / "assets"
     manifest = json.loads((assets / "manifest.json").read_text())
@@ -78,8 +78,19 @@ def stage(layout, lock_path, core, source, output):
         recipe = raw_recipe.decode("utf-8")
         require(f'  url "{row["url"]}"\n' in recipe and f'  sha256 "{row["sha256"]}"\n' in recipe,
                 f"Corresponding source pin differs from the recipe: {name}")
-        require(not re.search(r"^\s*(?:resource|patch)\b", recipe, re.M),
-                f"Additional corresponding-source materials need explicit inclusion: {name}")
+        if inline_gpatch_review and name == "gpatch":
+            # Separate explicit route; ordinary CLI below cannot select it.
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("gpatch_review", Path(__file__).with_name("gpatch-inline-source-proof.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            require(lock.get("inline_gpatch_source_review") == module.POLICY and
+                    set(lock["sources"]) == {"gpatch", "scdoc"}, "Missing explicit exact gpatch source review")
+            module.archive_proof(name, lock["core_revision"], row, raw_recipe,
+                                 source / "gpatch-2.8.1-source.tar.xz")
+        else:
+            require(not re.search(r"^\s*(?:resource|patch)\b", recipe, re.M),
+                    f"Additional corresponding-source materials need explicit inclusion: {name}")
         extension = row.get("source_extension", "tar.gz")
         require(extension in {"tar.gz", "tar.xz", "tar.bz2"}, f"Unexpected source archive type: {name}")
         filename = f"{name}-{v}-source.{extension}"
