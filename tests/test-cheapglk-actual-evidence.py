@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 M = run_path(str(Path(__file__).resolve().parents[1]/"scripts/check-cheapglk-actual-evidence.py"))
+S = run_path(str(Path(__file__).with_name("test-cheapglk-static-bottle.py")))
 ARCHIVE = "/isolated/Cellar/cheapglk/1.0.7/lib/libcheapglk.a"
 MAP = f"""# Path: /isolated/consumer
 # Arch: arm64
@@ -94,6 +95,83 @@ class ActualEvidenceTest(unittest.TestCase):
             metadata.write_text("{}")
             with self.assertRaisesRegex(ValueError,"sidecar-bytes-changed"):
                 M["verify_pour"](p/"not-a-keg",bottle,metadata,result)
+
+
+    def test_sbom_diagnostic_proves_only_exact_documented_creation_rewrite(self):
+        base = {"creationInfo":{"created":"2025-06-02T00:00:00Z","creators":["old"],"licenseListVersion":"3.26"},
+                "packages":[{"id":"source","versionInfo":"1.0.7"}],"relationships":[]}
+        before = json.dumps(base).encode()
+        receipt = {"time":1767225600}
+        rewrite = json.loads(before)
+        rewrite["creationInfo"]["created"] = "2026-01-01T00:00:00Z"
+        rewrite["creationInfo"]["creators"] = ["Tool: https://github.com/Homebrew/brew@7.0.19"]
+        after = json.dumps(rewrite,indent=2).encode()
+        self.assertEqual(M["diagnose_sbom"](before,after,receipt),"sbom-only-pinned-brew-creation-rewrite")
+        self.assertEqual(M["diagnose_sbom"](before,json.dumps(base,indent=2).encode(),receipt),"sbom-representation-only")
+        self.assertEqual(M["diagnose_sbom"](before,after,{"time":True}),"sbom-receipt-time-unverified")
+        rewrite["relationships"] = [{"additional":"metadata"}]
+        self.assertEqual(M["diagnose_sbom"](before,json.dumps(rewrite).encode(),receipt),
+                         "sbom-diff-not-explained-by-pinned-brew-creation-rewrite")
+        rewrite["relationships"] = []
+        rewrite["creationInfo"]["creators"] = ["Tool: unknown"]
+        self.assertEqual(M["diagnose_sbom"](before,json.dumps(rewrite).encode(),receipt),
+                         "sbom-diff-not-explained-by-pinned-brew-creation-rewrite")
+
+    def test_same_local_bottle_diagnostic_does_not_admit_known_sbom_rewrite(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            base = {"creationInfo":{"created":"2025-06-02T00:00:00Z","creators":["old"],"licenseListVersion":"3.26"},
+                    "packages":[{"id":"source","versionInfo":"1.0.7"}],"relationships":[]}
+            changed = json.loads(json.dumps(base))
+            changed["creationInfo"]["created"] = "2026-01-01T00:00:00Z"
+            changed["creationInfo"]["creators"] = ["Tool: https://github.com/Homebrew/brew@7.0.19"]
+            pinned_text={name:b"synthetic regular text\n" for name in M["A"]["SOURCE_FILES"]}
+            pins={name:M["sha"](data) for name,data in pinned_text.items()}
+            self.addCleanup(patch.stopall)
+            patch.dict(M["A"]["SOURCE_FILES"],pins).start()
+            receipt=b'{"poured_from_bottle":true,"built_as_bottle":true,"runtime_dependencies":[],"time":1767225600,"source":{"versions":{"stable":"1.0.7"}}}'
+            payload=pinned_text | {M["LIB"]:S["normal"](),M["A"]["RECIPE"]:b"# synthetic recipe\n",
+                                   M["RECEIPT"]:b"{}\n","sbom.spdx.json":json.dumps(base).encode()}
+            bottle=p/M["ARCHIVE"]; bottle.write_bytes(S["pack"](payload))
+            metadata=p/M["META"]; metadata.write_bytes(b"{}\n")
+            digest=M["sha"](bottle.read_bytes())
+            files,archive=M["A"]["inspect_bottle"](bottle.read_bytes(),digest)
+            witness={"bottle_sha256":digest,"bottle_metadata_sha256":M["sha"](metadata.read_bytes()),
+                     "files":files,"archive":archive}
+            keg=p/M["A"]["ROOT"]
+            for name,data in payload.items():
+                target=keg/name
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(data)
+            (keg/M["RECEIPT"]).write_bytes(receipt)
+            (keg/"sbom.spdx.json").write_bytes(json.dumps(changed,indent=2).encode())
+            with self.assertRaisesRegex(ValueError,"poured payload bytes differ"):
+                M["verify_pour"](keg,bottle,metadata,witness)
+            observation=M["diagnose_pour"](keg,bottle,metadata,witness)
+            self.assertEqual(observation,{
+                "candidate":"exact-bottle-sidecar-and-witness","tree":"exact-regular-tree",
+                "receipt":"exact-poured-receipt","archive":"exact-archive-bytes",
+                "payload_text":"exact-immutable-text","embedded_recipe":"exact-embedded-recipe",
+                "sbom":"sbom-only-pinned-brew-creation-rewrite",
+            })
+            # A metadata-only change to an ar header stays rejected even if all object rows match.
+            library=bytearray((keg/M["LIB"]).read_bytes())
+            library[8+16]=ord("1")
+            (keg/M["LIB"]).write_bytes(library)
+            (keg/M["RECEIPT"]).write_bytes(receipt.replace(b'"runtime_dependencies":[]',b'"runtime_dependencies":["x"]'))
+            (keg/"LICENSE").write_bytes(b"changed license\n")
+            observation=M["diagnose_pour"](keg,bottle,metadata,witness)
+            self.assertEqual(observation["archive"],"archive-container-changed-members-same")
+            self.assertEqual(observation["receipt"],"runtime-dependency-list-not-empty")
+            self.assertEqual(observation["payload_text"],"license-bytes-disagree")
+            (keg/"PRIVATE-DO-NOT-RELAY").write_text("do not leak")
+            observation=M["diagnose_pour"](keg,bottle,metadata,witness)
+            self.assertEqual(observation["tree"],"unexpected-file")
+            self.assertNotIn("PRIVATE",json.dumps(observation))
+            metadata.write_text("different sidecar")
+            observation=M["diagnose_pour"](keg,bottle,metadata,witness)
+            self.assertEqual(observation["candidate"],"sidecar-bytes-changed")
+            self.assertEqual(observation["tree"],"not-inspected")
 
 
 if __name__=="__main__":

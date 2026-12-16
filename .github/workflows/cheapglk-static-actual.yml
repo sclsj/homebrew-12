@@ -142,7 +142,12 @@ jobs:
           phase=ordinary-local-pour
           quiet "$brew" install "$bottle"
           phase=exact-poured-payload
-          quiet "$py" "$gate" poured "$keg" "$bottle" "$metadata" "$work/bottle.json" "$work/poured.json"
+          if ! quiet "$py" "$gate" poured "$keg" "$bottle" "$metadata" "$work/bottle.json" "$work/poured.json"; then
+            # Only the fixed-enum annotation is emitted; the actual evidence and
+            # rejected file bytes remain in the same runner and nothing is uploaded.
+            "$py" "$gate" diagnose-pour "$keg" "$bottle" "$metadata" "$work/bottle.json" 2>/dev/null || :
+            exit 2
+          fi
           phase=ordinary-poured-formula-test
           quiet "$brew" test "$name"
 

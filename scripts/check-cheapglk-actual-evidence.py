@@ -2,6 +2,9 @@
 """Cold CheapGlk hosted proof controls. No release admission or native claim."""
 
 import argparse
+import datetime
+import gzip
+import io
 import hashlib
 import json
 import os
@@ -10,6 +13,7 @@ import re
 from runpy import run_path
 import stat
 import subprocess
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 A = run_path(str(ROOT/"scripts/audit-cheapglk-static-bottle.py"))
@@ -122,6 +126,196 @@ def verify_pour(keg, bottle, metadata, witness):
     return A["inspect_pour"](keg,witness["files"],witness["archive"])
 
 
+
+def diagnose_pour(keg, bottle, metadata, witness):
+    """Read-only refinement after a strict failure; never admits a pour."""
+    out = {
+        "candidate": "not-inspected", "tree": "not-inspected",
+        "receipt": "not-inspected", "archive": "not-inspected",
+        "payload_text": "not-inspected", "embedded_recipe": "not-inspected",
+        "sbom": "not-inspected",
+    }
+    try:
+        compressed = raw(bottle)
+    except (OSError, ValueError):
+        out["candidate"] = "bottle-unreadable"
+        return out
+    try:
+        sidecar = raw(metadata)
+    except (OSError, ValueError):
+        out["candidate"] = "sidecar-unreadable"
+        return out
+    if sha(compressed) != witness["bottle_sha256"]:
+        out["candidate"] = "bottle-bytes-changed"
+        return out
+    if sha(sidecar) != witness["bottle_metadata_sha256"]:
+        out["candidate"] = "sidecar-bytes-changed"
+        return out
+    try:
+        locked, arc = A["inspect_bottle"](compressed,witness["bottle_sha256"])
+    except (OSError, ValueError, EOFError, tarfile.TarError):
+        out["candidate"] = "original-bottle-envelope-unverified"
+        return out
+    if locked != witness["files"] or arc != witness["archive"]:
+        out["candidate"] = "original-bottle-witness-disagreement"
+        return out
+    out["candidate"] = "exact-bottle-sidecar-and-witness"
+
+    if (keg.name != "1.0.7" or keg.parent.name != "cheapglk" or not keg.is_dir() or
+        keg.is_symlink() or keg != keg.resolve(strict=True)):
+        out["tree"] = "keg-root-not-canonical"
+        return out
+    expected_dirs = {str(Path(rel).parent) for rel in locked if "/" in rel}
+    pending, present, count = [keg], set(), 0
+    tree_issues = set()
+    while pending:
+        current = pending.pop()
+        with os.scandir(current) as entries:
+            for entry in entries:
+                count += 1
+                if count > 32:
+                    out["tree"] = "tree-entry-budget-exceeded"
+                    return out
+                p = Path(entry.path)
+                rel = p.relative_to(keg).as_posix()
+                kind = entry.stat(follow_symlinks=False).st_mode
+                if stat.S_ISDIR(kind):
+                    if rel in expected_dirs:
+                        pending.append(p)
+                    else:
+                        tree_issues.add("unexpected-directory")
+                elif stat.S_ISREG(kind):
+                    if rel in locked:
+                        present.add(rel)
+                    else:
+                        tree_issues.add("unexpected-file")
+                else:
+                    tree_issues.add("symlink-or-nonregular-entry")
+    if present != set(locked):
+        tree_issues.add("expected-file-missing")
+    if tree_issues:
+        out["tree"] = next(iter(tree_issues)) if len(tree_issues)==1 else "multiple-tree-disagreements"
+        return out
+    out["tree"] = "exact-regular-tree"
+
+    def file_kind(name):
+        if name not in locked:
+            return "not-packaged", None
+        try:
+            raw_bytes, mode = A["read_file"](keg/name)
+        except (OSError, ValueError):
+            return "file-read-or-hardlink-refused", None
+        if mode & 0o7111:
+            return "file-mode-refused", None
+        try:
+            A["lexical_kind"](name,raw_bytes,mode)
+        except (ValueError, TypeError):
+            if name in A["SOURCE_FILES"]:
+                if sha(raw_bytes) != A["SOURCE_FILES"][name]:
+                    return "source-or-generated-bytes-disagree", None
+            if name == "README.txt" and sha(raw_bytes) != A["README"]:
+                return "source-or-generated-bytes-disagree", None
+            return "file-shape-refused", None
+        return "checked", raw_bytes
+
+    out["receipt"], receipt_raw = file_kind(RECEIPT)
+    receipt = None
+    if receipt_raw is not None:
+        receipt = A["json_dict"](receipt_raw)
+        if receipt.get("poured_from_bottle") is not True:
+            out["receipt"] = "poured-from-bottle-flag-not-true"
+        elif receipt.get("built_as_bottle") is not True:
+            out["receipt"] = "built-as-bottle-flag-not-true"
+        elif not isinstance(receipt.get("runtime_dependencies"),list):
+            out["receipt"] = "runtime-dependency-list-absent-or-invalid"
+        elif receipt["runtime_dependencies"]:
+            out["receipt"] = "runtime-dependency-list-not-empty"
+        elif not isinstance(receipt.get("source"),dict) or not isinstance(receipt["source"].get("versions"),dict):
+            out["receipt"] = "source-versions-metadata-absent-or-invalid"
+        elif receipt["source"]["versions"].get("stable") != "1.0.7":
+            out["receipt"] = "stable-version-not-exact"
+        else:
+            out["receipt"] = "exact-poured-receipt"
+
+    out["archive"], library = file_kind(LIB)
+    if library is not None:
+        if sha(library) == locked[LIB]:
+            out["archive"] = "exact-archive-bytes"
+        else:
+            try:
+                poured_arc = A["object_fingerprint"](library)
+            except (ValueError, TypeError):
+                out["archive"] = "changed-archive-shape-or-object-target-unverified"
+            else:
+                out["archive"] = ("archive-container-changed-members-same" if poured_arc["members"] == arc["members"]
+                                  else "archive-member-bytes-changed")
+
+    text_issues = set()
+    for label, names in (
+        ("license", ["LICENSE"]),
+        ("header", [p for p in A["SOURCE_FILES"] if p.endswith(".h")]),
+        ("generated-make-snippet", ["include/Make.cheapglk"]),
+        ("readme", ["README.txt"] if "README.txt" in locked else []),
+    ):
+        for name in names:
+            status,b = file_kind(name)
+            if status == "source-or-generated-bytes-disagree" or (b is not None and sha(b) != locked[name]):
+                text_issues.add(label+"-bytes-disagree")
+            elif status != "checked":
+                text_issues.add(label+"-file-shape-refused")
+    out["payload_text"] = ("exact-immutable-text" if not text_issues else
+                           next(iter(text_issues)) if len(text_issues)==1 else "multiple-text-disagreements")
+
+    out["embedded_recipe"], recipe = file_kind(A["RECIPE"])
+    if recipe is not None:
+        out["embedded_recipe"] = ("exact-embedded-recipe" if sha(recipe)==locked[A["RECIPE"]]
+                                  else "embedded-recipe-bytes-disagree")
+
+    sbom_name = "sbom.spdx.json"
+    out["sbom"], sbom = file_kind(sbom_name)
+    if sbom is not None:
+        if sha(sbom)==locked[sbom_name]:
+            out["sbom"] = "exact-sbom-bytes"
+        else:
+            # Authentic original: complete archive/sidecar were revalidated above.
+            with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as g:
+                tar_bytes = g.read(A["MAX_TAR"]+1)
+            if len(tar_bytes)>A["MAX_TAR"]:
+                out["sbom"] = "original-sbom-unverified"
+                return out
+            with tarfile.open(fileobj=io.BytesIO(tar_bytes),mode="r:") as t:
+                member=t.getmember(A["ROOT"]+"/"+sbom_name)
+                with t.extractfile(member) as f:
+                    original=f.read(A["MAX_FILE"]+1)
+            if sha(original)!=locked[sbom_name]:
+                out["sbom"] = "original-sbom-unverified"
+            else:
+                out["sbom"] = diagnose_sbom(original,sbom,receipt)
+    return out
+
+
+def diagnose_sbom(before, after, receipt):
+    original,poured = A["json_dict"](before),A["json_dict"](after)
+    def canonical(obj):
+        return json.dumps(obj,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
+    if canonical(original)==canonical(poured):
+        return "sbom-representation-only"
+    if not isinstance(original.get("creationInfo"),dict) or not isinstance(poured.get("creationInfo"),dict):
+        return "sbom-creation-info-shape-disagrees"
+    if not isinstance(receipt,dict) or type(receipt.get("time")) is not int or not 0 < receipt["time"] < 2**40:
+        return "sbom-receipt-time-unverified"
+    try:
+        created = datetime.datetime.fromtimestamp(receipt["time"],datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (ValueError, OverflowError, OSError):
+        return "sbom-receipt-time-unverified"
+    original["creationInfo"]["created"] = created
+    original["creationInfo"]["creators"] = ["Tool: https://github.com/Homebrew/brew@7.0.19"]
+    if canonical(original)==canonical(poured):
+        # Diagnostic only: the unmodified archive/poured equality gate already refused it.
+        return "sbom-only-pinned-brew-creation-rewrite"
+    return "sbom-diff-not-explained-by-pinned-brew-creation-rewrite"
+
+
 def try_tool(work, command, stage, allow_failure=False):
     result = subprocess.run([str(x) for x in command], cwd=work, text=True,
                             env={"PATH":"/usr/bin:/bin:/usr/sbin:/sbin","LC_ALL":"C",
@@ -222,7 +416,7 @@ def consumer(work, keg, recipe, witness):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode",choices=("source","source-keg","bottle","poured","consumer","final"))
+    p.add_argument("mode",choices=("source","source-keg","bottle","poured","diagnose-pour","consumer","final"))
     p.add_argument("paths",nargs="+",type=Path)
     a=p.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
@@ -241,6 +435,12 @@ def main():
         elif a.mode=="poured":
             keg,bottle,metadata,evidence,out=a.paths
             store(out,{"poured_receipt_sha256":verify_pour(keg,bottle,metadata,record(evidence))})
+        elif a.mode=="diagnose-pour":
+            keg,bottle,metadata,evidence=a.paths
+            result=diagnose_pour(keg,bottle,metadata,record(evidence))
+            print("::error title=CheapGlk exact pour diagnosis::"+json.dumps(result,sort_keys=True,separators=(",",":")))
+            # There is intentionally no success result for the diagnostic.
+            return 2
         elif a.mode=="consumer":
             work,keg,recipe,bottle,metadata,evidence,pour_observation,out=a.paths
             saved=record(evidence)
@@ -267,7 +467,10 @@ def main():
             },sort_keys=True))
     except Exception:
         # Do not let tool messages, paths, provider names, or regex input become diagnostics.
-        print("cheapglk-"+a.mode+"-unverified")
+        if a.mode == "diagnose-pour":
+            print("::error title=CheapGlk exact pour diagnosis::diagnostic-incomplete")
+        else:
+            print("cheapglk-"+a.mode+"-unverified")
         return 2
     return 0
 
