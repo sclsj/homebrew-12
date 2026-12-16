@@ -1,33 +1,36 @@
 {
   "schema": 1,
-  "run_id": 49832539072,
+  "run_id": 49832552627,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17017425497,
+    "id": 17017460493,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "8a3656202feff1dfeda2f43bcd7a0e18e0b788526b6a268a5b628bd8195f3dcc",
+    "sha256": "6a5530ee2cbaad1a16d7badfe19aaf2d3faf727cf8782ff9d735570e38e0b9b6",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "libffi": {
-      "version": "3.8.3",
-      "url": "https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz",
-      "sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
-      "recipe": "Formula/lib/libffi.rb",
-      "source_extension": "tar.gz",
+    "cpio": {
+      "version": "2.15",
+      "url": "https://ftpmirror.gnu.org/cpio/cpio-2.15.tar.bz2",
+      "sha256": "937610b97c329a1ec9268553fb780037bcfff0dcffe9725ebc4fd9c1aa9075db",
+      "recipe": "Formula/c/cpio.rb",
+      "source_extension": "tar.bz2",
       "notices": {
-        "libffi-1-LICENSE.txt": "libffi-3.8.3/LICENSE",
-        "libffi-2-LICENSE.txt": "libffi-3.8.3/LICENSE-BUILDTOOLS"
+        "cpio-1-LICENSE.txt": "cpio-2.15/COPYING"
       }
     },
-    "libyaml": {
-      "version": "0.2.7",
-      "url": "https://github.com/yaml/libyaml/archive/refs/tags/0.2.7.tar.gz",
-      "sha256": "7f76964485c67dc4e1537fdfd4ad5c8772bcef501c5451b617e43f831034994e",
-      "recipe": "Formula/lib/libyaml.rb",
+    "libidn": {
+      "version": "1.44",
+      "url": "https://ftpmirror.gnu.org/libidn/libidn-1.44.tar.gz",
+      "sha256": "499608bab3a65650a0ea52888c13a8deebe3f71408e319acd9ec52e02eb13959",
+      "recipe": "Formula/lib/libidn.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libyaml-1-LICENSE.txt": "libyaml-0.2.7/License"
+        "libidn-1-LICENSE.txt": "libidn-1.44/COPYING",
+        "libidn-2-LICENSE.txt": "libidn-1.44/COPYING.LESSERv2",
+        "libidn-3-LICENSE.txt": "libidn-1.44/COPYING.LESSERv3",
+        "libidn-4-LICENSE.txt": "libidn-1.44/COPYINGv2",
+        "libidn-5-LICENSE.txt": "libidn-1.44/java/LICENSE-2.0.txt"
       }
     }
   }
