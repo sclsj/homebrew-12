@@ -1,0 +1,59 @@
+name: Measure one fresh fixed Lout 3.43.5 archive inventory without retention
+on:
+  push:
+    branches: [dot/monterey-fixed-lout-inventory-proof]
+    paths: [.github/workflows/monterey-lout-fixed-inventory-proof.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-lout-inventory-proof'
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      state: ${{ steps.measure.outputs.inventory }}
+      layout: ${{ steps.measure.outputs.layout }}
+      counts: ${{ steps.measure.outputs.counts }}
+      archive: ${{ steps.measure.outputs.archive }}
+      metadata: ${{ steps.measure.outputs.metadata }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: measure
+        name: Build exact Lout again and classify the bounded original fixed archive only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          /usr/bin/python3 tests/test-check-lout-fresh-fixed-inventory.py
+          /bin/bash scripts/hosted-lout-fixed-readiness.sh inventory
+  checkpoint:
+    needs: inventory
+    if: needs.inventory.result == 'success'
+    name: Lout inventory only ${{ needs.inventory.outputs.state }} layout ${{ needs.inventory.outputs.layout }} counts ${{ needs.inventory.outputs.counts }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Validate fixed enum and private-layout digest, no eligibility
+        shell: bash
+        env:
+          STATE: ${{ needs.inventory.outputs.state }}
+          LAYOUT: ${{ needs.inventory.outputs.layout }}
+          COUNTS: ${{ needs.inventory.outputs.counts }}
+        run: '[[ "$STATE" =~ ^(measured-family-review-required|unclassified-family-review-required)$ && "$LAYOUT" =~ ^[0-9a-f]{64}$ && "$COUNTS" =~ ^[0-9]{1,4}(-[0-9]{1,4}){6}$ ]]'
+  exact-fresh-bytes:
+    needs: inventory
+    if: needs.inventory.result == 'success'
+    name: Lout inventory only fresh archive ${{ needs.inventory.outputs.archive }} metadata ${{ needs.inventory.outputs.metadata }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Validate same-run fresh original metadata and archive hashes
+        shell: bash
+        env:
+          ARCHIVE: ${{ needs.inventory.outputs.archive }}
+          META: ${{ needs.inventory.outputs.metadata }}
+        run: '[[ "$ARCHIVE" =~ ^[0-9a-f]{64}$ && "$META" =~ ^[0-9a-f]{64}$ ]]'

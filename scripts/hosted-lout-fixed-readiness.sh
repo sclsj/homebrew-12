@@ -7,7 +7,19 @@ trap 'printf "::error title=Lout fixed readiness::%s failed at line %s\n" "$phas
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
-test "$GITHUB_REF" = refs/heads/dot/monterey-fixed-lout-readiness
+case "${1:-readiness}" in
+  readiness)
+    test "$#" = 0
+    test "$GITHUB_REF" = refs/heads/dot/monterey-fixed-lout-readiness
+    ;;
+  inventory)
+    test "$#" = 1
+    test "$GITHUB_REF" = refs/heads/dot/monterey-fixed-lout-inventory-proof
+    test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/monterey-lout-fixed-inventory-proof.yml@$GITHUB_REF"
+    test "$GITHUB_RUN_ID" -gt 49867113275
+    ;;
+  *) exit 1 ;;
+esac
 test "$(/usr/bin/uname -m)" = arm64
 test "$(/usr/bin/sw_vers -productVersion | cut -d . -f 1)" = 15
 test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -119,3 +131,15 @@ if [[ "$state" != fixed-standard ]]; then
   exit 1
 fi
 printf 'state=%s\narchive=%s\nmetadata=%s\n' "$state" "$archive" "$metadata" >> "$GITHUB_OUTPUT"
+if [[ "${1:-readiness}" == inventory ]]; then
+  phase=independent-fresh-fixed-archive-inventory-only
+  "$python" "$repo/scripts/check-lout-fresh-fixed-inventory.py" --work "$work" --source "$source_path" > "$work/inventory.json"
+  shape="$(jq -er .state "$work/inventory.json")"
+  pin="$(jq -er .path_type_mode_sha256 "$work/inventory.json")"
+  [[ "$shape" =~ ^(measured-family-review-required|unclassified-family-review-required)$ && "$pin" =~ ^[a-f0-9]{64}$ ]]
+  counts="$(jq -er '.counts|[."core-bin",."brew-record",."upstream-top",.library,.documentation,.manual,.unclassified]|join("-")' "$work/inventory.json")"
+  [[ "$counts" =~ ^[0-9]{1,4}(-[0-9]{1,4}){6}$ ]]
+  printf 'inventory=%s\nlayout=%s\ncounts=%s\n' "$shape" "$pin" "$counts" >> "$GITHUB_OUTPUT"
+  printf '\n### Fresh fixed Lout archive inventory only\n\n' >> "$GITHUB_STEP_SUMMARY"
+  cat "$work/inventory.json" >> "$GITHUB_STEP_SUMMARY"
+fi
