@@ -1,0 +1,312 @@
+name: Uthash hosted-evidence predicate subdiagnostics (read only)
+on:
+  push:
+    branches: [dot/uthash-hosted-evidence-subdiagnostics]
+    paths:
+      - '.github/workflows/monterey-uthash-hosted-evidence-subdiagnostics.yml'
+permissions:
+  actions: read
+jobs:
+  classify-hosted-evidence:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/uthash-hosted-evidence-subdiagnostics'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check each original hosted predicate against both bound evidence ZIPs
+        id: check
+        env:
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          fetch() {
+            local id="$1" dst="$2"
+            if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+                --max-time 20 --max-filesize 400000 --header "Authorization: Bearer $READ_TOKEN" \
+                --header "X-GitHub-Api-Version: 2022-11-28" --header "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/sclsj/homebrew-12/actions/artifacts/$id/zip" --output "$dst"; then
+              rm -f -- "$dst"
+            fi
+          }
+          fetch 17019610164 "$work/baseline.zip"
+          fetch 17022221042 "$work/replay.zip"
+          unset READ_TOKEN
+          UTHASH_SUBDIAG_TMP="$work" /usr/bin/python3 - <<'PY'
+          import hashlib
+          import io
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import zipfile
+
+          DIR = Path(os.environ["UTHASH_SUBDIAG_TMP"])
+          PINS = {
+              "baseline": (15963, "d92cde97d98ae19ede3b43b6927ea38db0a81614b5a00857ced443be5f058b01"),
+              "replay": (16334, "2ca1a7bfde4c63f49d8da7a9df0d71a0f53963e38875b53abeda627982c4d3e9"),
+          }
+          CONSUMER_SHA = b"4822e34bcdbbed329b493d8a51af9af0cbde9025bcd3439e1f705b745a793d22"
+          HEADERS = [b"/opt/homebrew/Cellar/uthash/2.3.0/include/" + h.encode() + b".h"
+                     for h in ("utarray", "uthash", "utlist", "utringbuffer", "utstack", "utstring")]
+          REQUIRED = {
+              "consumer-source-sha256.txt", "consumer-run.txt", "host.txt", "sdk-version.txt", "compiler.txt",
+              "consumer-build-version.txt", "consumer-linked-libraries.txt", "consumer-homebrew-headers.txt",
+              "formula-test-source.log", "formula-test-poured.log", "pour.log", "bottle-files.json",
+          }
+          PREDICATES = (
+              "digest-record-format", "consumer-source-digest", "consumer-stdout", "host-class", "sdk-version-format",
+              "compiler-identity", "build-version-count", "platform-text", "minos-text",
+              "link-line-count", "link-library-identity", "homebrew-header-list",
+              "source-formula-test-marker", "poured-formula-test-marker", "local-pour-marker", "archive-digest-field",
+          )
+          STATIC = set(PREDICATES) | {
+              "artifact-download-unavailable", "pinned-artifact-digest-refused", "archive-structure-refused",
+              "required-doc-absent", "all-checks-pass", "extra-link-lines-only-blank",
+              "source-test-ansi-only", "poured-test-ansi-only", "pour-ansi-only",
+          }
+
+
+          def exact_documents(raw, size, sha):
+              if len(raw) != size or hashlib.sha256(raw).hexdigest() != sha:
+                  return None, "pinned-artifact-digest-refused"
+              docs, seen = {}, set()
+              try:
+                  with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                      if not 0 < len(z.infolist()) <= 48:
+                          return None, "archive-structure-refused"
+                      for m in z.infolist():
+                          if m.filename == "uthash-proof-evidence/" and m.is_dir():
+                              continue
+                          name = m.filename.removeprefix("uthash-proof-evidence/")
+                          if (not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name in seen or m.is_dir()
+                                  or stat.S_IFMT(m.external_attr >> 16) not in (0, stat.S_IFREG)
+                                  or not 0 <= m.file_size <= 400000):
+                              return None, "archive-structure-refused"
+                          seen.add(name)
+                          if name in REQUIRED:
+                              docs[name] = z.read(m)
+              except (zipfile.BadZipFile, ValueError, RuntimeError):
+                  return None, "archive-structure-refused"
+              if set(docs) != REQUIRED:
+                  return None, "required-doc-absent"
+              return docs, None
+
+
+          def classify(docs):
+              """Match the pinned guard predicates; extra codes explain formatting only, never change admission."""
+              doc = docs.__getitem__
+              digest = re.fullmatch(rb"([0-9a-f]{64})  [^\r\n]+\r?\n", doc("consumer-source-sha256.txt"))
+              build = doc("consumer-build-version.txt")
+              links = doc("consumer-linked-libraries.txt").splitlines()
+              test_marker = rb"Testing (?:homebrew/core/)?uthash\b"
+              pour_marker = rb"(?mi)\bpouring\b[^\r\n]*uthash"
+              source_test, poured_test, pour = map(doc, ("formula-test-source.log", "formula-test-poured.log", "pour.log"))
+              try:
+                  archive_digest = json.loads(doc("bottle-files.json")).get("archive_sha256")
+              except (TypeError, AttributeError, ValueError):
+                  archive_digest = None
+              link_count = len(links) == 2
+              library = bool(len(links) > 1 and links[1].split() and links[1].split()[0] == b"/usr/lib/libSystem.B.dylib")
+              checks = (
+                  digest is not None,
+                  digest is None or digest[1] == CONSUMER_SHA,
+                  doc("consumer-run.txt").strip() == b"uthash arm64 macOS 12.0 target, hosted consumer passed",
+                  re.search(rb"(?m)^ProductVersion:\s+15\.\d", doc("host.txt")),
+                  re.fullmatch(rb"\d+\.\d+(\.\d+)?", doc("sdk-version.txt").strip()),
+                  b"Apple clang" in doc("compiler.txt"),
+                  build.count(b"LC_BUILD_VERSION") == 1,
+                  re.search(rb"(?m)^\s*platform\s+MACOS[ \t]*$", build),
+                  re.search(rb"(?m)^\s*minos\s+12\.0(?:\.0)?[ \t]*$", build),
+                  link_count,
+                  library,
+                  doc("consumer-homebrew-headers.txt").splitlines() == HEADERS,
+                  re.search(test_marker, source_test),
+                  re.search(test_marker, poured_test),
+                  re.search(pour_marker, pour),
+                  bool(archive_digest),
+              )
+              codes = {name for name, passed in zip(PREDICATES, checks, strict=True) if not passed}
+              if not link_count and library and len(links) > 2 and all(not x.strip() for x in links[2:]):
+                  codes.add("extra-link-lines-only-blank")
+              for key, pattern, raw in (
+                  ("source-test", test_marker, source_test), ("poured-test", test_marker, poured_test),
+                  ("pour", pour_marker, pour),
+              ):
+                  clean = re.sub(rb"\x1b\[[0-9;]*[A-Za-z]", b"", raw)
+                  if not re.search(pattern, raw) and re.search(pattern, clean):
+                      codes.add(key + "-ansi-only")
+              return codes or {"all-checks-pass"}
+
+
+          def outcome(scope):
+              p = DIR / (scope + ".zip")
+              if not p.is_file():
+                  return {"artifact-download-unavailable"}
+              size, sha = PINS[scope]
+              if p.stat().st_size != size:
+                  return {"pinned-artifact-digest-refused"}
+              docs, reason = exact_documents(p.read_bytes(), size, sha)
+              return {reason} if reason else classify(docs)
+
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as f:
+              for scope in ("baseline", "replay"):
+                  codes = outcome(scope)
+                  assert codes and codes <= STATIC
+                  f.write(scope + "=" + "," + ",".join(sorted(codes)) + ",\n")
+          print("Bound evidence predicate diagnostics complete. Inspect only the fixed Cases steps.")
+          PY
+      - name: Baseline [digest-record-format]
+        if: contains(steps.check.outputs.baseline, ',digest-record-format,')
+        run: 'true'
+      - name: Baseline [consumer-source-digest]
+        if: contains(steps.check.outputs.baseline, ',consumer-source-digest,')
+        run: 'true'
+      - name: Baseline [consumer-stdout]
+        if: contains(steps.check.outputs.baseline, ',consumer-stdout,')
+        run: 'true'
+      - name: Baseline [host-class]
+        if: contains(steps.check.outputs.baseline, ',host-class,')
+        run: 'true'
+      - name: Baseline [sdk-version-format]
+        if: contains(steps.check.outputs.baseline, ',sdk-version-format,')
+        run: 'true'
+      - name: Baseline [compiler-identity]
+        if: contains(steps.check.outputs.baseline, ',compiler-identity,')
+        run: 'true'
+      - name: Baseline [build-version-count]
+        if: contains(steps.check.outputs.baseline, ',build-version-count,')
+        run: 'true'
+      - name: Baseline [platform-text]
+        if: contains(steps.check.outputs.baseline, ',platform-text,')
+        run: 'true'
+      - name: Baseline [minos-text]
+        if: contains(steps.check.outputs.baseline, ',minos-text,')
+        run: 'true'
+      - name: Baseline [link-line-count]
+        if: contains(steps.check.outputs.baseline, ',link-line-count,')
+        run: 'true'
+      - name: Baseline [link-library-identity]
+        if: contains(steps.check.outputs.baseline, ',link-library-identity,')
+        run: 'true'
+      - name: Baseline [homebrew-header-list]
+        if: contains(steps.check.outputs.baseline, ',homebrew-header-list,')
+        run: 'true'
+      - name: Baseline [source-formula-test-marker]
+        if: contains(steps.check.outputs.baseline, ',source-formula-test-marker,')
+        run: 'true'
+      - name: Baseline [poured-formula-test-marker]
+        if: contains(steps.check.outputs.baseline, ',poured-formula-test-marker,')
+        run: 'true'
+      - name: Baseline [local-pour-marker]
+        if: contains(steps.check.outputs.baseline, ',local-pour-marker,')
+        run: 'true'
+      - name: Baseline [archive-digest-field]
+        if: contains(steps.check.outputs.baseline, ',archive-digest-field,')
+        run: 'true'
+      - name: Baseline [artifact-download-unavailable]
+        if: contains(steps.check.outputs.baseline, ',artifact-download-unavailable,')
+        run: 'true'
+      - name: Baseline [pinned-artifact-digest-refused]
+        if: contains(steps.check.outputs.baseline, ',pinned-artifact-digest-refused,')
+        run: 'true'
+      - name: Baseline [archive-structure-refused]
+        if: contains(steps.check.outputs.baseline, ',archive-structure-refused,')
+        run: 'true'
+      - name: Baseline [required-doc-absent]
+        if: contains(steps.check.outputs.baseline, ',required-doc-absent,')
+        run: 'true'
+      - name: Baseline [all-checks-pass]
+        if: contains(steps.check.outputs.baseline, ',all-checks-pass,')
+        run: 'true'
+      - name: Baseline [extra-link-lines-only-blank]
+        if: contains(steps.check.outputs.baseline, ',extra-link-lines-only-blank,')
+        run: 'true'
+      - name: Baseline [source-test-ansi-only]
+        if: contains(steps.check.outputs.baseline, ',source-test-ansi-only,')
+        run: 'true'
+      - name: Baseline [poured-test-ansi-only]
+        if: contains(steps.check.outputs.baseline, ',poured-test-ansi-only,')
+        run: 'true'
+      - name: Baseline [pour-ansi-only]
+        if: contains(steps.check.outputs.baseline, ',pour-ansi-only,')
+        run: 'true'
+      - name: Replay [digest-record-format]
+        if: contains(steps.check.outputs.replay, ',digest-record-format,')
+        run: 'true'
+      - name: Replay [consumer-source-digest]
+        if: contains(steps.check.outputs.replay, ',consumer-source-digest,')
+        run: 'true'
+      - name: Replay [consumer-stdout]
+        if: contains(steps.check.outputs.replay, ',consumer-stdout,')
+        run: 'true'
+      - name: Replay [host-class]
+        if: contains(steps.check.outputs.replay, ',host-class,')
+        run: 'true'
+      - name: Replay [sdk-version-format]
+        if: contains(steps.check.outputs.replay, ',sdk-version-format,')
+        run: 'true'
+      - name: Replay [compiler-identity]
+        if: contains(steps.check.outputs.replay, ',compiler-identity,')
+        run: 'true'
+      - name: Replay [build-version-count]
+        if: contains(steps.check.outputs.replay, ',build-version-count,')
+        run: 'true'
+      - name: Replay [platform-text]
+        if: contains(steps.check.outputs.replay, ',platform-text,')
+        run: 'true'
+      - name: Replay [minos-text]
+        if: contains(steps.check.outputs.replay, ',minos-text,')
+        run: 'true'
+      - name: Replay [link-line-count]
+        if: contains(steps.check.outputs.replay, ',link-line-count,')
+        run: 'true'
+      - name: Replay [link-library-identity]
+        if: contains(steps.check.outputs.replay, ',link-library-identity,')
+        run: 'true'
+      - name: Replay [homebrew-header-list]
+        if: contains(steps.check.outputs.replay, ',homebrew-header-list,')
+        run: 'true'
+      - name: Replay [source-formula-test-marker]
+        if: contains(steps.check.outputs.replay, ',source-formula-test-marker,')
+        run: 'true'
+      - name: Replay [poured-formula-test-marker]
+        if: contains(steps.check.outputs.replay, ',poured-formula-test-marker,')
+        run: 'true'
+      - name: Replay [local-pour-marker]
+        if: contains(steps.check.outputs.replay, ',local-pour-marker,')
+        run: 'true'
+      - name: Replay [archive-digest-field]
+        if: contains(steps.check.outputs.replay, ',archive-digest-field,')
+        run: 'true'
+      - name: Replay [artifact-download-unavailable]
+        if: contains(steps.check.outputs.replay, ',artifact-download-unavailable,')
+        run: 'true'
+      - name: Replay [pinned-artifact-digest-refused]
+        if: contains(steps.check.outputs.replay, ',pinned-artifact-digest-refused,')
+        run: 'true'
+      - name: Replay [archive-structure-refused]
+        if: contains(steps.check.outputs.replay, ',archive-structure-refused,')
+        run: 'true'
+      - name: Replay [required-doc-absent]
+        if: contains(steps.check.outputs.replay, ',required-doc-absent,')
+        run: 'true'
+      - name: Replay [all-checks-pass]
+        if: contains(steps.check.outputs.replay, ',all-checks-pass,')
+        run: 'true'
+      - name: Replay [extra-link-lines-only-blank]
+        if: contains(steps.check.outputs.replay, ',extra-link-lines-only-blank,')
+        run: 'true'
+      - name: Replay [source-test-ansi-only]
+        if: contains(steps.check.outputs.replay, ',source-test-ansi-only,')
+        run: 'true'
+      - name: Replay [poured-test-ansi-only]
+        if: contains(steps.check.outputs.replay, ',poured-test-ansi-only,')
+        run: 'true'
+      - name: Replay [pour-ansi-only]
+        if: contains(steps.check.outputs.replay, ',pour-ansi-only,')
+        run: 'true'
