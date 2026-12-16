@@ -1,0 +1,219 @@
+name: Darwin ARM64 TCG with synthetic media only
+on:
+  push:
+    branches: [dot/monterey-tcg-darwin-probe]
+    paths: ['.github/workflows/monterey-tcg-darwin.yml']
+permissions:
+  contents: read
+concurrency:
+  group: darwin-tcg-probe
+  cancel-in-progress: true
+jobs:
+  firmware-only:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-tcg-darwin-probe'
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      QEMU_REV: b95dc452f7087ec21c9bb3787518a81aee53e62a
+      AMBROSIA_REV: db6aa658fef8f20097d6a24fe85536bfecfc15d8
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Build pinned open-source QEMU and Ambrosia on Darwin
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(sysctl -n hw.optional.arm64)" = 1
+          umask 077
+          mkdir -p "$RUNNER_TEMP/tcg-darwin/evidence" "$RUNNER_TEMP/tcg-darwin/tmp"
+          cd "$RUNNER_TEMP/tcg-darwin"
+          export TMPDIR="$PWD/tmp" HOMEBREW_CACHE="$PWD/tmp/brew-cache"
+          { printf 'ImageOS=%s ImageVersion=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"; uname -smr; sw_vers; sysctl hw.ncpu hw.memsize; df -Pk .; xcodebuild -version; } | tee evidence/runner.txt
+          cat > bounded.py <<'PY'
+          import os
+          import resource
+          import selectors
+          import shutil
+          import signal
+          import subprocess
+          import sys
+          import time
+
+          GIB = 1 << 30
+          floor = 2 * GIB
+          log_cap = 96 * 1024
+          seconds, path, *argv = sys.argv[1:]
+          free = lambda: shutil.disk_usage(".").free
+          if not argv:
+              sys.exit("no command")
+          if free() < floor:
+              sys.exit("disk guard: less than 2 GiB available before subprocess")
+          started = time.monotonic()
+          deadline = started + int(seconds)
+          p = subprocess.Popen(argv, start_new_session=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          reason = 0
+          logged = 0
+          discarded = False
+
+          def stop_group():
+              for sig in (signal.SIGTERM, signal.SIGKILL):
+                  try:
+                      os.killpg(p.pid, sig)
+                  except ProcessLookupError:
+                      return
+                  if sig == signal.SIGTERM:
+                      time.sleep(0.7)
+
+          try:
+              with open(path, "wb") as log, selectors.DefaultSelector() as sel:
+                  sel.register(p.stdout, selectors.EVENT_READ)
+                  while True:
+                      if free() < floor:
+                          reason = 73
+                          break
+                      if time.monotonic() >= deadline:
+                          reason = 124
+                          break
+                      if p.poll() is not None and not sel.get_map():
+                          break
+                      for key, _ in sel.select(0.25):
+                          chunk = os.read(key.fd, 4096)
+                          if not chunk:
+                              sel.unregister(key.fileobj)
+                              continue
+                          remaining = log_cap - logged
+                          log.write(chunk[:remaining])
+                          logged += min(len(chunk), remaining)
+                          discarded |= len(chunk) > remaining
+                      if not sel.get_map():
+                          time.sleep(0.1)
+                  if reason:
+                      stop_group()
+                  p.wait(timeout=2)
+                  log.write(("\n[probe] rc=%s reason=%s truncated=%s elapsed=%.2fs "
+                             "free_bytes=%s maxrss_raw=%s\n" %
+                             (p.returncode, reason, discarded, time.monotonic()-started,
+                              free(), resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)).encode())
+          finally:
+              if p.poll() is None:
+                  stop_group()
+                  p.wait(timeout=2)
+          sys.exit(reason or (min(p.returncode, 125) if p.returncode >= 0
+                              else 128 - p.returncode))
+          PY
+          python3 -c 'import shutil; n=shutil.disk_usage(".").free; print("start_free_bytes=", n); raise SystemExit(0 if n >= 6 * 2**30 else 1)'
+          run() {
+            local secs="$1" log="$2" rc=0
+            shift 2
+            python3 "$RUNNER_TEMP/tcg-darwin/bounded.py" "$secs" "$RUNNER_TEMP/tcg-darwin/evidence/$log.txt" "$@" || rc=$?
+            tail -n 35 "$RUNNER_TEMP/tcg-darwin/evidence/$log.txt"
+            return "$rc"
+          }
+          command -v pkg-config >/dev/null
+          set --
+          for spec in glib-2.0:glib pixman-1:pixman gnutls:gnutls libfdt:dtc; do
+            module="$(printf '%s' "$spec" | cut -d: -f1)"
+            formula="$(printf '%s' "$spec" | cut -d: -f2)"
+            # libfdt sometimes has no pkg-config file; configure detects the linked library.
+            if [ "$module" = libfdt ]; then
+              dtc_prefix="$(brew --prefix dtc)"
+              if [ ! -r "$dtc_prefix/include/libfdt.h" ]; then set -- "$@" "$formula"; fi
+            elif ! pkg-config --exists "$module"; then
+              set -- "$@" "$formula"
+            fi
+          done
+          if [ "$#" -gt 0 ]; then run 270 dependencies brew install "$@"; fi
+          dtc_prefix="$(brew --prefix dtc)"
+          test -r "$dtc_prefix/include/libfdt.h"
+          test -r "$dtc_prefix/lib/libfdt.dylib"
+          { brew list --versions glib pixman gnutls dtc; pkg-config --modversion glib-2.0 pixman-1 gnutls; ninja --version; python3 --version; } > evidence/dependency-versions.txt
+          fetch_pinned() {
+            git init -q "$1"
+            run 120 "$1-fetch" git -C "$1" -c protocol.file.allow=never -c protocol.ext.allow=never fetch --depth=1 "$2" "$3"
+            run 30 "$1-checkout" git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$3"
+          }
+          fetch_pinned qemu https://github.com/steelbrain/qemu-reims-vgpu.git "$QEMU_REV"
+          fetch_pinned ambrosia https://github.com/steelbrain/ambrosia.git "$AMBROSIA_REV"
+          printf 'QEMU_REV=%s\nAMBROSIA_REV=%s\n' "$QEMU_REV" "$AMBROSIA_REV" > evidence/source-revisions.txt
+          run 180 rustup rustup toolchain install 1.99.1 --profile minimal --component llvm-tools,clippy,rustfmt --target aarch64-unknown-none
+          run 240 ambrosia-build make -C ambrosia CARGO_FLAGS=--locked image
+          mkdir qemu-build
+          cd qemu-build
+          run 180 qemu-configure ../qemu/configure --target-list=aarch64-softmmu --enable-tcg --enable-gnutls \
+            --disable-hvf --disable-kvm --disable-reims-vgpu --disable-docs --disable-tools \
+            --disable-bsd-user --disable-linux-user --disable-gtk --disable-sdl --disable-slirp \
+            --extra-cflags="-I$dtc_prefix/include" --extra-ldflags="-L$dtc_prefix/lib"
+          run 660 qemu-build ninja -j2 qemu-system-aarch64
+
+      - name: Require TCG execution and the expected empty-media rejection
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/tcg-darwin"
+          q=./qemu-build/qemu-system-aarch64
+          fw=./ambrosia/target/ambrosia.bin
+          file "$q" | tee evidence/emulator-file.txt
+          grep -Eq 'Mach-O.*arm64' evidence/emulator-file.txt
+          shasum -a 256 "$q" "$fw" > evidence/sha256.txt
+          python3 bounded.py 5 evidence/machines.txt "$q" -machine help
+          python3 bounded.py 5 evidence/accelerators.txt "$q" -accel help
+          grep -Eq '^vmapple[[:space:]]' evidence/machines.txt
+          grep -Fx tcg evidence/accelerators.txt
+          if grep -Fx hvf evidence/accelerators.txt; then echo 'Unexpected HVF support'; exit 1; fi
+          python3 -c 'open("empty-aux.img","wb").truncate(2**20); open("empty-root.img","wb").truncate(32*2**20)'
+          shasum -a 256 empty-aux.img empty-root.img > evidence/synthetic-media-sha256.txt
+          rc=0
+          python3 bounded.py 25 evidence/qemu-serial.txt "$q" -accel tcg,thread=multi -M vmapple,uuid=1 -m 3G -smp 2 \
+            -bios "$fw" -drive file=empty-aux.img,if=pflash,format=raw \
+            -drive file=empty-root.img,if=pflash,format=raw -display none -monitor none \
+            -serial stdio -nic none -no-reboot || rc=$?
+          cat evidence/qemu-serial.txt
+          test "$rc" -eq 124
+          grep -Eq '^\[probe\].* reason=124 ' evidence/qemu-serial.txt
+          grep -Eq 'ambrosia: 2 CPUs, RAM .*ECID 0x0*1([[:space:]]|$)' evidence/qemu-serial.txt
+          grep -F "can't read the boot objects:" evidence/qemu-serial.txt
+          if grep -E 'entering the kernel at|truncated=True' evidence/qemu-serial.txt; then exit 1; fi
+          printf '%s\n' 'hosted-darwin-arm64-tcg-firmware-negative-smoke: PASS; no Apple guest or package evidence.' | tee evidence/result.txt
+
+      - name: Stage only bounded text evidence
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP']) / 'tcg-darwin'
+          target = root / 'upload'
+          target.mkdir(parents=True, exist_ok=False)
+          size = 0
+          for p in sorted((root / 'evidence').glob('*.txt')):
+              if p.is_symlink() or not p.is_file():
+                  continue
+              data = p.read_bytes() if p.stat().st_size <= 100 * 1024 else b''
+              if not data or size + len(data) > 1024 * 1024:
+                  continue
+              clean = data.decode('utf-8', errors='replace').encode()
+              if len(clean) <= 100 * 1024 and size + len(clean) <= 1024 * 1024:
+                  (target / p.name).write_bytes(clean)
+                  size += len(clean)
+          for name in ('qemu', 'ambrosia', 'qemu-build', 'tmp'):
+              shutil.rmtree(root / name, ignore_errors=True)
+          for name in ('empty-root.img', 'empty-aux.img'):
+              (root / name).unlink(missing_ok=True)
+          PY
+      - name: Upload text-only diagnostic evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: oss-darwin-tcg-firmware-smoke
+          path: ${{ runner.temp }}/tcg-darwin/upload/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
