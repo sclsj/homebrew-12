@@ -2,18 +2,16 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49866054718",
-  "core_sha": "eda0d7b133ec3508d518fd595179eee30baccc6b",
-  "baseline": "5243194b10a48a3ac016d2480372aa61af258c30",
+  "core_ref": "monterey-arm64-ci-preview-49869998456",
+  "core_sha": "bb05db999315b27a21cf246cff73a56960156ef7",
+  "baseline": "eda0d7b133ec3508d518fd595179eee30baccc6b",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49866054718",
-      "manifest_sha256": "72aefc1d3279520505b9b26d124d4ce38976d10040718469e9e6195c96c8eda0",
+      "tag": "monterey-arm64-batch-49869998456",
+      "manifest_sha256": "b9e7d9715da68d31bec55cbc47546aea9eb66d7bbc4094b350f885e02beefff8",
       "recipes": {
-        "lrzsz": "Formula/l/lrzsz.rb",
-        "mpck": "Formula/m/mpck.rb",
-        "stress": "Formula/s/stress.rb"
+        "libusb": "Formula/lib/libusb.rb"
       }
     }
   ]
