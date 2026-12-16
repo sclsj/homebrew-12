@@ -1,0 +1,203 @@
+name: Uthash private header-only seal rehearsal, evidence only
+on:
+  push:
+    branches: [dot/uthash-header-seal-rehearsal]
+    paths:
+      - '.github/workflows/monterey-uthash-header-seal-rehearsal.yml'
+      - 'scripts/admit-uthash-header-only.py'
+      - 'tests/test-uthash-header-admission.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  uthash-proof:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/uthash-header-seal-rehearsal'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CORE_SHA: 885d32ab960dcf1c09ebfef14d3d0b149bb2b8f6
+      BREW_SHA: b8443ca5951c6e793802490f83ebfab3c45aa338
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Fetch the exact prior immutable proof for the guarded candidate rehearsal
+        shell: bash
+        env:
+          BASELINE_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test -n "$BASELINE_READ_TOKEN"
+          mkdir -m 700 "$RUNNER_TEMP/uthash-seal-baseline"
+          root=https://api.github.com/repos/sclsj/homebrew-12
+          for item in 'actions/runs/49837559519 baseline-run.json' 'actions/artifacts/17019610164/zip baseline-proof.zip'; do
+            read -r endpoint file <<< "$item"
+            if ! /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+                --max-time 30 --header "Authorization: Bearer $BASELINE_READ_TOKEN" \
+                --header "X-GitHub-Api-Version: 2022-11-28" --header "Accept: application/vnd.github+json" "$root/$endpoint" \
+                --output "$RUNNER_TEMP/uthash-seal-baseline/$file"; then
+              printf '::error title=Uthash pinned proof unavailable::Could not obtain %s through the repository read token.\n' "$file" >&2
+              exit 1
+            fi
+          done
+          unset BASELINE_READ_TOKEN
+          printf '%s  %s\n' d92cde97d98ae19ede3b43b6927ea38db0a81614b5a00857ced443be5f058b01 \
+            "$RUNNER_TEMP/uthash-seal-baseline/baseline-proof.zip" | /usr/bin/shasum -a 256 -c -
+      - name: Run negative fixtures and pin clean hosted Brew/core
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          phase=runner-guard
+          trap 'printf "::error title=Hosted uthash proof::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          case "$(sw_vers -productVersion)" in 15.*) ;; *) exit 1;; esac
+          mkdir uthash-proof-evidence
+          ev="$PWD/uthash-proof-evidence"
+          /usr/bin/python3 tests/test-uthash-header-proof.py 2>&1 | tee "$ev/fixtures.log"
+          /usr/bin/python3 tests/test-uthash-header-admission.py 2>&1 | tee "$ev/admission-fixtures.log"
+          /usr/bin/sw_vers > "$ev/host.txt"
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_FORCE_BREWED_CURL HOMEBREW_FORCE_BREWED_GIT
+          phase=pin-core
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          git -C "$core" fetch --depth=1 https://github.com/sclsj/homebrew-core.git "$CORE_SHA"
+          git -C "$core" checkout --detach "$CORE_SHA"
+          test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin https://github.com/sclsj/homebrew-core.git
+          else
+            git -C "$core" remote add origin https://github.com/sclsj/homebrew-core.git
+          fi
+          phase=pin-brew
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          brew=/opt/homebrew/bin/brew
+          test "$("$brew" --prefix)" = /opt/homebrew
+          test "$("$brew" --cellar)" = /opt/homebrew/Cellar
+          test ! -e /opt/homebrew/Cellar/uthash && test ! -L /opt/homebrew/Cellar/uthash
+          printf "%s  %s\n" 9e35523977d47775cfd3ca422eaa361f3f9c4a7d9c2289a03134bcd2d486dbd0 "$core/Formula/u/uthash.rb" | /usr/bin/shasum -a 256 -c -
+          "$brew" trust homebrew/core
+          phase=bootstrap
+          export HOMEBREW_CACHE="$RUNNER_TEMP/uthash-proof-cache"
+          test ! -e "$HOMEBREW_CACHE"
+          "$brew" config > "$ev/brew-config.txt"
+          if ! "$brew" install-bundler-gems --add-groups=formula_test,bottle > "$ev/test-bootstrap.log" 2>&1; then
+            /usr/bin/python3 - "$ev/test-bootstrap.log" <<'PYU'
+          import re,sys
+          from pathlib import Path
+          rows=Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          msg=" ".join(l[:240] for l in rows[-10:] if not re.search(r"Authorization|Bearer|token|password",l,re.I))
+          print("::error title=Pinned Brew 7 test bootstrap::"+msg[-1800:].replace("%","%25"))
+          PYU
+            exit 1
+          fi
+      - name: Fresh original source build, ordinary pour, and ARM64 macOS 12.0 consumer
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          HOMEBREW_CACHE: ${{ runner.temp }}/uthash-proof-cache
+        run: |
+          set -Eeuo pipefail
+          phase=source-resolution
+          trap 'printf "::error title=Hosted uthash proof::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_FORCE_BREWED_CURL HOMEBREW_FORCE_BREWED_GIT
+          unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES CPATH C_INCLUDE_PATH LIBRARY_PATH CFLAGS CPPFLAGS LDFLAGS
+          brew=/opt/homebrew/bin/brew
+          py=/usr/bin/python3
+          audit="$PWD/scripts/check-uthash-header-proof.py"
+          ev="$PWD/uthash-proof-evidence"
+          consumer="$PWD/tests/uthash-monterey-consumer.c"
+          keg=/opt/homebrew/Cellar/uthash/2.3.0
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
+          test "$(git -C /opt/homebrew rev-parse HEAD)" = "$BREW_SHA"
+          "$brew" info --json=v2 homebrew/core/uthash > "$ev/formula-info.json"
+          "$brew" fetch --build-from-source homebrew/core/uthash 2>&1 | tee "$ev/source-fetch.log"
+          source_archive="$("$brew" --cache --build-from-source homebrew/core/uthash)"
+          "$py" "$audit" source "$source_archive" "$core/Formula/u/uthash.rb" "$ev/formula-info.json" > "$ev/source.json"
+          work="$(mktemp -d "$RUNNER_TEMP/uthash-header-proof.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          # Network needed only for the source prefetch and pinned Brew/bootstrap above.
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+          unset NO_PROXY no_proxy
+          sandbox='(version 1) (allow default) (deny network*)'
+          /usr/bin/sandbox-exec -p "$sandbox" /usr/bin/true
+          export HOMEBREW_FORMULA_TEST_NETWORK=deny
+          phase=install-original-from-source
+          # --build-bottle implies source; Brew explicitly forbids combining it with --build-from-source.
+          MACOSX_DEPLOYMENT_TARGET=12.0 "$brew" install --build-bottle homebrew/core/uthash 2>&1 | tee "$ev/source-install.log"
+          "$py" "$audit" keg source > "$ev/source-install-files.json"
+          "$brew" test homebrew/core/uthash 2>&1 | tee "$ev/formula-test-source.log"
+          phase=fresh-bottle-audit
+          ( cd "$work"; "$brew" bottle --json --no-rebuild homebrew/core/uthash ) 2>&1 | tee "$ev/bottle.log"
+          archive="$work/uthash--2.3.0.arm64_monterey.bottle.tar.gz"
+          metadata="$work/uthash--2.3.0.arm64_monterey.bottle.json"
+          "$py" "$audit" bottle "$archive" "$metadata" > "$ev/bottle-files.json"
+          cp "$metadata" "$ev/original-metadata.json"
+          phase=ordinary-local-bottle-install
+          "$brew" uninstall homebrew/core/uthash
+          test ! -e "$keg" && test ! -L "$keg"
+          "$brew" install "$archive" 2>&1 | tee "$ev/pour.log"
+          "$py" "$audit" keg poured > "$ev/poured-install-files.json"
+          "$brew" test homebrew/core/uthash 2>&1 | tee "$ev/formula-test-poured.log"
+          phase=consumer
+          sdk="$(/usr/bin/xcrun --sdk macosx --show-sdk-path)"
+          /usr/bin/xcrun --sdk macosx --show-sdk-version > "$ev/sdk-version.txt"
+          /usr/bin/xcrun --sdk macosx clang --version > "$ev/compiler.txt"
+          /usr/bin/shasum -a 256 "$consumer" > "$ev/consumer-source-sha256.txt"
+          /usr/bin/sandbox-exec -p "$sandbox" /usr/bin/xcrun --sdk macosx clang \
+            -target arm64-apple-macos12.0 -isysroot "$sdk" -std=c11 \
+            -Werror=unguarded-availability -Werror=implicit-function-declaration \
+            -I"$keg/include" -MD -MF "$ev/consumer-headers.d" \
+            "$consumer" -o "$work/consumer" 2>&1 | tee "$ev/consumer-build.log"
+          for h in utarray uthash utlist utringbuffer utstack utstring; do
+            grep -F "$keg/include/$h.h" "$ev/consumer-headers.d"
+          done
+          # No Homebrew inputs apart from the six exact poured headers.
+          grep -oE '/opt/homebrew/[^[:space:]\\]+' "$ev/consumer-headers.d" | sort -u > "$ev/consumer-homebrew-headers.txt"
+          printf '%s\n' "$keg"/include/{utarray,uthash,utlist,utringbuffer,utstack,utstring}.h | sort | diff - "$ev/consumer-homebrew-headers.txt"
+          test "$(/usr/bin/lipo -archs "$work/consumer")" = arm64
+          /usr/bin/xcrun vtool -show-build "$work/consumer" > "$ev/consumer-build-version.txt"
+          test "$(grep -c 'LC_BUILD_VERSION' "$ev/consumer-build-version.txt")" = 1
+          grep -E '^[[:space:]]*platform[[:space:]]+MACOS[[:space:]]*$' "$ev/consumer-build-version.txt"
+          grep -E '^[[:space:]]*minos[[:space:]]+12\.0(\.0)?[[:space:]]*$' "$ev/consumer-build-version.txt"
+          /usr/bin/otool -L "$work/consumer" > "$ev/consumer-linked-libraries.txt"
+          test "$(awk 'NR>1 {print $1}' "$ev/consumer-linked-libraries.txt")" = /usr/lib/libSystem.B.dylib
+          /usr/bin/sandbox-exec -p "$sandbox" "$work/consumer" | tee "$ev/consumer-run.txt"
+          grep -Fx 'uthash arm64 macOS 12.0 target, hosted consumer passed' "$ev/consumer-run.txt"
+          /usr/bin/shasum -a 256 "$work/consumer" > "$ev/consumer-binary-sha256.txt"
+          phase=final-evidence
+          "$py" "$audit" keg poured > "$ev/poured-after-tests-files.json"
+          cmp "$ev/poured-install-files.json" "$ev/poured-after-tests-files.json"
+          "$py" "$audit" final "$ev/source.json" "$ev/source-install-files.json" "$ev/bottle-files.json" "$ev/poured-install-files.json" > "$ev/result.json"
+
+          phase=private-candidate-seal
+          b="$RUNNER_TEMP/uthash-seal-baseline"
+          "$py" "$PWD/scripts/admit-uthash-header-only.py" seal \
+            --baseline-run "$b/baseline-run.json" --baseline-zip "$b/baseline-proof.zip" \
+            --evidence "$ev" --source "$source_archive" --recipe "$core/Formula/u/uthash.rb" \
+            --archive "$archive" --metadata "$metadata" --consumer "$work/consumer" --consumer-source "$consumer" \
+            --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --head "$GITHUB_SHA" \
+            > "$work/header-only-candidate-seal.json"
+          cp "$work/header-only-candidate-seal.json" "$ev/"
+          ( cd "$ev"; /usr/bin/shasum -a 256 header-only-candidate-seal.json > header-only-candidate-seal.sha256 )
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: uthash-header-only-seal-rehearsal-NOT-PUBLISHABLE
+          path: uthash-proof-evidence/
+          if-no-files-found: warn
