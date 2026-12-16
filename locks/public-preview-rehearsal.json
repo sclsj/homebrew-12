@@ -2,17 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49818143832",
-  "core_sha": "de3ca18a692cb6409016c3b5d7c3862a70add0de",
-  "baseline": "e59930aea7f3c939b936f4236d2d92576c8dd7bb",
+  "core_ref": "monterey-arm64-ci-preview-49820016837",
+  "core_sha": "90ef0dc3d608c29183d6d2b764e5f58f3d45290e",
+  "baseline": "de3ca18a692cb6409016c3b5d7c3862a70add0de",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49818143832",
-      "manifest_sha256": "422a465e816b9bf1fa73747bd47e52a2cd2ef3b6a804aed647892ed8c6a1aa13",
+      "tag": "monterey-arm64-batch-49820016837",
+      "manifest_sha256": "a8d77cd6473ae0cb5955031bc1fb705f0ea367f4f9a1ad03885f35301cde60ae",
       "recipes": {
-        "gsl": "Formula/g/gsl.rb",
-        "mpdecimal": "Formula/m/mpdecimal.rb"
+        "jansson": "Formula/j/jansson.rb",
+        "libgrapheme": "Formula/lib/libgrapheme.rb",
+        "popt": "Formula/p/popt.rb"
       }
     }
   ]
