@@ -74,8 +74,9 @@ jobs:
           phase=stock-brew-in-fresh-custom-prefix
           quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" init
           quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" remote add origin https://github.com/Homebrew/brew.git
-          quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" fetch --depth=1 origin refs/tags/7.0.19
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" fetch --depth=1 origin refs/tags/7.0.19:refs/tags/7.0.19
           test "$(/usr/bin/git -C "$prefix" rev-parse 'FETCH_HEAD^{commit}')" = "$brew_sha"
+          test "$(/usr/bin/git -C "$prefix" rev-parse 'refs/tags/7.0.19^{commit}')" = "$brew_sha"
           quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" checkout --detach "$brew_sha"
           test "$(stock --prefix 2>>"$work/logs/$phase.log")" = "$prefix"
           test "$(stock --cellar 2>>"$work/logs/$phase.log")" = "$prefix/Cellar"
