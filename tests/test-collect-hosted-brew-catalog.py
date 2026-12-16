@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +19,7 @@ class Catalog(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.lock = json.loads((ROOT / "locks/monterey-catalog-sample.json").read_text())
+        self.lock = json.loads((ROOT / "tests/fixtures/monterey-catalog-sample.json").read_text())
         self.rev = self.lock["core_revision"]
 
     def row(self, n, **kw):
@@ -74,8 +76,9 @@ class Catalog(unittest.TestCase):
             m.reviewed(self.lock, self.root, self.root)
 
     def test_requires_hosted_not_a_local_mac(self):
-        with self.assertRaisesRegex(ValueError, "disposable hosted ARM64"):
-            m.strict_host()
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "disposable hosted ARM64"):
+                m.strict_host()
 
 
 if __name__ == "__main__":
