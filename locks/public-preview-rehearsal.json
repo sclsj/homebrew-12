@@ -2,17 +2,16 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49919258239",
-  "core_sha": "395a0269288e9ca9b9d1678aa872078c55006aec",
-  "baseline": "f03d96077590d92fdb1f61122bf9805ff3126b60",
+  "core_ref": "monterey-arm64-ci-preview-49921958727",
+  "core_sha": "25a9dd3d0438b7c65761d23859efac2bc6fe55d6",
+  "baseline": "395a0269288e9ca9b9d1678aa872078c55006aec",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49919258239",
-      "manifest_sha256": "85830cba4fe1ece3435f9553740fdab7b9cdbe0215455a0b54b2a26bb3bdd9ca",
+      "tag": "monterey-arm64-batch-49921958727",
+      "manifest_sha256": "82d9ec124dac9e0006acc7d830c94ae5e8d6e2abbda088c4789b52e789ffbf3d",
       "recipes": {
-        "multitime": "Formula/m/multitime.rb",
-        "genext2fs": "Formula/g/genext2fs.rb"
+        "roll": "Formula/r/roll.rb"
       }
     }
   ]
