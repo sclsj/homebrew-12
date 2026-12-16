@@ -180,10 +180,13 @@ jobs:
           phase=one-reviewed-additive-ldflags-diff
           quiet guard_case patch
           checkout_state "$variant_recipe" "$formula"
-          phase=derived-core-read-exact-recipe-files
+          phase=derived-core-read-original-git-recipe
           recipe="$core/$formula"
           /usr/bin/git -C "$core" show "$core_sha:$formula" >"$work/original.rb"
-          /usr/bin/cp "$recipe" "$work/variant.rb"
+          test "$(digest "$work/original.rb")" = "$original_recipe"
+          phase=derived-core-copy-exact-variant-recipe
+          /bin/cp "$recipe" "$work/variant.rb"
+          test "$(digest "$work/variant.rb")" = "$variant_recipe"
           phase=derived-core-stage-one-specified-recipe
           quiet "${clean[@]}" /usr/bin/git -C "$core" add -- "$formula"
           phase=derived-core-make-local-detached-commit
