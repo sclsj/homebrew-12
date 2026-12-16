@@ -87,6 +87,13 @@ jobs:
             --lock locks/expansion-49789011838-sources.json --core "$core" --sources sources --output release-assets
           (cd release-assets && shasum -a 256 -c SHA256SUMS)
           brew trust homebrew/core
+          # xxHash has CMake as a test-only dependency. Provision it on the real
+          # hosted OS before switching to legacy Brew and fake bottle selection.
+          if ! brew list --versions cmake | grep -q '^cmake '; then
+            brew install homebrew/core/cmake
+          fi
+          brew list --versions cmake | tee evidence/cmake.txt | grep -q '^cmake '
+          "$(brew --prefix cmake)/bin/cmake" --version | head -1
           git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
           test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$LEGACY_BREW"
           for n in tree xxhash; do
@@ -156,6 +163,14 @@ jobs:
                   raise SystemExit(f"Missing exact bottle request: {n}")
           PY
           brew test tree xxhash
+          keg="$(brew --prefix xxhash)"
+          while IFS= read -r -d '' file; do
+            if /usr/bin/python3 scripts/check-monterey-archive.py "$file" > "evidence/$(basename "$file").json"; then
+              exit 1  # This tool cannot certify an archive's whole ABI.
+            else
+              test "$?" -eq 2  # Unverified, with no detected incompatibility.
+            fi
+          done < <(find "$keg/" -type f -name '*.a' -print0)
       - uses: actions/upload-artifact@v4
         if: success()
         with:
