@@ -124,7 +124,8 @@ jobs:
           reported="$(/usr/bin/sandbox-exec -p "$sandbox" "$brew" --cache --build-from-source homebrew/core/entr)"
           test "$reported" = "$expected"
           phase=offline-ordinary-source-fetch
-          /usr/bin/sandbox-exec -p "$sandbox" "$brew" fetch --build-from-source homebrew/core/entr > "$private/fetch.log" 2>&1
+          /usr/bin/sandbox-exec -p "$sandbox" "$brew" fetch --build-from-source --verbose homebrew/core/entr \
+            > "$private/fetch.log" 2> "$private/fetch.stderr"
           phase=validate-cache-hit
           "$py" "$verifier" verify-replay --recipe "$recipe" --cache "$HOMEBREW_CACHE" \
             --brew-path "$reported" --fetch-log "$private/fetch.log"

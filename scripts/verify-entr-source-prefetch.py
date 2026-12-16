@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import tarfile
 
 CORE = "a3533922a798949706845bbaf0a03f642ef1f7da"
@@ -112,19 +113,71 @@ def seed(cache, raw):
     return target
 
 
+def verify_verbose_location(fetch_log, target):
+    """Prove one exact fulfilled Brew queue location; no generic path/marker matching."""
+    # Pinned Homebrew prints ohai("Download locations", *fulfilled_locations).
+    # Only the heading is styled by ohai (blue/bold/reset/default); Ruby puts
+    # prints the fulfilled Pathname on its own line with no styling.
+    heading_sgr = re.compile(rb"\x1b\[(?:(?:0|1|34|39)(?:;(?:0|1|34|39))*)?m")
+    forbidden = re.compile(rb"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+    rows = re.split(rb"\r?\n", fetch_log)
+    headings = []
+    for i, line in enumerate(rows):
+        clear = heading_sgr.sub(b"", line)
+        if clear == b"==> Download locations" and not forbidden.search(clear):
+            headings.append(i)
+    need(bool(headings), "verbose-download-locations-heading-missing")
+    need(len(headings) == 1, "verbose-download-locations-heading-ambiguous")
+    section = rows[headings[0]+1:]
+    while section and section[-1] == b"":
+        section.pop()
+    need(len(section) == 1, "verbose-download-locations-not-one-path")
+    need(section[0] == os.fsencode(target), "verbose-fulfilled-cache-path-mismatch")
+
+
+REPLAY_DIAGNOSTICS = {
+    "cache-must-be-an-existing-canonical-disposable-directory",
+    "brew-did-not-select-exact-url-keyed-source",
+    "unexpected-download-cache-entries-directory",
+    "unexpected-download-cache-entries-missing-source",
+    "unexpected-download-cache-entries-extra",
+    "post-fetch-cache-entry-unavailable",
+    "post-fetch-transcript-unavailable",
+    "official-source-byte-mismatch", "unexpected-inflated-source-size",
+    "unreviewed-source-tar-path", "unreviewed-source-tar-member", "wrong-notice-member",
+    "wrong-exact-source-notice", "unexpected-tar-ending", "unbounded-or-nonregular-input",
+    "input-changed", "recipe-pin-mismatch", "recipe-scope-mismatch", "wrong-pinned-recipe-field",
+    "verbose-download-locations-heading-missing", "verbose-download-locations-heading-ambiguous",
+    "verbose-download-locations-not-one-path", "verbose-fulfilled-cache-path-mismatch",
+    "local-input-cache-or-tar-unavailable",
+}
+
+
+def replay_annotation(code):
+    if code not in REPLAY_DIAGNOSTICS:
+        code = "local-input-cache-or-tar-unavailable"
+    print("::error title=entr source cache diagnostic::" + code, file=sys.stderr)
+
+
 def verify_replay(cache, brew_path, fetch_log):
     target = cache_location(cache)
     need(brew_path == str(target), "brew-did-not-select-exact-url-keyed-source")
-    need(target.parent.is_dir() and not target.parent.is_symlink()
-         and {p.name for p in target.parent.iterdir()} == {CACHE_NAME}, "unexpected-download-cache-entries")
-    check_source(regular(target, SOURCE_SIZE))
-    # Only require literal Homebrew source cache-hit evidence for this exact path.
-    need(b"Already downloaded: " + os.fsencode(target) in fetch_log.splitlines(),
-         "ordinary-source-cache-hit-not-observed")
+    need(target.parent.is_dir() and not target.parent.is_symlink(),
+         "unexpected-download-cache-entries-directory")
+    present = {p.name for p in target.parent.iterdir()}
+    need(CACHE_NAME in present, "unexpected-download-cache-entries-missing-source")
+    need(present == {CACHE_NAME}, "unexpected-download-cache-entries-extra")
+    try:
+        raw = regular(target, SOURCE_SIZE)
+    except OSError:
+        raise ValueError("post-fetch-cache-entry-unavailable") from None
+    check_source(raw)
+    verify_verbose_location(fetch_log, target)
     return {"status":"entr-source-prefetch-offline-cache-replayed", "scope":"source-only",
             "recipe_sha256": RECIPE_SHA, "brew_revision": BREW, "core_revision": CORE,
             "source_https_url": URL, "source_sha256": SOURCE_SHA, "source_size": SOURCE_SIZE,
             "url_cache_key": URL_KEY, "cache_basename": CACHE_NAME,
+            "fulfilled_source_cache_path_verified": True,
             "notice": {"path": NOTICE, "license": LICENSE, "sha256": NOTICE_SHA, "size": NOTICE_SIZE},
             "archive_or_release_admitted": False, "package_built_or_tested": False}
 
@@ -151,10 +204,20 @@ def main():
         elif a.action == "seed":
             print(seed(a.cache, one_payload(a.artifact_dir)))
         else:
-            print(json.dumps(verify_replay(a.cache, a.brew_path, regular(a.fetch_log, 100000)), sort_keys=True))
+            try:
+                fetch_log = regular(a.fetch_log, 100000)
+            except (OSError, ValueError):
+                raise ValueError("post-fetch-transcript-unavailable") from None
+            print(json.dumps(verify_replay(a.cache, a.brew_path, fetch_log), sort_keys=True))
     except ValueError as e:
+        if a.action == "verify-replay":
+            replay_annotation(str(e))
+            p.exit(1)
         p.exit(1, f"entr prefetch refused: {e}\n")
     except (OSError, EOFError, tarfile.TarError):
+        if a.action == "verify-replay":
+            replay_annotation("local-input-cache-or-tar-unavailable")
+            p.exit(1)
         p.exit(1, "entr prefetch refused: local input, cache, or tar format unavailable\n")
 
 

@@ -59,7 +59,7 @@ class EntrPrefetch(unittest.TestCase):
         cache = Path("/test/exact-entr-cache")
         target = cache/"downloads"/lane.CACHE_NAME
         raw = pack()
-        hit = b"Already downloaded: "+str(target).encode()+b"\n"
+        hit = b"\x1b[34m==>\x1b[0m \x1b[1mDownload locations\x1b[0m\n"+str(target).encode()+b"\n"
         with patch.object(lane,"cache_location",return_value=target), \
              patch.object(lane,"regular",return_value=raw), \
              patch.object(lane,"SOURCE_SIZE",len(raw)), patch.object(lane,"SOURCE_SHA",lane.sha(raw)), \
@@ -72,8 +72,29 @@ class EntrPrefetch(unittest.TestCase):
             self.assertIs(replay["package_built_or_tested"],False)
             with self.assertRaisesRegex(ValueError,"brew-did-not-select"):
                 lane.verify_replay(cache,str(cache/lane.NAME),hit)
-            with self.assertRaisesRegex(ValueError,"cache-hit-not-observed"):
-                lane.verify_replay(cache,str(target),b"Downloaded using unrelated URL")
+            self.assertIs(replay["fulfilled_source_cache_path_verified"],True)
+            path_bytes = str(target).encode()
+            for alteration, reason in (
+                (b"Download completed " + path_bytes + b"\n", "verbose-download-locations-heading-missing"),
+                (b"Already downloaded: " + path_bytes + b"\n", "verbose-download-locations-heading-missing"),
+                (path_bytes + b"\n", "verbose-download-locations-heading-missing"),
+                (b"==> Download locations\n==> Download locations\n" + path_bytes + b"\n", "verbose-download-locations-heading-ambiguous"),
+                (b"==> Download locations\n" + path_bytes + b"\n/other\n", "verbose-download-locations-not-one-path"),
+                (b"==> Download locations\n", "verbose-download-locations-not-one-path"),
+                (b"==> Download locations\nprefix " + path_bytes + b"\n", "verbose-fulfilled-cache-path-mismatch"),
+                (b"==> Download locations\n" + path_bytes + b".incomplete\n", "verbose-fulfilled-cache-path-mismatch"),
+                (b"==> Download locations\n\x1b[34m" + path_bytes + b"\x1b[0m\n", "verbose-fulfilled-cache-path-mismatch"),
+                (b"\x1b[2K==> Download locations\n" + path_bytes + b"\n", "verbose-download-locations-heading-missing"),
+            ):
+                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    lane.verify_replay(cache,str(target),alteration)
+            lane.verify_replay(cache,str(target),b"==> Download locations\r\n" + path_bytes + b"\r\n")
+            with patch.object(type(target),"iterdir",return_value=[target.with_name("extra")]):
+                with self.assertRaisesRegex(ValueError,"unexpected-download-cache-entries-missing-source"):
+                    lane.verify_replay(cache,str(target),hit)
+            with patch.object(lane,"regular",side_effect=OSError):
+                with self.assertRaisesRegex(ValueError,"post-fetch-cache-entry-unavailable"):
+                    lane.verify_replay(cache,str(target),hit)
             with patch.object(type(target),"iterdir",return_value=[target,target.with_name("extra")]):
                 with self.assertRaisesRegex(ValueError,"unexpected-download-cache"):
                     lane.verify_replay(cache,str(target),hit)
