@@ -1,0 +1,124 @@
+name: Explicit fresh libedit source and exact Apple runtime witness
+on:
+  push:
+    branches: [dot/monterey-libedit-runtime-witness]
+    paths: ['locks/authorize-libedit-runtime-stage-two.json']
+permissions:
+  contents: read
+jobs:
+  witness:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-runtime-witness' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      outcome: ${{ steps.proof.outputs.outcome }}
+      digest: ${{ steps.proof.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Require separate exact one-time build consent commit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          /usr/bin/python3 -I -S -B - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          def need(ok):
+              if not ok: raise SystemExit("explicit full stage authorization not exact")
+          def git(*args):
+              return subprocess.check_output(["/usr/bin/git",*args],stderr=subprocess.DEVNULL,text=True).strip()
+          e=os.environ
+          branch="refs/heads/dot/monterey-libedit-runtime-witness"
+          lock="locks/authorize-libedit-runtime-stage-two.json"
+          event=json.loads(Path(e["GITHUB_EVENT_PATH"]).read_bytes())
+          sha=e["GITHUB_SHA"]
+          before=event.get("before","")
+          need(e.get("GITHUB_EVENT_NAME")=="push" and e.get("GITHUB_REF")==branch and e.get("GITHUB_RUN_ATTEMPT")=="1")
+          need(event.get("ref")==branch and event.get("after")==sha and re.fullmatch(r"[a-f0-9]{40}",before) and
+               re.fullmatch(r"[a-f0-9]{40}",sha) and git("rev-parse","HEAD")==sha and git("rev-list","--parents","-n","1","HEAD")==sha+" "+before)
+          need(git("diff","--no-renames","--name-status",before,sha)=="A\t"+lock and not git("status","--porcelain=v1"))
+          f=Path(lock)
+          need(not f.is_symlink() and 0<f.stat().st_size<1200)
+          def unique(pairs):
+              d={}
+              for k,v in pairs:
+                  need(k not in d)
+                  d[k]=v
+              return d
+          actual=json.loads(f.read_bytes(),object_pairs_hook=unique)
+          prior={"run_id":"49868930670","head":"39aa27faa97956346a52117132808fc6281d2c0d",
+                 "digest":"e9f4c92fb204ba398928199a4bec677dccfc8f8d8b2bb95620167b303d2b8130"}
+          need(set(actual)=={"schema","intent","prior_no_build","nonce"} and type(actual["schema"]) is int and
+               actual["schema"]==1 and actual["intent"]=="one-explicit-disposable-libedit-source-witness" and
+               actual["prior_no_build"]==prior and isinstance(actual["nonce"],str) and
+               re.fullmatch(r"[a-f0-9]{32}",actual["nonce"]))
+          PY
+      - name: Check the sterile launch and pinned report harness
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-launch-libedit-exact-runtime-stage2.py
+      - id: proof
+        name: Fresh pinned source build, ordinary repour and unchanged same-process keg witness
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-stage-two-private.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          GITHUB_OUTPUT="$work/driver-output" /bin/bash scripts/hosted-libedit-exact-runtime-stage2.sh \
+            > "$work/driver.stdout" 2> "$work/driver.stderr" || rc=$?
+          /usr/bin/python3 -I -S -B - "$work" "$rc" <<'PY'
+          import os, re, sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          if sys.argv[2]=="0":
+              f=root/"driver-output"
+              assert not f.is_symlink() and 0<f.stat().st_size<140
+              result=re.fullmatch(r"digest=([a-f0-9]{64})\nstatus=exact-source-witness-complete\n",f.read_text())
+              assert result
+              digest=result[1]
+              outcome="exact-source-witness-complete"
+          else:
+              allowed={"preflight","same-run-pre-source-app-and-default-toolchain","fixtures",
+                       "ambient-curses-precondition","pin-host-brew-and-resolver-input",
+                       "exact-target-metadata-and-toolchain","original-source-cache-and-notice",
+                       "exact-source-build-with-no-brewed-curses","generate-original-exact-bottle",
+                       "normal-local-repour-of-original-bytes","same-process-exact-runtime-witness",
+                       "post-witness-invariants"}
+              f=root/"driver.stderr"
+              with f.open("rb") as log:
+                  log.seek(max(0,f.stat().st_size-32768))
+                  recent=log.read(32768).decode("ascii","ignore")
+              phases=re.findall(r"(?m)^::error title=libedit hosted system ncurses proof::([a-z-]+) failed at line [0-9]+$",recent)
+              outcome=phases[-1] if phases and phases[-1] in allowed else "stage-two-refused"
+              digest="none"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("outcome="+outcome,file=out)
+              print("digest="+digest,file=out)
+          PY
+          test "$rc" = 0
+  checkpoint:
+    needs: witness
+    if: always() && needs.witness.outputs.outcome != ''
+    name: libedit stage two ${{ needs.witness.outputs.outcome }} digest ${{ needs.witness.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Validate only the fixed scoped result fields
+        shell: bash
+        env:
+          OUTCOME: ${{ needs.witness.outputs.outcome }}
+          DIGEST: ${{ needs.witness.outputs.digest }}
+        run: |
+          [[ "$OUTCOME" =~ ^[a-z-]{5,70}$ ]]
+          if [[ "$OUTCOME" == exact-source-witness-complete ]]; then
+            [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          else
+            [[ "$DIGEST" == none ]]
+          fi
