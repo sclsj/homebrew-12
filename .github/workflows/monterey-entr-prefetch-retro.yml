@@ -1,0 +1,165 @@
+name: entr exact cache replay retrospective diagnostics
+on:
+  push:
+    branches: [dot/entr-prefetch-retro-diagnostics]
+    paths:
+      - '.github/workflows/monterey-entr-prefetch-retro.yml'
+permissions:
+  actions: read
+jobs:
+  retrospective:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/entr-prefetch-retro-diagnostics'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Inspect the exact failed job privately without replay
+        id: classify
+        env:
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          root=https://api.github.com/repos/sclsj/homebrew-12/actions/jobs/153620822143
+          fetch() {
+            if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+                --max-time 20 --max-filesize "$3" --header "Authorization: Bearer $READ_TOKEN" \
+                --header "X-GitHub-Api-Version: 2022-11-28" --header "Accept: application/vnd.github+json" \
+                "$1" --output "$2"; then
+              rm -f -- "$2"
+            fi
+          }
+          fetch "$root" "$work/job.json" 400000
+          fetch "$root/logs" "$work/job.log" 2000000
+          unset READ_TOKEN
+          ENTR_RETRO="$work" /usr/bin/python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          p = Path(os.environ["ENTR_RETRO"])
+          MAP = {
+              "cache-must-be-an-existing-canonical-disposable-directory": "cache-root-refused",
+              "brew-did-not-select-exact-url-keyed-source": "brew-url-key-path-mismatch",
+              "unexpected-download-cache-entries": "post-fetch-cache-tree-refused",
+              "unbounded-or-nonregular-input": "cache-or-transcript-file-shape-refused",
+              "input-changed": "local-input-changed-during-read",
+              "official-source-byte-mismatch": "post-fetch-source-size-or-sha-mismatch",
+              "unexpected-inflated-source-size": "post-fetch-tar-size-refused",
+              "unreviewed-source-tar-path": "post-fetch-tar-path-refused",
+              "unreviewed-source-tar-member": "post-fetch-tar-member-refused",
+              "wrong-notice-member": "post-fetch-notice-member-refused",
+              "wrong-exact-source-notice": "post-fetch-notice-sha-mismatch",
+              "unexpected-tar-ending": "post-fetch-tar-ending-refused",
+              "ordinary-source-cache-hit-not-observed": "literal-cache-hit-not-observed",
+              "local input, cache, or tar format unavailable": "local-input-cache-or-tar-unavailable",
+              "recipe-pin-mismatch": "post-fetch-recipe-sha-mismatch",
+              "recipe-scope-mismatch": "post-fetch-recipe-scope-mismatch",
+              "wrong-pinned-recipe-field": "post-fetch-recipe-field-mismatch",
+          }
+          STATUS = set(MAP.values()) | {"pinned-job-refused", "job-logs-unavailable", "no-fixed-error-found", "ambiguous-fixed-errors"}
+
+          def valid(j):
+              need = {"id": 153620822143, "run_id": 49854002959, "head_sha": "94698c3911bd2e1e19db57239f9d22ba1a61a1bc",
+                      "head_branch": "dot/entr-exact-source-prefetch", "conclusion": "failure", "status": "completed"}
+              return isinstance(j, dict) and all(j.get(k) == v for k,v in need.items()) and len([
+                  s for s in j.get("steps", [])
+                  if s.get("name") == "Replay the original URL cache entry in ordinary Brew without network"
+                  and s.get("conclusion") == "failure"
+              ]) == 1
+
+          def classify(text):
+              text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
+              evidence = set()
+              for line in text.splitlines():
+                  m = re.fullmatch(r"(?:\d{4}-\S+\s+)?entr prefetch refused: ([a-z ,\-]+)", line.rstrip())
+                  if m and m[1] in MAP:
+                      evidence.add(MAP[m[1]])
+              if len(evidence) == 1:
+                  return evidence.pop()
+              return "ambiguous-fixed-errors" if evidence else "no-fixed-error-found"
+
+          def outcome():
+              try:
+                  job = p/"job.json"
+                  if not job.is_file() or job.stat().st_size > 400000 or not valid(json.loads(job.read_bytes())):
+                      return "pinned-job-refused"
+              except (OSError, ValueError, TypeError, AttributeError):
+                  return "pinned-job-refused"
+              log = p/"job.log"
+              if not log.is_file() or not 0 < log.stat().st_size <= 2_000_000:
+                  return "job-logs-unavailable"
+              return classify(log.read_text(errors="replace"))
+
+          code = outcome()
+          assert code in STATUS
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as f:
+              f.write("code=" + code + "\n")
+          print("Pinned entr cache diagnostic complete. The fixed Jobs step is the only result.")
+          PY
+      - name: Outcome [cache-root-refused]
+        if: steps.classify.outputs.code == 'cache-root-refused'
+        run: 'true'
+      - name: Outcome [brew-url-key-path-mismatch]
+        if: steps.classify.outputs.code == 'brew-url-key-path-mismatch'
+        run: 'true'
+      - name: Outcome [post-fetch-cache-tree-refused]
+        if: steps.classify.outputs.code == 'post-fetch-cache-tree-refused'
+        run: 'true'
+      - name: Outcome [cache-or-transcript-file-shape-refused]
+        if: steps.classify.outputs.code == 'cache-or-transcript-file-shape-refused'
+        run: 'true'
+      - name: Outcome [local-input-changed-during-read]
+        if: steps.classify.outputs.code == 'local-input-changed-during-read'
+        run: 'true'
+      - name: Outcome [post-fetch-source-size-or-sha-mismatch]
+        if: steps.classify.outputs.code == 'post-fetch-source-size-or-sha-mismatch'
+        run: 'true'
+      - name: Outcome [post-fetch-tar-size-refused]
+        if: steps.classify.outputs.code == 'post-fetch-tar-size-refused'
+        run: 'true'
+      - name: Outcome [post-fetch-tar-path-refused]
+        if: steps.classify.outputs.code == 'post-fetch-tar-path-refused'
+        run: 'true'
+      - name: Outcome [post-fetch-tar-member-refused]
+        if: steps.classify.outputs.code == 'post-fetch-tar-member-refused'
+        run: 'true'
+      - name: Outcome [post-fetch-notice-member-refused]
+        if: steps.classify.outputs.code == 'post-fetch-notice-member-refused'
+        run: 'true'
+      - name: Outcome [post-fetch-notice-sha-mismatch]
+        if: steps.classify.outputs.code == 'post-fetch-notice-sha-mismatch'
+        run: 'true'
+      - name: Outcome [post-fetch-tar-ending-refused]
+        if: steps.classify.outputs.code == 'post-fetch-tar-ending-refused'
+        run: 'true'
+      - name: Outcome [literal-cache-hit-not-observed]
+        if: steps.classify.outputs.code == 'literal-cache-hit-not-observed'
+        run: 'true'
+      - name: Outcome [local-input-cache-or-tar-unavailable]
+        if: steps.classify.outputs.code == 'local-input-cache-or-tar-unavailable'
+        run: 'true'
+      - name: Outcome [post-fetch-recipe-sha-mismatch]
+        if: steps.classify.outputs.code == 'post-fetch-recipe-sha-mismatch'
+        run: 'true'
+      - name: Outcome [post-fetch-recipe-scope-mismatch]
+        if: steps.classify.outputs.code == 'post-fetch-recipe-scope-mismatch'
+        run: 'true'
+      - name: Outcome [post-fetch-recipe-field-mismatch]
+        if: steps.classify.outputs.code == 'post-fetch-recipe-field-mismatch'
+        run: 'true'
+      - name: Outcome [pinned-job-refused]
+        if: steps.classify.outputs.code == 'pinned-job-refused'
+        run: 'true'
+      - name: Outcome [job-logs-unavailable]
+        if: steps.classify.outputs.code == 'job-logs-unavailable'
+        run: 'true'
+      - name: Outcome [no-fixed-error-found]
+        if: steps.classify.outputs.code == 'no-fixed-error-found'
+        run: 'true'
+      - name: Outcome [ambiguous-fixed-errors]
+        if: steps.classify.outputs.code == 'ambiguous-fixed-errors'
+        run: 'true'
