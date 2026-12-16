@@ -1,32 +1,42 @@
 {
   "schema": 1,
-  "run_id": 49854115597,
+  "run_id": 49860257960,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17027165248,
+    "id": 17029571285,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "e3825047bb44ca191f49dc59c1963f01432049e765359c6854f9e623d55750bd",
+    "sha256": "6a9cc35bc17d18020520788f0e1fbf63564da4bfe15c87f1883e1408321713fb",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "dasm": {
-      "version": "2.20.18",
-      "url": "https://github.com/dasm-assembler/dasm/archive/refs/tags/v2.20.18.tar.gz",
-      "sha256": "6cae2ff107c7447d601366f75a1dad86504deff7fe4c0181c145dbc83e249aaf",
-      "recipe": "Formula/d/dasm.rb",
+    "gravity": {
+      "version": "0.9.9",
+      "url": "https://github.com/marcobambini/gravity/archive/refs/tags/0.9.9.tar.gz",
+      "sha256": "6b14bf45a0657c0e5a088e5dc941d72669b086847eb3474bcf65b37a522da548",
+      "recipe": "Formula/g/gravity.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "dasm-1-LICENSE.txt": "dasm-2.20.18/LICENSE"
+        "gravity-1-LICENSE.txt": "gravity-0.9.9/LICENSE"
       }
     },
-    "giflib": {
-      "version": "6.1.3",
-      "url": "https://downloads.sourceforge.net/project/giflib/giflib-6.x/giflib-6.1.3.tar.gz",
-      "sha256": "b65b66b99f0424b93525f987386f22fc5efb9da2bfc92ad4a532249aaffbab0e",
-      "recipe": "Formula/g/giflib.rb",
+    "hyx": {
+      "version": "2026.01.11",
+      "url": "https://yx7.cc/code/hyx/hyx-2026.01.11.tar.xz",
+      "sha256": "550863c9e6a2c0e2618c16a562c8ee995e88c1d30e62abfdf4ecb819b3c4df54",
+      "recipe": "Formula/h/hyx.rb",
+      "source_extension": "tar.xz",
+      "notices": {
+        "hyx-1-LICENSE.txt": "hyx-2026.01.11/license.txt"
+      }
+    },
+    "krep": {
+      "version": "4.0.0",
+      "url": "https://github.com/davidesantangelo/krep/archive/refs/tags/v4.0.0.tar.gz",
+      "sha256": "475b6e831c3288544e2fc116011c9d951bf97559a41d3caf7eb9d014488d305d",
+      "recipe": "Formula/k/krep.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "giflib-1-LICENSE.txt": "giflib-6.1.3/COPYING"
+        "krep-1-LICENSE.txt": "krep-4.0.0/LICENSE"
       }
     }
   }
