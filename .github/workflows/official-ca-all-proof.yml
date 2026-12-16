@@ -93,6 +93,7 @@ jobs:
           phase=pinned-brew-ruby-tooling
           quiet "${cleanenv[@]}" "HOMEBREW_CACHE=$work/bootstrap-cache" \
             "$brew" install-bundler-gems --add-groups=formula_test
+          phase=pinned-brew-version-check
           test "$(stock --version 2>>"$work/logs/$phase.log" | /usr/bin/sed -n '1p')" = 'Homebrew 7.0.19'
 
           phase=stock-sandbox-availability
