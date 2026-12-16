@@ -1,0 +1,59 @@
+name: Verify the cross-release MPFR candidate without publishing
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-mpfr-cross-release-candidate.yml'
+      - 'scripts/export-mpfr-cross-release.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate-only:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Regressions and anonymous readback of the published GMP dependency
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 tests/test-export-mpfr-cross-release.py -v
+          mkdir evidence-check
+          python3 scripts/cache-public-bottles.py evidence/monterey-compatibility.json             closed-cohort-49803756297 public-cache gmp > evidence-check/gmp-public-proof.json
+          curl --disable -fsSL --proto '=https' --proto-redir '=https'             'https://raw.githubusercontent.com/sclsj/homebrew-core/a3533922a798949706845bbaf0a03f642ef1f7da/Formula/m/mpfr.rb'             --output evidence-check/mpfr.rb
+      - name: Retrieve original successful MPFR proof archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49819503678" > evidence-check/run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17010179722" > evidence-check/artifact.json
+          jq -e '.expired == false and .digest == "sha256:5e60f1d03e79ebd5940e73ad0ce2b62db2efb24fced8f67aa107742a81eda5a8"'             evidence-check/artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17010179722/zip" > original-mpfr.zip
+      - name: Emit only the MPFR review candidate and independent GMP reference
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          proof=evidence-check/gmp-public-proof.json
+          archive="$(jq -er .bottles.gmp.blob "$proof")"
+          manifest="$(jq -er .release_manifest_sha256 "$proof")"
+          python3 scripts/export-mpfr-cross-release.py --origin-zip original-mpfr.zip             --run-record evidence-check/run.json --artifact-record evidence-check/artifact.json             --evidence evidence/monterey-compatibility.json --gmp-manifest "public-cache/manifests/$manifest.json"             --gmp-archive "public-cache/$archive" --mpfr-recipe evidence-check/mpfr.rb             --output candidate-review
+          test ! -e candidate-review/assets
+          test "$(find candidate-review/bottles -type f | wc -l)" = 1
+          jq -e '.status == "cross-release-review-candidate-not-publishable" and .release_admitted == false and
+                 .monterey_abi_or_native_admitted == false and
+                 .new_bottles.mpfr.dependencies.gmp == .existing_public_dependencies_not_rebundled.gmp.sha256'             candidate-review/candidate.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: monterey-mpfr-cross-release-review-NOT-PUBLISHABLE
+          path: |
+            candidate-review/
+            evidence-check/gmp-public-proof.json
+          if-no-files-found: error
