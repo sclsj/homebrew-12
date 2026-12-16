@@ -92,16 +92,33 @@ note "MPFR preflight" "No draft, published release or Git tag for $tag."
 advance create-pinned-draft
 # The standard gh release operations are kept separate for useful error
 # attribution. No assets are ever uploaded to a public release.
-run_gh "Create an unpublished prerelease draft" release create "$tag" --repo "$repo" --target "$target" \
-  --draft --prerelease --latest=false \
-  --title "Monterey ARM64 MPFR 4.2.2 (experimental CI-only)" \
-  --notes "Hosted CI verified with Brew 4.4.17 and the exact existing GMP 6.3.0. Not Monterey ABI-verified or native-runtime-verified. Original source, notices and recipe included."
+jq -n --arg tag "$tag" --arg target "$target" '{
+  tag_name:$tag, target_commitish:$target, name:"Monterey ARM64 MPFR 4.2.2 (experimental CI-only)",
+  body:"Hosted CI verified with Brew 4.4.17 and the exact existing GMP 6.3.0. Not Monterey ABI-verified or native-runtime-verified. Original source, notices and recipe included.",
+  draft:true, prerelease:true, make_latest:"false"
+}' > "$work/create-payload.json"
+status="$(/usr/bin/curl --disable --silent --show-error --max-time 35 --proto '=https' \
+  -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+  -H "X-GitHub-Api-Version: 2022-11-28" -H "Content-Type: application/json" \
+  --data-binary "@$work/create-payload.json" --output "$work/create-response.json" \
+  --write-out '%{http_code}' "https://api.github.com/repos/$repo/releases")" ||
+  fail "Draft request transport failed; check remote state before another attempt."
+if [ "$status" != 201 ]; then
+  message="$(jq -er '.message // "no structured message"' "$work/create-response.json" 2>/dev/null | cut -c1-200)" || message="no structured message"
+  fail "GitHub returned HTTP $status for draft creation: $message"
+fi
+jq -e --arg tag "$tag" --arg target "$target" '
+  .tag_name == $tag and .target_commitish == $target and .draft == true and .prerelease == true and
+  (.id|type == "number") and (.assets|length == 0)' "$work/create-response.json" >/dev/null ||
+  fail "GitHub did not return the expected empty pinned draft."
+
 list_matching_releases created > "$work/draft.json"
 release_id="$(jq -er --arg target "$target" '
     if length == 1 and .[0].draft == true and .[0].prerelease == true and
        .[0].target_commitish == $target then .[0].id
     else error("Expected one correctly pinned unpublished draft") end' "$work/draft.json")"
 [[ "$release_id" =~ ^[1-9][0-9]*$ ]] || fail "Invalid newly created release ID."
+test "$release_id" = "$(jq -er .id "$work/create-response.json")" || fail "Created draft and authenticated listing IDs differ."
 list_assets "$release_id" empty > "$work/empty-draft.json"
 test "$(jq -er length "$work/empty-draft.json")" = 0 || fail "Expected a newly created empty draft."
 note "MPFR draft" "Release ID $release_id (unpublished)."

@@ -1,4 +1,4 @@
-name: Publish the checked exact CI-only MPFR prerelease
+name: Publish the checked MPFR prerelease with explicit GitHub draft response
 on:
   push:
     branches: [dot/publish-monterey-mpfr-49819503678]
