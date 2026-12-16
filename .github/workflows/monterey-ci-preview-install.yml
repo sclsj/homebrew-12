@@ -43,10 +43,10 @@ jobs:
           export HOMEBREW_CACHE="$RUNNER_TEMP/monterey-ci-preview-cache"
           printf 'HOMEBREW_CACHE=%s\n' "$HOMEBREW_CACHE" >> "$GITHUB_ENV"
           test ! -e "$HOMEBREW_CACHE"
-          mkdir evidence
+          mkdir public-evidence
           phase=release-manifest
-          /usr/bin/curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$RELEASE_ROOT/manifest.json" > evidence/manifest.json
-          printf '%s  evidence/manifest.json\n' 6361ac7dedf0f1f8ad96a647d05f93ac4f5fccafdb1de8b6e8d330c70237330d | shasum -a 256 -c -
+          /usr/bin/curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$RELEASE_ROOT/manifest.json" > public-evidence/manifest.json
+          printf '%s  public-evidence/manifest.json\n' 6361ac7dedf0f1f8ad96a647d05f93ac4f5fccafdb1de8b6e8d330c70237330d | shasum -a 256 -c -
           phase=core-checkout
           core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
           mkdir -p "$core"
@@ -65,7 +65,7 @@ jobs:
           import hashlib, json, subprocess, sys
           from pathlib import Path
           core = Path(sys.argv[1])
-          m = json.loads(Path("evidence/manifest.json").read_text())
+          m = json.loads(Path("public-evidence/manifest.json").read_text())
           expected = {f"Formula/{n[0]}/{n}.rb": v["release_recipe_sha256"]
                       for n, v in m["bottles"].items()}
           changed = subprocess.check_output(
@@ -99,14 +99,14 @@ jobs:
           trap 'printf "::error title=Public preview install::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
           test "$(git -C /opt/homebrew rev-parse HEAD)" = "$BREW_SHA"
           test ! -d "$HOMEBREW_CACHE/downloads"
-          brew config > evidence/brew-config.txt
+          brew config > public-evidence/brew-config.txt
           phase=bottle-metadata
-          brew info --json=v2 tree xxhash > evidence/metadata.json
+          brew info --json=v2 tree xxhash > public-evidence/metadata.json
           /usr/bin/python3 - <<'PY'
           import json, os
           from pathlib import Path
-          m = json.loads(Path("evidence/manifest.json").read_text())["bottles"]
-          fs = json.loads(Path("evidence/metadata.json").read_text())["formulae"]
+          m = json.loads(Path("public-evidence/manifest.json").read_text())["bottles"]
+          fs = json.loads(Path("public-evidence/metadata.json").read_text())["formulae"]
           if {x["name"] for x in fs} != set(m):
               raise SystemExit("Unexpected bottle closure")
           for x in fs:
@@ -120,11 +120,11 @@ jobs:
                   raise SystemExit(f"Unexpected selected metadata for {x['name']}")
           PY
           phase=public-pour-receipts-and-cache
-          brew install tree xxhash 2>&1 | tee evidence/install.log
+          brew install tree xxhash 2>&1 | tee public-evidence/install.log
           /usr/bin/python3 - <<'PY'
           import hashlib, json, os, subprocess, sys
           from pathlib import Path
-          m = json.loads(Path("evidence/manifest.json").read_text())["bottles"]
+          m = json.loads(Path("public-evidence/manifest.json").read_text())["bottles"]
           cache = Path(os.environ["HOMEBREW_CACHE"])
           for n, r in m.items():
               keg = Path("/opt/homebrew/Cellar", n, r["version"])
@@ -143,7 +143,7 @@ jobs:
               cmd = [sys.executable, "scripts/inspect-keg.py", str(keg), "--formula", n]
               for dep in sorted(allowed):
                   cmd += ["--allow-dep", dep]
-              Path(f"evidence/{n}-audit.json").write_text(subprocess.check_output(cmd, text=True))
+              Path(f"public-evidence/{n}-audit.json").write_text(subprocess.check_output(cmd, text=True))
               print(f"Verified public HTTPS bottle: {n} {r['version']}")
           PY
           phase=smoke-tests
@@ -155,7 +155,7 @@ jobs:
           "$(brew --prefix xxhash)/bin/xxhsum" "$tmp/input/leaflet.txt" | grep '^67bc7cc242ebc50a'
           keg="$(brew --prefix xxhash)"
           while IFS= read -r -d '' file; do
-            if /usr/bin/python3 scripts/check-monterey-archive.py "$file" > "evidence/$(basename "$file").json"; then
+            if /usr/bin/python3 scripts/check-monterey-archive.py "$file" > "public-evidence/$(basename "$file").json"; then
               exit 1
             else
               test "$?" -eq 2
@@ -165,5 +165,5 @@ jobs:
         if: always()
         with:
           name: public-monterey-ci-preview-evidence
-          path: evidence/
+          path: public-evidence/
           if-no-files-found: warn
