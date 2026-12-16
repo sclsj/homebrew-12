@@ -1,0 +1,188 @@
+name: Clean same-host HTML/XML Utils 8.8 Apple iconv A/B
+on:
+  push:
+    branches: [dot/html-xml-utils88-apple-iconv-ab]
+    paths:
+      - .github/workflows/html-xml-utils88-apple-iconv-ab.yml
+      - scripts/check-html-xml-utils88-apple-iconv-ab.py
+      - tests/test-html-xml-utils88-apple-iconv-ab.py
+      - scripts/classify-html-xml-utils88-linker.py
+permissions:
+  contents: read
+concurrency:
+  group: html-xml-utils88-apple-iconv-ab
+  cancel-in-progress: true
+jobs:
+  clean-single-change:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/html-xml-utils88-apple-iconv-ab'
+    runs-on: macos-15
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Original first; one additive link variant only if reproduced cleanly
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          phase=disposable-github-hosted-apple-arm64
+          work=
+          finish() {
+            local rc="$?"
+            if [ "$rc" -ne 0 ]; then printf '::error title=HTML/XML utils Apple iconv A/B::%s\n' "$phase"; fi
+            if [ -n "$work" ]; then /bin/rm -rf -- "$work"; fi
+          }
+          trap finish EXIT
+          test "$GITHUB_ACTIONS:$RUNNER_ENVIRONMENT:$GITHUB_REPOSITORY:$GITHUB_REF" = \
+            'true:github-hosted:sclsj/homebrew-12:refs/heads/dot/html-xml-utils88-apple-iconv-ab'
+          test "$(/usr/bin/uname -s):$(/usr/bin/uname -m)" = Darwin:arm64
+          test "$(/usr/bin/id -u)" -ne 0
+          work="$(/usr/bin/mktemp -d "$RUNNER_TEMP/hxml-apple-iconv-ab.XXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          test "$(/usr/bin/stat -f '%Lp' "$work")" = 700
+          mkdir "$work/a" "$work/b"
+          original=b8443ca5951c6e793802490f83ebfab3c45aa338
+          core_sha=a3533922a798949706845bbaf0a03f642ef1f7da
+          formula=Formula/h/html-xml-utils.rb
+          original_recipe=98341c00c40c78a6a4acd01732acb4b461fcf19123f3b8e04aa727852c05b10d
+          variant_recipe=ec4f9217f115019acc107c5c8f1e698ec002562d3dca9c18837d4ad2132120a2
+          source_url=https://www.w3.org/Tools/HTML-XML-utils/html-xml-utils-8.8.tar.gz
+          source_sha=950027e1780787ca88271570aae890e0ac9b906f764554c2dee263d4cf7b74b8
+          name=homebrew/core/html-xml-utils
+          guard="$PWD/scripts/check-html-xml-utils88-apple-iconv-ab.py"
+          ca_helper="$PWD/scripts/classify-html-xml-utils88-linker.py"
+          quiet() { "$@" >"$work/$phase.log" 2>&1; }
+          system_clean=(/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C)
+          digest() { /usr/bin/shasum -a 256 "$1" | /usr/bin/awk '{print $1}'; }
+          stock() (umask 022; "${clean[@]}" "HOMEBREW_CACHE=$area/cache" "$brew" "$@")
+          compile() (umask 022; "${clean[@]}" "${target[@]}" "HOMEBREW_CACHE=$area/cache" "$brew" "$@")
+          guard_case() { "${clean[@]}" /usr/bin/python3 -I -S -B "$guard" "$1" "$area"; }
+          target=(HOMEBREW_FAKE_MACOS=12.0 MACOSX_DEPLOYMENT_TARGET=12.0)
+          prepare_case() {
+            area="$work/$1"
+            prefix="$area/brew"
+            core="$prefix/Library/Taps/homebrew/homebrew-core"
+            brew="$prefix/bin/brew"
+            test "$(/usr/bin/stat -f '%Lp' "$area")" = 700
+            mkdir "$prefix" "$area/home" "$area/cache" "$area/boot" "$area/logs" "$area/tmp"
+            clean=(/usr/bin/env -i "HOME=$area/home" "USER=$(/usr/bin/id -un)" "LOGNAME=$(/usr/bin/id -un)"
+              "PATH=/usr/bin:/bin:/usr/sbin:/sbin" LC_ALL=C "TMPDIR=$area/tmp" "RUNNER_TEMP=$RUNNER_TEMP"
+              GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted GIT_TERMINAL_PROMPT=0
+              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1
+              HOMEBREW_CURL_PATH=/usr/bin/curl HOMEBREW_GIT_PATH=/usr/bin/git
+              HOMEBREW_FORMULA_BUILD_NETWORK=deny HOMEBREW_FORMULA_POSTINSTALL_NETWORK=deny HOMEBREW_FORMULA_TEST_NETWORK=deny
+              "HOMEBREW_LOGS=$area/logs" "HOMEBREW_TEMP=$area/tmp")
+            quiet "${clean[@]}" /usr/bin/git -C "$prefix" init
+            quiet "${clean[@]}" /usr/bin/git -C "$prefix" fetch --depth=1 https://github.com/Homebrew/brew.git \
+              refs/tags/7.0.19:refs/tags/7.0.19
+            test "$(/usr/bin/git -C "$prefix" rev-parse 'refs/tags/7.0.19^{commit}')" = "$original"
+            quiet "${clean[@]}" /usr/bin/git -C "$prefix" checkout --detach "$original"
+            mkdir -p "$core"
+            quiet "${clean[@]}" /usr/bin/git -C "$core" init
+            quiet "${clean[@]}" /usr/bin/git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
+            quiet "${clean[@]}" /usr/bin/git -C "$core" fetch --depth=1 origin "$core_sha"
+            quiet "${clean[@]}" /usr/bin/git -C "$core" checkout --detach "$core_sha"
+            test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$core_sha"
+            test "$(digest "$core/$formula")" = "$original_recipe"
+            test "$(stock --prefix 2>>"$work/$phase.log")" = "$prefix"
+            test "$(stock --cellar 2>>"$work/$phase.log")" = "$prefix/Cellar"
+            test "$(stock --version 2>>"$work/$phase.log" | /usr/bin/sed -n '1p')" = 'Homebrew 7.0.19'
+            quiet "${clean[@]}" "HOMEBREW_CACHE=$area/boot" "$brew" install-bundler-gems --add-groups=formula_test
+            for p in "$prefix/Cellar" "$prefix/opt" "$prefix/lib" "$prefix/include" "$area/cache/downloads"; do
+              test ! -L "$p"
+              if [ -d "$p" ]; then test -z "$(/usr/bin/find "$p" -mindepth 1 -print -quit)"; else test ! -e "$p"; fi
+            done
+          }
+          source_hash() {
+            urlkey="$(printf '%s' "$source_url" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}')"
+            archive="$area/cache/downloads/$urlkey--html-xml-utils-8.8.tar.gz"
+            test -f "$archive" && test ! -L "$archive"
+            test "$(/usr/bin/stat -f '%z' "$archive")" = 434009
+            test "$(digest "$archive")" = "$source_sha"
+            test "$(/usr/bin/find "$area/cache/downloads" -mindepth 1 -maxdepth 1 | /usr/bin/wc -l | /usr/bin/tr -d ' ')" = 1
+          }
+          toolchain() {
+            sdk="$("${system_clean[@]}" /usr/bin/xcrun --sdk macosx --show-sdk-path)"
+            clang="$("${system_clean[@]}" /usr/bin/xcrun --find clang)"
+            ld="$("${system_clean[@]}" /usr/bin/xcrun --find ld)"
+            test -f "$sdk/usr/lib/libiconv.tbd"
+            test -f "$sdk/usr/lib/libcurl.tbd"
+            # Only inspect installed Apple SDK's text install name, not a harvested SDK.
+            /usr/bin/grep -Eq '^[[:space:]]*(install-name|install_name):.*[/]usr/lib/libiconv[.]2[.]dylib' "$sdk/usr/lib/libiconv.tbd" || \
+              /usr/bin/grep -Eq '"name"[[:space:]]*:[[:space:]]*"/usr/lib/libiconv[.]2[.]dylib"' "$sdk/usr/lib/libiconv.tbd"
+            printf '%s\n' "$sdk" "$clang" "$ld"
+            digest "$sdk/usr/lib/libiconv.tbd"
+            digest "$sdk/usr/lib/libcurl.tbd"
+            digest "$clang"; digest "$ld"
+          }
+          checkout_state() {
+            test "$(/usr/bin/git -C "$prefix" rev-parse HEAD)" = "$original"
+            test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$core_sha"
+            test "$(digest "$core/$formula")" = "$1"
+            test "$(/usr/bin/git -C "$core" diff --name-only)" = "$2"
+          }
+
+          phase=diagnostic-fixtures-and-baseline-sandbox
+          test "$(digest "$ca_helper")" = a125b9be3986dd05ce07382e92b433244d04331e6fc79f2a30dfd234138b5f89
+          quiet "${system_clean[@]}" /usr/bin/python3 -I -S -B tests/test-html-xml-utils88-apple-iconv-ab.py
+          quiet "${system_clean[@]}" /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
+          phase=fixed-apple-toolchain-and-sdk-stubs
+          toolchain >"$work/toolchain-initial" 2>>"$work/$phase.log"
+
+          phase=fresh-original-case-a
+          prepare_case a
+          quiet compile fetch --build-from-source "$name"
+          source_hash
+          phase=ordinary-original-build-case-a
+          rc=0
+          quiet compile install --build-bottle --verbose --keep-tmp "$name" || rc=$?
+          checkout_state "$original_recipe" ""
+          source_hash
+          if [ "$rc" = 0 ]; then
+            phase=ordinary-original-test-case-a
+            quiet compile test "$name"
+            quiet guard_case baseline-original-clean-success
+            printf 'html-xml-utils88-clean-original-passed-variant-not-run-no-retention\n'
+            exit 0
+          fi
+          phase=clean-original-iconv-family-required
+          quiet guard_case baseline-needs-variant
+
+          phase=fresh-untouched-case-b
+          toolchain >"$work/toolchain-before-variant" 2>>"$work/$phase.log"
+          /usr/bin/cmp -s "$work/toolchain-initial" "$work/toolchain-before-variant"
+          prepare_case b
+          quiet compile fetch --build-from-source "$name"
+          source_hash
+          phase=one-reviewed-additive-ldflags-diff
+          quiet guard_case patch
+          checkout_state "$variant_recipe" "$formula"
+          phase=ordinary-additive-variant-build
+          quiet compile install --build-bottle --verbose --keep-tmp "$name"
+          checkout_state "$variant_recipe" "$formula"
+          source_hash
+          phase=same-config-except-one-flag-and-apple-provider-ordinals
+          quiet guard_case provider-proof
+
+          phase=ordinary-unchanged-formula-test-case-b
+          quiet compile test "$name"
+          phase=exact-upstream-local-hxindex-regression
+          # Additional test of actual iconv consumer, not a substitute for brew test.
+          # Extract only the known public source test member, and run installed tools
+          # through a separate *non-nested* offline sandbox on the disposable runner.
+          mkdir "$area/index-test"
+          /usr/bin/tar -xOzf "$archive" html-xml-utils-8.8/tests/index.sh >"$area/index-test/index.sh"
+          /bin/ln -s "$prefix/Cellar/html-xml-utils/8.8/bin/hxindex" "$area/index-test/hxindex"
+          /bin/ln -s "$prefix/Cellar/html-xml-utils/8.8/bin/hxnum" "$area/index-test/hxnum"
+          index_test() (
+            cd "$area/index-test"
+            "${clean[@]}" /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /bin/sh ./index.sh
+          )
+          quiet index_test
+          phase=exact-provider-and-toolchain-final-readback
+          quiet guard_case provider-proof
+          toolchain >"$work/toolchain-final" 2>>"$work/$phase.log"
+          /usr/bin/cmp -s "$work/toolchain-initial" "$work/toolchain-final"
+          checkout_state "$variant_recipe" "$formula"
+          printf 'html-xml-utils88-clean-iconv-original-reproduced-additive-Apple-provider-variant-hosted-only-no-retention\n'
