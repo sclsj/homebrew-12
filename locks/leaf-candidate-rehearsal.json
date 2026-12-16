@@ -1,33 +1,32 @@
 {
   "schema": 1,
-  "run_id": 49876016589,
+  "run_id": 49879003813,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17036208304,
+    "id": 17035824226,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "98ecb84eb9aeb83c3b336298e3a87c3d6e0645be03ccaab4fb8413e4c3c2183c",
+    "sha256": "33c24e61827b8687f7f4e5d535bbefc5c55c35f01f8a040b0321d045d6944fdd",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "libffcall": {
-      "version": "2.6",
-      "url": "https://ftpmirror.gnu.org/libffcall/libffcall-2.6.tar.gz",
-      "sha256": "7e3951d642a1884adaf7f15c60df1bf8fbde686daa9fa69df1a514471b8cff39",
-      "recipe": "Formula/lib/libffcall.rb",
+    "html2text": {
+      "version": "2.4.0",
+      "url": "https://gitlab.com/-/project/48313341/uploads/8526650dd42218b3493ce7ca0a3eeb1e/html2text-2.4.0.tar.gz",
+      "sha256": "9d0a7174cacbb3f050b60facd8cba6e138944ec5020b16d1cee70cf91a59f132",
+      "recipe": "Formula/h/html2text.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libffcall-1-LICENSE.txt": "libffcall-2.6/COPYING",
-        "libffcall-2-LICENSE.txt": "libffcall-2.6/avcall/COPYING"
+        "html2text-1-LICENSE.txt": "html2text-2.4.0/COPYING"
       }
     },
-    "mtools": {
-      "version": "4.0.50",
-      "url": "https://ftpmirror.gnu.org/mtools/mtools-4.0.50.tar.gz",
-      "sha256": "7f078accae7551c6b3a316ccd8296357329f7bbbc09583dcd1a2bbaeb081a7a4",
-      "recipe": "Formula/m/mtools.rb",
-      "source_extension": "tar.gz",
+    "retry": {
+      "version": "1.0.7",
+      "url": "https://github.com/minfrin/retry/releases/download/retry-1.0.7/retry-1.0.7.tar.bz2",
+      "sha256": "eb96b60244e09f407db9eb32cb9ad52361aaef4d19ca84817a6f88f577b60d6b",
+      "recipe": "Formula/r/retry.rb",
+      "source_extension": "tar.bz2",
       "notices": {
-        "mtools-1-LICENSE.txt": "mtools-4.0.50/COPYING"
+        "retry-1-LICENSE.txt": "retry-1.0.7/COPYING"
       }
     }
   }
