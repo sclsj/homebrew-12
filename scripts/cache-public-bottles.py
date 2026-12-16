@@ -82,6 +82,13 @@ def release_spec(evidence, baseline):
     }
 
 
+def require_unconstrained_bottle(row):
+    # The generic cache report has no prefix/Cellar contract. A manifest
+    # declaring one needs a separate reviewed fixed-location intake.
+    require(isinstance(row, dict) and "bottle_constraints" not in row,
+            "Constrained bottle requires separate fixed-location cache policy")
+
+
 def validate_manifest(raw, spec):
     require(digest(raw) == spec["manifest_sha256"], "Public release manifest hash mismatch")
     manifest = parse(raw)
@@ -94,6 +101,7 @@ def validate_manifest(raw, spec):
             "Public manifest closure differs from baseline")
     for name, expected in spec["pins"].items():
         bottle = bottles[name]
+        require_unconstrained_bottle(bottle)
         for key in ("version", "sha256", "dependencies"):
             require(bottle[key] == expected[key], f"{name}: public {key} differs from baseline")
         filename = f"{name}-{expected['version']}.{TARGET}.bottle.tar.gz"

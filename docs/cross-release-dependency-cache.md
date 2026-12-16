@@ -42,3 +42,5 @@ immutable digest-keyed cache (or existing cached bytes reverified).
 This proves public bytes and unchanged recipe provenance, not the original
 Homebrew bottle JSON/host tool inputs, builder/cache key or strict staging,
 Monterey ABI, or native runtime results.
+
+These generic dependency caches refuse any manifest that declares a bottle location constraint. Fixed-Cellar releases such as ncurses or Chibi Scheme have separate reviewed preview branches. An exact archive hash does not make a fixed archive relocatable or suitable for the generic executor.

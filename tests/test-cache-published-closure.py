@@ -81,6 +81,18 @@ class Umbrella(unittest.TestCase):
             path.write_bytes(self.urls[url])
         return m.materialize(self.lock, self.evidence, self.root / "cache", self.core, fetch=fetch)
 
+    def test_fixed_location_dependency_refused_before_any_archive(self):
+        self.rows["gmp"]["bottle_constraints"] = {"mode": "fixed-cellar", "prefix": "/opt/homebrew",
+                                                 "cellar": "/opt/homebrew/Cellar", "relocation_allowed": False}
+        self.record("gmp")
+        with self.assertRaisesRegex(ValueError, "separate fixed-location"):
+            self.materialize()
+        self.assertTrue(self.fetch_urls)
+        self.assertTrue(all(url.endswith("/manifest.json") for url in self.fetch_urls))
+        self.assertFalse((self.root / "cache" / "blobs").exists())
+        with self.assertRaisesRegex(ValueError, "separate fixed-location"):
+            m.exact_external(self.spec["gmp"], self.rows["gmp"])
+
     def test_three_level_exact_closure_and_second_pass_cache(self):
         result = self.materialize()
         self.assertEqual(result["order"], list(self.names))

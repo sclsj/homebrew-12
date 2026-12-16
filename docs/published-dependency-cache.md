@@ -43,3 +43,5 @@ CLI verification used the recorded public Nettle/GMP release: anonymous
 HTTPS download, exact manifest and both archive hashes, and SHA-named files.
 Separate fixtures exercise corruption, mismatched versions or edges,
 dependency cycles, non-public evidence, symlinks and unchanged-byte reuse.
+
+These generic dependency caches refuse any manifest that declares a bottle location constraint. Fixed-Cellar releases such as ncurses or Chibi Scheme have separate reviewed preview branches. An exact archive hash does not make a fixed archive relocatable or suitable for the generic executor.

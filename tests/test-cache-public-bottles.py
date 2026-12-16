@@ -71,6 +71,18 @@ class PublishedCacheTest(unittest.TestCase):
         for unsafe in ("build_key_admitted", "executor_staging_compatible", "abi_or_native_admitted"):
             self.assertFalse(proof[unsafe])
 
+    def test_location_constrained_release_never_downloads_a_bottle(self):
+        for constraints in ({"mode": "fixed-cellar", "prefix": "/opt/homebrew",
+                             "cellar": "/opt/homebrew/Cellar", "relocation_allowed": False}, None, {}):
+            with self.subTest(constraints=constraints):
+                self.manifest["bottles"]["base"]["bottle_constraints"] = constraints
+                self.refresh()
+                self.calls.clear()
+                with self.assertRaisesRegex(ValueError, "separate fixed-location"):
+                    self.cache_it()
+                self.assertEqual(self.calls, ["manifest.json"])
+                self.assertFalse((self.cache / "blobs").exists())
+
     def test_unpublished_ci_output_rejected_before_fetch(self):
         self.event.pop("public_release")
         with self.assertRaisesRegex(ValueError, "recorded public CI release"):

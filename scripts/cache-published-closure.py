@@ -52,6 +52,7 @@ def validate_manifest(raw, spec):
     require(isinstance(m["bottles"], dict) and set(m["bottles"]) == set(spec["pins"]),
             "Manifest bottle coverage differs from recorded release")
     for n, row in m["bottles"].items():
+        public.require_unconstrained_bottle(row)
         p = spec["pins"][n]
         require(all(row[k] == p[k] for k in ("sha256", "version", "dependencies")) and
                 row["filename"] == f"{n}-{p['version']}.{public.TARGET}.bottle.tar.gz" and
@@ -62,6 +63,7 @@ def validate_manifest(raw, spec):
 
 
 def exact_external(spec, row):
+    public.require_unconstrained_bottle(row)
     return {"release_baseline": spec["baseline"], "release_tag": spec["tag"],
             "release_manifest_sha256": spec["manifest_sha256"],
             "public_url": spec["root"] + "/" + row["filename"],
