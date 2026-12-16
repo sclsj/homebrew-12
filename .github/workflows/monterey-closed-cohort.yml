@@ -140,9 +140,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          /usr/bin/python3 scripts/export-leaf-batch.py results --allow-dependency-closed \
+          if ! /usr/bin/python3 scripts/export-leaf-batch.py results --allow-dependency-closed \
             --core /opt/homebrew/Library/Taps/homebrew/homebrew-core \
-            --run-id "$GITHUB_RUN_ID" --output release-layout
+            --run-id "$GITHUB_RUN_ID" --output release-layout > results/export.log 2>&1; then
+            /usr/bin/python3 - <<'PYLOG'
+          from pathlib import Path
+          line=Path("results/export.log").read_text(errors="replace").splitlines()[-1:]
+          msg=" ".join(line)[-1500:].replace("%","%25").replace("\n","%0A").replace("\r","%0D")
+          print("::error title=Cohort release packaging::"+msg)
+          PYLOG
+            exit 1
+          fi
+          cat results/export.log
           (cd release-layout/assets && shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()

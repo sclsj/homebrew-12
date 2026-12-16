@@ -27,6 +27,20 @@
       "failed_run": 49814551106,
       "required_to_retry": "Verify exact upstream source bytes through an approved successful hosted fetch or a reviewed transport, then perform the complete unchanged build/test/release gates.",
       "release_status": "not published"
+    },
+    {
+      "formula": "ncurses",
+      "version": "6.6",
+      "target": "arm64_monterey",
+      "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+      "source_sha256": "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
+      "host": "GitHub-hosted macOS 15 ARM64 with Monterey target selection",
+      "state": "quarantined-fixed-cellar-export",
+      "reason": "Hosted build, repour and formula tests passed, but original bottle metadata required the fixed /opt/homebrew/Cellar path. The current release adapter supports only relocatable cellar modes. This is not a native compatibility failure.",
+      "failed_run": 49818130175,
+      "diagnostic_run": 49819679463,
+      "required_to_retry": "A specifically reviewed fixed-cellar release path that preserves the exact path and rejects unsupported prefixes, followed by full ordinary Legacy and HTTPS gates. Do not relabel this bottle as relocatable.",
+      "release_status": "not published"
     }
   ]
 }
