@@ -2,27 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49841044571",
-  "core_sha": "bf16d0bb1ee72a763072fbd163b785bd44e09932",
-  "baseline": "32b81d3f98549f3985e47a121a68ec5ed7d497fb",
+  "core_ref": "monterey-arm64-ci-preview-49841561404",
+  "core_sha": "e5e06e5d4fcaaaf4e5ec49bc367d6e095e3cd61b",
+  "baseline": "bf16d0bb1ee72a763072fbd163b785bd44e09932",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49841044571",
-      "manifest_sha256": "5c4185e462f98617d0d4b581a608899600517dc23afdb27e252ad13561a67418",
+      "tag": "monterey-arm64-batch-49841561404",
+      "manifest_sha256": "ebd91d70153736b2c00d5b244bc8c4fffe1dd79536e609929d725ae02c21f186",
       "recipes": {
-        "abduco": "Formula/a/abduco.rb",
-        "fzy": "Formula/f/fzy.rb",
-        "libspnav": "Formula/lib/libspnav.rb",
-        "libxmp-lite": "Formula/lib/libxmp-lite.rb"
-      }
-    },
-    {
-      "tag": "monterey-arm64-batch-49841549621",
-      "manifest_sha256": "a28ad1d07b7c3d8214d63314b7447652f7ecc27bbc5781fb09620ba9a3449313",
-      "recipes": {
-        "libgsm": "Formula/lib/libgsm.rb",
-        "libsvm": "Formula/lib/libsvm.rb"
+        "gpatch": "Formula/g/gpatch.rb",
+        "scdoc": "Formula/s/scdoc.rb"
       }
     }
   ]
