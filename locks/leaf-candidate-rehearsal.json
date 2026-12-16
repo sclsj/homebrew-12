@@ -1,28 +1,53 @@
 {
   "schema": 1,
-  "run_id": 49835605605,
+  "run_id": 49841044571,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17016748767,
+    "id": 17018274380,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "72d9b151640e2e3f9511772a72959d3987f730bb395ac2455917767a233cfa79",
+    "sha256": "a37f142c0060ed6b6e2d9b513d91997e8562ef5ad4fa8d3b1482fc6e8ff90b80",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "jpeg-turbo": {
-      "version": "3.2.1",
-      "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz",
-      "sha256": "c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f",
-      "recipe": "Formula/j/jpeg-turbo.rb",
+    "abduco": {
+      "version": "0.6",
+      "url": "https://github.com/martanne/abduco/releases/download/v0.6/abduco-0.6.tar.gz",
+      "sha256": "c90909e13fa95770b5afc3b59f311b3d3d2fdfae23f9569fa4f96a3e192a35f4",
+      "recipe": "Formula/a/abduco.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "jpeg-turbo-1-LICENSE.txt": "libjpeg-turbo-3.2.1/LICENSE.md",
-        "jpeg-turbo-2-LICENSE.txt": "libjpeg-turbo-3.2.1/README.ijg",
-        "jpeg-turbo-3-LICENSE.txt": "libjpeg-turbo-3.2.1/release/License.rtf",
-        "jpeg-turbo-4-LICENSE.txt": "libjpeg-turbo-3.2.1/src/spng/LICENSE",
-        "jpeg-turbo-5-LICENSE.txt": "libjpeg-turbo-3.2.1/src/spng/libpng-LICENSE.txt",
-        "jpeg-turbo-6-LICENSE.txt": "libjpeg-turbo-3.2.1/src/spng/zlib/LICENSE",
-        "jpeg-turbo-7-LICENSE.txt": "libjpeg-turbo-3.2.1/testimages/LICENSE.txt"
+        "abduco-1-LICENSE.txt": "abduco-0.6/LICENSE"
+      }
+    },
+    "fzy": {
+      "version": "1.1",
+      "url": "https://github.com/jhawthorn/fzy/archive/refs/tags/1.1.tar.gz",
+      "sha256": "93d300d9c6c7063b2c6bda4e08a9704a029ec33f609718cd95443d1a890aff4e",
+      "recipe": "Formula/f/fzy.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "fzy-1-LICENSE.txt": "fzy-1.1/LICENSE",
+        "fzy-2-LICENSE.txt": "fzy-1.1/deps/theft/LICENSE"
+      }
+    },
+    "libspnav": {
+      "version": "1.2",
+      "url": "https://github.com/FreeSpacenav/libspnav/releases/download/v1.2/libspnav-1.2.tar.gz",
+      "sha256": "093747e7e03b232e08ff77f1ad7f48552c06ac5236316a5012db4269951c39db",
+      "recipe": "Formula/lib/libspnav.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "libspnav-1-LICENSE.txt": "libspnav-1.2/LICENSE"
+      }
+    },
+    "libxmp-lite": {
+      "version": "4.7.4",
+      "url": "https://downloads.sourceforge.net/project/xmp/libxmp/4.7.4/libxmp-lite-4.7.4.tar.gz",
+      "sha256": "d4b6108b6e8c7ecc106403bc4bab28fb46686867a7b5247567371ad557634c12",
+      "recipe": "Formula/lib/libxmp-lite.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "libxmp-lite-1-LICENSE.txt": "libxmp-lite-4.7.4/README"
       }
     }
   }
