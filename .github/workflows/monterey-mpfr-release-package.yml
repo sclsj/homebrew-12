@@ -31,6 +31,9 @@ jobs:
           set -Eeuo pipefail
           bash scripts/prepare-mpfr-release.sh "$RUNNER_TEMP/mpfr-package-inputs" "$PWD/mpfr-package"
           (cd mpfr-package/assets && sha256sum -c SHA256SUMS)
+          manifest_sha="$(sha256sum mpfr-package/assets/manifest.json | cut -d' ' -f1)"
+          sums_sha="$(sha256sum mpfr-package/assets/SHA256SUMS | cut -d' ' -f1)"
+          printf '::notice title=Reviewed MPFR package::manifest=%s checksums=%s\n' "$manifest_sha" "$sums_sha"
           test "$(jq -er '.bottles | keys | @csv' mpfr-package/assets/manifest.json)" = '"mpfr"'
       - uses: actions/upload-artifact@v4
         if: success()
