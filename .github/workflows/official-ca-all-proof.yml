@@ -122,7 +122,10 @@ jobs:
 
           phase=normal-named-pour-with-default-post-install
           printf '::notice title=Official CA started::normal-named-pour-with-default-post-install\n'
-          quiet cold install "$name"
+          # Preserve stock tar mode semantics inside the already private root.
+          test "$(/usr/bin/stat -f '%Lp' "$work")" = 700
+          stock_pour() (umask 022; cold install "$name")
+          quiet stock_pour
           /usr/bin/grep -Fq 'Pouring ca-certificates--2026-12-03.all.bottle.tar.gz' "$work/logs/$phase.log"
           phase=generated-bundle-and-exact-receipt
           printf '::notice title=Official CA started::generated-bundle-and-exact-receipt\n'
