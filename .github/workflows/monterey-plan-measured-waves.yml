@@ -1,0 +1,73 @@
+name: Plan draft waves from exact real hosted Brew measurements
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths: ['.github/workflows/monterey-plan-measured-waves.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline-draft:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate exact recorded hosted catalog artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49833338554" |
+            jq -e '.status=="completed" and .conclusion=="success" and .head_sha=="9b7270672ae28acc9bcdd9ef9a75e37c7a9237c8" and .path==".github/workflows/monterey-measured-brew-catalog.yml"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17016871282" |
+            jq -e '.name=="measured-monterey-target-brew-catalog-not-build-proof" and .expired==false and
+              .digest=="sha256:2022c29d58ae7c32c4594974e7cfc43710af3d70c670787b8063aee6ad8ecf9a" and .workflow_run.id==49833338554 and
+              .workflow_run.head_sha=="9b7270672ae28acc9bcdd9ef9a75e37c7a9237c8"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17016871282/zip" > measured.zip
+          echo '2022c29d58ae7c32c4594974e7cfc43710af3d70c670787b8063aee6ad8ecf9a  measured.zip' | sha256sum -c -
+      - name: Draft bounded waves without inferring unmeasured host tool closure
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import hashlib,json,stat,zipfile
+          from pathlib import Path
+          root=Path("wave-inputs");root.mkdir()
+          keys=("inventory","catalog","evidence","quarantine")
+          with zipfile.ZipFile("measured.zip") as z:
+              pins=json.loads(z.read("input-sha256.json"))
+              assert set(pins)==set(keys)
+              assert len(z.namelist())==len(set(z.namelist()))
+              for k in keys:
+                  n=k+".json"; i=z.getinfo(n)
+                  assert not i.is_dir() and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG)
+                  assert 0<i.file_size<8*1024*1024
+                  data=z.read(i)
+                  assert hashlib.sha256(data).hexdigest()==pins[k]
+                  (root/n).write_bytes(data)
+          c=json.loads((root/"catalog.json").read_text())
+          assert c["measurement_run_id"]==49833338554
+          assert c["collector_commit"]=="9b7270672ae28acc9bcdd9ef9a75e37c7a9237c8"
+          assert set(c["requested"])=={"cpio","libidn","libffi","libyaml","guile"}
+          lock={"schema":1,"mode":"offline-reviewed-build-waves-v1","target":"arm64_monterey",
+              "core_revision":c["core_revision"],"brew_sha":c["brew_sha"],"catalog_run_id":c["measurement_run_id"],
+              "roots":c["requested"],"max_group_size":3,"max_parallel_groups":2,
+              "reviewed_host_closures":{},"input_sha256":pins}
+          (root/"planning-lock.json").write_text(json.dumps(lock,sort_keys=True,indent=2)+"\n")
+          PY
+          mkdir wave-report
+          python3 scripts/plan-build-waves.py --lock wave-inputs/planning-lock.json \
+            --inventory wave-inputs/inventory.json --catalog wave-inputs/catalog.json \
+            --evidence wave-inputs/evidence.json --quarantine wave-inputs/quarantine.json > wave-report/draft.json
+          jq -e '.build_or_release_authorized == false and .monterey_abi_verified == false and .native_runtime_verified == false' wave-report/draft.json
+          jq -c '{waves,resolved_input_states,unmeasured_inventory_count}' wave-report/draft.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: measured-catalog-draft-waves-NOT-BUILD-APPROVAL
+          path: wave-report/
+          if-no-files-found: error
