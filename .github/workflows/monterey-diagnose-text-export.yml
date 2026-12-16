@@ -1,0 +1,37 @@
+name: Diagnose the exact failed text cohort export without publishing
+on:
+  push:
+    branches: [dot/diagnose-text-export-49818130175]
+    paths: ['.github/workflows/monterey-diagnose-text-export.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 6
+    steps:
+      - name: Check the exact rejected metadata and reproduce the exporter result
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49818130175" | jq -e '.status == "completed" and .conclusion == "failure" and .head_sha == "378464e345b5bf08aaae219a072e35a28b3a265f"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17010596146/zip" > evidence.zip
+          echo '539e7d20f1fbee2d852be5ffd2086207085eb772099cb99ba5138424aaa2494f  evidence.zip' | sha256sum --strict -c -
+          python3 - <<'PY'
+          import json,zipfile
+          with zipfile.ZipFile("evidence.zip") as z:
+              stamps={"jansson":"2.15.1","libgrapheme":"3.0.0","ncurses":"6.6","popt":"1.19"}
+              rows=json.loads(z.read("results/execution.json"))
+              assert set(rows)==set(stamps)
+              for n,v in stamps.items():
+                  [raw]=json.loads(z.read(f"results/{n}--{v}.arm64_monterey.bottle.json")).values()
+                  b=raw["bottle"]
+                  t=b["tags"]["arm64_monterey"]
+                  assert rows[n]["sha256"]==t["sha256"]
+                  flags=[str(t.get("cellar",b.get("cellar"))),str(b.get("rebuild",0))]
+                  print(f"::notice title=Exporter input::{n}: cellar {flags[0]}, rebuild {flags[1]}")
+          PY
