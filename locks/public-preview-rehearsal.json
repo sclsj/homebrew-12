@@ -2,17 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49901519369",
-  "core_sha": "9ca72842c7411b84dc64bba7930832518db4702a",
-  "baseline": "78a09469c3954827c31f11f6a1c3102dc9e5f7e4",
+  "core_ref": "monterey-arm64-ci-preview-49904733805",
+  "core_sha": "d910c283e29e3d2cf26b03bb475a529871388be5",
+  "baseline": "9ca72842c7411b84dc64bba7930832518db4702a",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49901519369",
-      "manifest_sha256": "550c1376c412f678d4d90d03d9c19240ae84f430642e196b2e4d12dec520b175",
+      "tag": "monterey-arm64-batch-49904733805",
+      "manifest_sha256": "5501eb427d2e426121f54d4680de5bf04a5ecada0cc415ca096c7a5b2588f663",
       "recipes": {
-        "libsais": "Formula/lib/libsais.rb",
-        "spatialindex": "Formula/s/spatialindex.rb"
+        "nbytes": "Formula/n/nbytes.rb",
+        "enkits": "Formula/e/enkits.rb",
+        "cpu_features": "Formula/c/cpu_features.rb"
       }
     }
   ]
