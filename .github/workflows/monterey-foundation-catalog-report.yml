@@ -1,0 +1,72 @@
+name: Verify and report the exact hosted Monterey-target foundation catalog
+on:
+  push:
+    branches: [dot/monterey-foundation-catalog-report]
+    paths: ['.github/workflows/monterey-foundation-catalog-report.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-foundation-catalog-report'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    outputs:
+      projection: ${{ steps.verify.outputs.projection }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Independently verify the exact private eight-formula metadata package
+        id: verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          phase=tests
+          trap 'printf "::error title=Foundation catalog verification::%s failed at line %s (no private payload exposed)\n" "$phase" "$LINENO" >&2' ERR
+          python3 tests/test-report-foundation-catalog.py -v
+          work="$(mktemp -d "$RUNNER_TEMP/foundation-catalog-check.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          get() {
+            /usr/bin/curl --disable --silent --show-error --fail --location --max-redirs 4               --connect-timeout 12 --max-time 90 --proto '=https' --proto-redir '=https' --max-filesize 1048576               --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json'               --output "$2" "https://api.github.com/repos/sclsj/homebrew-12/$1"
+          }
+          phase=exact-run-and-artifact-read
+          get actions/runs/49849142414/attempts/1 "$work/run.json"
+          get actions/artifacts/17023593126 "$work/artifact.json"
+          get actions/artifacts/17023593126/zip "$work/measurement.zip"
+          phase=original-collector-and-core
+          clone_exact() {
+            local remote="$1" revision="$2" destination="$3"
+            git init -q "$destination"
+            git -C "$destination" fetch -q --depth=1 "$remote" "$revision"
+            test "$(git -C "$destination" rev-parse FETCH_HEAD)" = "$revision"
+            git -C "$destination" checkout --detach -q "$revision"
+          }
+          clone_exact https://github.com/sclsj/homebrew-12.git 6bbed7e258e92dfa6c00b03f1fe7a1ac9fd7f673 "$work/collector"
+          clone_exact https://github.com/sclsj/homebrew-core.git a3533922a798949706845bbaf0a03f642ef1f7da "$work/core"
+          phase=private-measurement-verify
+          projection="$(python3 scripts/report-foundation-catalog.py --run "$work/run.json"             --artifact "$work/artifact.json" --archive "$work/measurement.zip"             --collector-checkout "$work/collector" --core "$work/core")"
+          jq -e '.include | length == 8 and ((map(.public)|unique|length)==8)' <<< "$projection" >/dev/null
+          printf 'projection=%s\n' "$projection" >> "$GITHUB_OUTPUT"
+  metadata:
+    name: ${{ matrix.public }}
+    needs: verify
+    if: needs.verify.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.verify.outputs.projection) }}
+    steps:
+      - name: Verify bounded metadata-only job name
+        shell: bash
+        env:
+          REPORT: ${{ matrix.public }}
+        run: |
+          set -Eeuo pipefail
+          test "${#REPORT}" -le 235
+          [[ "$REPORT" =~ ^Catalog\ (python@3\.12|sqlite|readline|openssl@3|ca-certificates|mpdecimal|pkgconf|xz)\ (measured|disabled|no-stable|timeout|failed|unsupported)\ v=[A-Za-z0-9@_.=:+,/\ -]+$ ]]
