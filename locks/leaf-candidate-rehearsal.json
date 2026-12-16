@@ -1,33 +1,32 @@
 {
   "schema": 1,
-  "run_id": 49871904505,
+  "run_id": 49875067824,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17033838360,
+    "id": 17035628795,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "284a724724149770c1fc730ea7a650661528a24854b1330256e2f128373aa890",
+    "sha256": "8405d4f39e1876fc3eb088f93b091051f15352720601dd7c729b003310fe7739",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "libmikmod": {
-      "version": "3.3.17",
-      "url": "https://downloads.sourceforge.net/project/mikmod/libmikmod/3.3.17/libmikmod-3.3.17.tar.gz",
-      "sha256": "5bc13934eea726d6a8d6494ddce76b5a56a0388c1439bc48b857e384b164726b",
-      "recipe": "Formula/lib/libmikmod.rb",
+    "libxls": {
+      "version": "1.6.4",
+      "url": "https://github.com/libxls/libxls/releases/download/v1.6.4/libxls-1.6.4.tar.gz",
+      "sha256": "064ee1da6cf3d481d8af4a936e0e0ce0190114e468fb7dfef5a81610746081e0",
+      "recipe": "Formula/lib/libxls.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libmikmod-1-LICENSE.txt": "libmikmod-3.3.17/COPYING.LESSER",
-        "libmikmod-2-LICENSE.txt": "libmikmod-3.3.17/COPYING.LIB"
+        "libxls-1-LICENSE.txt": "libxls-1.6.4/LICENSE"
       }
     },
-    "libosip": {
-      "version": "5.3.2",
-      "url": "https://ftpmirror.gnu.org/osip/libosip2-5.3.2.tar.gz",
-      "sha256": "16186f6f5540936b62c3aaca6e8409e1af25cd22abc3882b393be215f49d3b00",
-      "recipe": "Formula/lib/libosip.rb",
+    "lr": {
+      "version": "2.0.1",
+      "url": "https://github.com/leahneukirchen/lr/archive/refs/tags/v2.0.1.tar.gz",
+      "sha256": "c7c4a57169e1396f17a09b05b19456945c8bb5e55001c5a870b083c0b4a23cd8",
+      "recipe": "Formula/l/lr.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libosip-1-LICENSE.txt": "libosip2-5.3.2/COPYING"
+        "lr-1-LICENSE.txt": "lr-2.0.1/LICENSE"
       }
     }
   }
