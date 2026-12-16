@@ -1,0 +1,116 @@
+name: Build a reviewed dependency-closed Monterey cohort
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-closed-cohort.yml'
+      - 'locks/expansion-closed-cohort.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CORE_SHA: a3533922a798949706845bbaf0a03f642ef1f7da
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      BREW_SHA: b8443ca5951c6e793802490f83ebfab3c45aa338
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare pinned ARM64 Homebrew and core on a disposable runner
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          mkdir results
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          git -C "$core" fetch --depth=1 origin "$CORE_SHA"
+          git -C "$core" checkout --detach "$CORE_SHA"
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          brew trust homebrew/core
+          brew config > results/host-config.txt
+          /usr/bin/python3 scripts/stage-bottles.py prepare locks/expansion-closed-cohort.json staging --sources .
+      - name: Resolve only the reviewed target formula and host-tool closure
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "::error title=Cohort resolution::Line %s failed\n" "$LINENO" >&2' ERR
+          /usr/bin/python3 scripts/resolve-batch.py --lock locks/expansion-closed-cohort.json \
+            --core-revision "$CORE_SHA" --metadata-out results/target-metadata.json \
+            --allow-build nettle --allow-build gmp --allow-build libtasn1 \
+            --allow-build libunistring --allow-build expat \
+            --allow-host autoconf --allow-host automake --allow-host libtool --allow-host m4 \
+            --allow-host docbook2x --allow-host cmake --allow-host pkgconf \
+            nettle libtasn1 libunistring expat > results/plan.json
+          jq -e '.counts == {build:5, official:0, staged:0} and
+                 ([.jobs[].name] | sort) == ["expat","gmp","libtasn1","libunistring","nettle"] and
+                 any(.jobs[]; .name == "nettle" and (.dependencies | index("gmp") != null))' results/plan.json
+      - name: Provision declared host tools for the real runner OS
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -r '.host_tools[]' results/plan.json > results/host-tools.txt
+          while IFS= read -r n; do
+            case "$n" in autoconf|automake|libtool|m4|docbook2x|cmake|pkgconf) ;;
+              *) exit 1;;
+            esac
+            if ! brew list --versions "$n" | grep -q "^$n "; then
+              brew install "homebrew/core/$n"
+            fi
+            brew list --versions "$n"
+          done < results/host-tools.txt | tee results/host-tool-versions.txt
+      - name: Build and repour the exact dependency-first cohort
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "::error title=Cohort build or audit::Line %s failed\n" "$LINENO" >&2' ERR
+          /usr/bin/python3 scripts/execute-batch.py results/plan.json staging locks/expansion-closed-cohort.json results | tee results/execute.log
+      - name: Package verified bytes and exact internal runtime pins without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 scripts/export-leaf-batch.py results --allow-dependency-closed \
+            --core /opt/homebrew/Library/Taps/homebrew/homebrew-core \
+            --run-id "$GITHUB_RUN_ID" --output release-layout
+          (cd release-layout/assets && shasum -a 256 -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monterey-closed-cohort-evidence
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.log
+            results/*.tar.gz
+            release-layout/
+          if-no-files-found: warn

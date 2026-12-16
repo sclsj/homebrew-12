@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a successful leaf-only CI batch without publishing anything."""
+"""Package a successful reviewed CI cohort without publishing anything."""
 import argparse
 import hashlib
 import importlib.util
@@ -25,7 +25,27 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def package(batch, core, output, run_id):
+def verified_runtime_graph(jobs, records, *, allow_dependency_closed):
+    seen, graph = set(), {}
+    for job in jobs:
+        name = job["name"]
+        item = records[name]
+        deps = job["dependencies"]
+        require(name not in seen and isinstance(deps, list) and len(set(deps)) == len(deps),
+                f"{name}: duplicate node or dependency")
+        require(job["action"] == item["action"] == "build", f"{name}: only newly built jobs are supported")
+        require(not deps or allow_dependency_closed, f"{name}: only newly built leaves are supported")
+        require(set(deps) <= seen, f"{name}: runtime dependencies must occur earlier in the cohort")
+        pins = {dep: records[dep]["sha256"] for dep in deps}
+        require(all(re.fullmatch(r"[a-f0-9]{64}", v) for v in pins.values()),
+                f"{name}: malformed runtime dependency digest")
+        require(item["dependencies"] == pins, f"{name}: execution and plan dependency pins differ")
+        graph[name] = pins
+        seen.add(name)
+    return graph
+
+
+def package(batch, core, output, run_id, *, allow_dependency_closed=False):
     plan = json.loads((batch / "plan.json").read_text())
     records = json.loads((batch / "execution.json").read_text())
     revision = plan["core_revision"]
@@ -38,6 +58,7 @@ def package(batch, core, output, run_id):
     jobs = {j["name"]: j for j in plan["jobs"]}
     require(len(jobs) == len(plan["jobs"]) and jobs.keys() == records.keys() and jobs,
             "Incomplete or duplicated batch records")
+    graph = verified_runtime_graph(plan["jobs"], records, allow_dependency_closed=allow_dependency_closed)
     require(not output.exists(), "Output already exists")
     root_url = f"https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-{run_id}"
     manifest = {"schema": 1, "target": "arm64_monterey", "core_revision": revision,
@@ -48,8 +69,6 @@ def package(batch, core, output, run_id):
         for name in sorted(jobs):
             r, j = records[name], jobs[name]
             require(re.fullmatch(r"[a-z0-9][a-z0-9+_.@-]*", name), "Malformed formula name")
-            require(j["action"] == r["action"] == "build" and not j["dependencies"]
-                    and not r["dependencies"], f"{name}: only newly built leaves are supported")
             v, digest = r["version"], r["sha256"]
             require(v == j["version"] and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", v)
                     and re.fullmatch(r"[a-f0-9]{64}", digest), f"{name}: unexpected version or digest")
@@ -84,7 +103,7 @@ def package(batch, core, output, run_id):
             assets.mkdir(exist_ok=True)
             shutil.copyfile(copied, assets / filename)
             manifest["bottles"][name] = {
-                "filename": filename, "version": v, "sha256": digest, "dependencies": {},
+                "filename": filename, "version": v, "sha256": digest, "dependencies": graph[name],
                 "source_recipe_sha256": hashlib.sha256(pinned).hexdigest(),
                 "release_recipe_sha256": sha(dest),
             }
@@ -103,10 +122,12 @@ if __name__ == "__main__":
     parser.add_argument("--core", required=True, type=Path)
     parser.add_argument("--run-id", required=True, type=int)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--allow-dependency-closed", action="store_true")
     args = parser.parse_args()
     if args.run_id < 1:
         parser.error("Expected positive Actions run ID")
     try:
-        print(json.dumps(package(args.batch, args.core, args.output, args.run_id), indent=2, sort_keys=True))
+        print(json.dumps(package(args.batch, args.core, args.output, args.run_id,
+                                 allow_dependency_closed=args.allow_dependency_closed), indent=2, sort_keys=True))
     except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Release packaging failed: {exc}\n")

@@ -77,5 +77,31 @@ class ExportLeafTest(unittest.TestCase):
             self.run_export()
 
 
+class ClosedGraphTests(unittest.TestCase):
+    def setUp(self):
+        self.jobs = [{"name":"lib","action":"build","dependencies":[]},
+                     {"name":"app","action":"build","dependencies":["lib"]}]
+        self.records = {"lib":{"action":"build","sha256":"a"*64,"dependencies":{}},
+                        "app":{"action":"build","sha256":"b"*64,"dependencies":{"lib":"a"*64}}}
+
+    def test_requires_opt_in_and_exact_dependency_hash(self):
+        graph = mod.verified_runtime_graph(self.jobs,self.records,allow_dependency_closed=True)
+        self.assertEqual(graph["app"],{"lib":"a"*64})
+        with self.assertRaisesRegex(ValueError,"only newly built leaves"):
+            mod.verified_runtime_graph(self.jobs,self.records,allow_dependency_closed=False)
+
+    def test_refuses_rebuilt_dependency_without_rebuilt_consumer(self):
+        self.records["lib"]["sha256"] = "c"*64
+        with self.assertRaisesRegex(ValueError,"dependency pins differ"):
+            mod.verified_runtime_graph(self.jobs,self.records,allow_dependency_closed=True)
+
+    def test_refuses_unordered_dependency_or_guessed_external_input(self):
+        with self.assertRaisesRegex(ValueError,"occur earlier"):
+            mod.verified_runtime_graph(list(reversed(self.jobs)),self.records,allow_dependency_closed=True)
+        self.records["lib"]["action"]="staged"
+        self.jobs[0]["action"]="staged"
+        with self.assertRaisesRegex(ValueError,"only newly built jobs"):
+            mod.verified_runtime_graph(self.jobs,self.records,allow_dependency_closed=True)
+
 if __name__ == "__main__":
     unittest.main()
