@@ -23,7 +23,9 @@ class ChadwickRexmlProbe < Formula
     archive = "#{vendor}/cache/rexml-3.4.4.gem"
     $stderr.puts "CHADWICK_SYNTHETIC_PHASE=loaded-gem"
     spec = Gem.loaded_specs.fetch("rexml")
+    $stderr.puts "CHADWICK_SYNTHETIC_PHASE=locked-version"
     assert_equal "3.4.4", spec.version.to_s
+    $stderr.puts "CHADWICK_SYNTHETIC_PHASE=non-default-provider"
     refute spec.default_gem?
     $stderr.puts "CHADWICK_SYNTHETIC_PHASE=provider-root"
     assert_equal root, spec.full_gem_path
