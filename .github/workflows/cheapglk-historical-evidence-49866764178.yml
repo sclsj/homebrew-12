@@ -1,0 +1,263 @@
+name: Recover exact historical CheapGlk hosted evidence only
+on:
+  push:
+    branches: [dot/cheapglk-historical-evidence-49866764178]
+    paths: ['.github/workflows/cheapglk-historical-evidence-49866764178.yml']
+permissions:
+  actions: read
+jobs:
+  exact-history:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/cheapglk-historical-evidence-49866764178'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Recover only the checked hash summary from exact historical job
+        shell: bash
+        env:
+          CHEAPGLK_ACTIONS_READ: ${{ github.token }}
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import datetime as dt
+          import hashlib
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          REPO = "sclsj/homebrew-12"
+          REPO_ID = 1496035881
+          RUN = 49866764178
+          JOB = 153665924839
+          HEAD = "295ae8f6337ae2b08342f37761cff87d4cc8ba8c"
+          BRANCH = "dot/cheapglk-static-actual"
+          WORKFLOW = 456872506
+          PATH = ".github/workflows/cheapglk-static-actual.yml"
+          WORKFLOW_NAME = "Fresh CheapGlk static-only hosted proof, never publish"
+          STEP = "Cold hosted source, exact local bottle and consumer proof"
+          API = f"https://api.github.com/repos/{REPO}"
+          BREW = "b8443ca5951c6e793802490f83ebfab3c45aa338"
+          CORE = "4a83db5585d1f332777bd583b740b7a5bf549bf3"
+          SOURCE = "87b9a19d741c71a8d3bffbb0fd7833410672006d3815717c70860e1681043d4c"
+          RECIPE = "d1973691f4f197ed8946ca2a525fa626d796ece56a00cd048a60daaa0e26b9df"
+          SUCCESS = "fresh-cheapglk-hosted-static-pour-and-consumer-passed"
+          NO_DEPS = hashlib.sha256(b"[]").hexdigest()
+          MEMBERS = {n+".o" for n in """
+              cgfref cggestal cgmisc cgstream cgstyle cgwindow cgschan cgdate
+              cgunicod main gi_dispa gi_blorb gi_debug cgblorb
+          """.split()}
+          HEX64 = re.compile(r"[a-f0-9]{64}\Z")
+          TS = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z) (.*)$")
+          MAX_META = 160*1024
+          MAX_LOG = 1024*1024
+
+          class Refuse(ValueError):
+              """An internal fixed error code, never a remote string."""
+
+          def need(ok, code):
+              if not ok:
+                  raise Refuse(code)
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+
+          def unique(pairs):
+              out={}
+              for key,value in pairs:
+                  need(key not in out,"duplicate-json-key")
+                  out[key]=value
+              return out
+
+          def json_obj(raw):
+              obj=json.loads(raw,object_pairs_hook=unique)
+              need(isinstance(obj,dict),"json-object-required")
+              return obj
+
+          def req(url, headers):
+              return opener.open(urllib.request.Request(url,headers=headers),timeout=15)
+
+          def capped(response, limit):
+              need(response.status==200,"unexpected-retrieval-status")
+              declared=response.headers.get("Content-Length")
+              if declared is not None:
+                  need(declared.isascii() and declared.isdigit() and len(declared)<=9 and int(declared)<=limit,
+                       "oversized-response")
+              need(response.headers.get("Content-Encoding","identity")=="identity","unexpected-content-encoding")
+              raw=response.read(limit+1)
+              need(0<len(raw)<=limit and (declared is None or len(raw)==int(declared)),"invalid-response-length")
+              return raw
+
+          def api_json(path, auth):
+              try:
+                  with req(API+path,auth) as r:
+                      return json_obj(capped(r,MAX_META))
+              except urllib.error.HTTPError as e:
+                  with e:
+                      raise Refuse("run-job-or-artifact-metadata-inaccessible") from None
+
+          def pins(run,job,artifacts):
+              need((run.get("id"),run.get("head_sha"),run.get("head_branch"),run.get("path"),run.get("workflow_id"),
+                    run.get("status"),run.get("conclusion"),run.get("run_attempt"),run.get("event"),run.get("name"),
+                    (run.get("repository") or {}).get("id"),(run.get("head_repository") or {}).get("id"))==
+                   (RUN,HEAD,BRANCH,PATH,WORKFLOW,"completed","success",1,"push",WORKFLOW_NAME,REPO_ID,REPO_ID),
+                   "exact-successful-run-pin-mismatch")
+              need((job.get("id"),job.get("run_id"),job.get("head_sha"),job.get("head_branch"),job.get("run_attempt"),
+                    job.get("name"),job.get("status"),job.get("conclusion"),job.get("labels"),job.get("runner_group_name"),
+                    job.get("workflow_name"))==
+                   (JOB,RUN,HEAD,BRANCH,1,"cold-evidence","completed","success",["macos-15"],"GitHub Actions",WORKFLOW_NAME),
+                   "exact-successful-hosted-mac-job-pin-mismatch")
+              steps=job.get("steps")
+              need(isinstance(steps,list) and 1<=len(steps)<=12,"job-step-layout-mismatch")
+              proof=[s for s in steps if s.get("name")==STEP]
+              need(len(proof)==1 and (proof[0].get("number"),proof[0].get("status"),proof[0].get("conclusion"),
+                    proof[0].get("started_at"),proof[0].get("completed_at"))==
+                   (3,"completed","success","2026-12-16T18:03:09Z","2026-12-16T18:04:18Z"),
+                   "exact-successful-proof-step-pin-mismatch")
+              need(artifacts.get("total_count")==0 and artifacts.get("artifacts")==[],
+                   "historical-no-retention-metadata-mismatch")
+              return proof[0]["started_at"],proof[0]["completed_at"]
+
+          def job_log(auth):
+              try:
+                  with req(f"{API}/actions/jobs/{JOB}/logs",auth):
+                      raise Refuse("job-log-redirect-required")
+              except urllib.error.HTTPError as e:
+                  with e:
+                      need(e.code==302,"exact-job-log-unavailable")
+                      loc=e.headers.get("Location")
+              need(isinstance(loc,str) and 0<len(loc)<=8192,"job-log-redirect-refused")
+              p=urllib.parse.urlsplit(loc)
+              need(p.scheme=="https" and p.port in (None,443) and
+                   p.username is None and p.password is None and not p.fragment and
+                   p.query and (re.fullmatch(r"productionresultssa[0-9]+\.blob\.core\.windows\.net",
+                                             p.hostname or "") is not None or
+                                p.hostname=="results-receiver.actions.githubusercontent.com"),
+                   "job-log-storage-host-refused")
+              # Never forward Authorization or print the signed storage URL.
+              with req(loc,{"User-Agent":"exact-cheapglk-history-reader","Accept-Encoding":"identity"}) as r:
+                  need(r.headers.get_content_type() in ("text/plain","application/octet-stream"),"not-plain-text-job-log")
+                  data=capped(r,MAX_LOG)
+              need(b"\0" not in data and not data.startswith((b"PK",b"\x1f\x8b")),
+                   "not-plain-text-job-log")
+              return data
+
+          def h64(value):
+              return isinstance(value,str) and HEX64.fullmatch(value) is not None
+
+          def evidence(obj):
+              hashes = {
+                  "archive_sha256","bottle_sha256","compiler_version_sha256","consumer_link_map_sha256",
+                  "consumer_sha256","final_import_inventory_sha256","metadata_sha256","poured_receipt_sha256",
+              }
+              fixed = {
+                  "status":SUCCESS,"core_sha":CORE,"source_sha256":SOURCE,"recipe_sha256":RECIPE,
+                  "runtime_dependency_closure_sha256":NO_DEPS,
+                  "exact_map_members_witnessed":True,"hosted_consumer_passed":True,
+                  "same_archive_missing_callback_refused":True,"monterey_abi_verified":False,
+                  "monterey_export_resolution_performed":False,"monterey_runtime_verified":False,
+                  "publication_admitted":False,
+              }
+              extra={"member_sha256","sbom_pour_proof","import_rows","sdk_packed"}
+              need(set(obj)==hashes|fixed.keys()|extra and all(h64(obj[k]) for k in hashes)
+                   and all(type(obj[k]) is type(v) and obj[k]==v for k,v in fixed.items()),
+                   "historical-final-evidence-schema-or-pins-mismatch")
+              need(type(obj["import_rows"]) is int and 0<obj["import_rows"]<=4096 and
+                   type(obj["sdk_packed"]) is int and 15<=obj["sdk_packed"]>>16<32,
+                   "historical-final-consumer-metadata-unverified")
+              members=obj["member_sha256"]
+              need(isinstance(members,dict) and set(members)==MEMBERS and all(h64(v) for v in members.values()),
+                   "historical-exact-member-ledger-unverified")
+              proof=obj["sbom_pour_proof"]
+              fields={
+                  "brew_commit":BREW,"brew_version":"7.0.19","core_commit":CORE,"formula_version":"1.0.7",
+                  "recipe_sha256":RECIPE,"poured_receipt_sha256":obj["poured_receipt_sha256"],
+                  "sbom_equivalence":"cheapglk-1.0.7-pinned-brew-7.0.19-receipt-creation-bytes-only",
+              }
+              need(isinstance(proof,dict) and set(proof)==fields.keys()|{"original_sbom_sha256","poured_sbom_sha256"}
+                   and all(proof[k]==v for k,v in fields.items()) and
+                   h64(proof["original_sbom_sha256"]) and h64(proof["poured_sbom_sha256"]) and
+                   proof["original_sbom_sha256"]!=proof["poured_sbom_sha256"],
+                   "historical-sbom-proof-pins-mismatch")
+
+          def clock(s):
+              return dt.datetime.fromisoformat(s.removesuffix("Z")+"+00:00")
+
+          def parse_records(body, lower, upper):
+              lines=body.decode("utf-8",errors="strict").split("\n")
+              seen=[]
+              lower,upper=clock(lower),clock(upper)+dt.timedelta(seconds=1)
+              literal=(
+                  "hosted_environment=github-hosted-macos-15-arm64",
+                  "ordinary_source_formula_test=passed",
+                  "ordinary_poured_formula_test=passed",
+              )
+              for idx, raw in enumerate(lines):
+                  if not raw:
+                      continue
+                  ts=TS.fullmatch(raw.rstrip("\r"))
+                  if not ts:
+                      continue
+                  line=ts[2]
+                  # Markers echoed in the shell's startup script are not these exact lines.
+                  if line.startswith("{") and SUCCESS in line:
+                      need(len(line)<=8192,"oversized-final-evidence-record")
+                      obj=json_obj(line)
+                      need(json.dumps(obj,sort_keys=True)==line,"noncanonical-final-evidence-json")
+                      evidence(obj)
+                      seen.append((idx,clock(ts[1]),"json",obj))
+                  elif line in literal:
+                      seen.append((idx,clock(ts[1]),"mark",line))
+                  for key in ("hosted_macos_build_sha256","brew_git_sha"):
+                      if line.startswith(key+"="):
+                          value=line[len(key)+1:]
+                          need((h64(value) if key=="hosted_macos_build_sha256" else value==BREW),
+                               "historical-host-or-brew-marker-mismatch")
+                          seen.append((idx,clock(ts[1]),key,value))
+              need(len(seen)==6 and [r[2] for r in seen]==
+                   ["json","mark","mark","mark","hosted_macos_build_sha256","brew_git_sha"] and
+                   tuple(r[3] for r in seen[1:4])==literal,"exact-final-record-sequence-missing-or-ambiguous")
+              need(all(seen[i+1][0]==seen[i][0]+1 and seen[i][1]<=seen[i+1][1] for i in range(5)) and
+                   all(lower<=r[1]<upper for r in seen),"final-records-outside-exact-proof-step")
+              return seen[0][3],seen[4][3]
+
+          def safe_output(obj,host_hash):
+              portable=lambda x:json.dumps(x,sort_keys=True,separators=(",",":"))
+              header={
+                  "run":RUN,"job":JOB,"head":HEAD,"workflow":PATH,"attempt":1,
+                  "classification":"historical-hosted-ci-only-exact-hash-evidence",
+                  "candidate_bytes_retained":False,"ordinary_source_formula_test":"passed",
+                  "ordinary_poured_formula_test":"passed","hosted_macos_build_sha256":host_hash,"brew_git_sha":BREW,
+              }
+              canonical={**header,"evidence":obj}
+              header["projected_evidence_sha256"]=hashlib.sha256(portable(canonical).encode()).hexdigest()
+              core={k:v for k,v in obj.items() if k not in ("member_sha256","sbom_pour_proof")}
+              for label,item in (("identity",header),("artifact and consumer",core),
+                                 ("member ledger",obj["member_sha256"]),("SBOM proof",obj["sbom_pour_proof"])):
+                  print(f"::notice title=CheapGlk historical {label}::{portable(item)}")
+
+          if __name__=="__main__":
+              try:
+                  auth={"Authorization":"Bearer "+os.environ.pop("CHEAPGLK_ACTIONS_READ"),
+                        "Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",
+                        "User-Agent":"exact-cheapglk-history-reader","Accept-Encoding":"identity"}
+                  run=api_json(f"/actions/runs/{RUN}",auth)
+                  listing=api_json(f"/actions/runs/{RUN}/jobs?per_page=100",auth)
+                  need(listing.get("total_count")==1 and isinstance(listing.get("jobs"),list)
+                       and len(listing["jobs"])==1,"exact-single-job-list-unverified")
+                  job=listing["jobs"][0]
+                  artifacts=api_json(f"/actions/runs/{RUN}/artifacts",auth)
+                  start,stop=pins(run,job,artifacts)
+                  obj,host_hash=parse_records(job_log(auth),start,stop)
+                  safe_output(obj,host_hash)
+              except Refuse as e:
+                  print("::error title=CheapGlk historical evidence unavailable::"+e.args[0])
+                  raise SystemExit(2) from None
+              except Exception:
+                  print("::error title=CheapGlk historical evidence unavailable::reader-unverified")
+                  raise SystemExit(2) from None
+          PY
