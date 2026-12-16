@@ -2,16 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49890718958",
-  "core_sha": "7a5cd5c91be8273611999dbd73cbc6612aa188fa",
-  "baseline": "4dcabc2a27559e2e599d1c600e205daf2a69d17d",
+  "core_ref": "monterey-arm64-ci-preview-49894128005",
+  "core_sha": "2d519b893b9e1d58ee61b8f8bf7e7c6cf08d21a2",
+  "baseline": "7a5cd5c91be8273611999dbd73cbc6612aa188fa",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49890718958",
-      "manifest_sha256": "afb8adf6cb1c6fae537e2a275057e50c76170dab4a8615dfd745317c44d17fe2",
+      "tag": "monterey-arm64-batch-49894128005",
+      "manifest_sha256": "c720e902f64993a669af988565777df152a992e54153152217de262bf5f78b60",
       "recipes": {
-        "vttest": "Formula/v/vttest.rb"
+        "darkhttpd": "Formula/d/darkhttpd.rb",
+        "empty": "Formula/e/empty.rb"
       }
     }
   ]
