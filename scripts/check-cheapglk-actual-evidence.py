@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 A = run_path(str(ROOT/"scripts/audit-cheapglk-static-bottle.py"))
 SDK = run_path(str(ROOT/"scripts/probe-monterey-sdk.py"))
 IMPORTS = run_path(str(ROOT/"scripts/check-monterey-imports.py"))
+SBOM = run_path(str(ROOT/"scripts/cheapglk-brew7019-sbom-proof.py"))
 CORE = "4a83db5585d1f332777bd583b740b7a5bf549bf3"
 TAG = "arm64_monterey"
 ARCHIVE = "cheapglk--1.0.7.arm64_monterey.bottle.tar.gz"
@@ -125,6 +126,66 @@ def verify_pour(keg, bottle, metadata, witness):
          "bottle-or-sidecar-bytes-changed")
     return A["inspect_pour"](keg,witness["files"],witness["archive"])
 
+
+
+
+def observed_brew_profile():
+    """Observation on the canonical pinned hosted checkout, not a caller-supplied label."""
+    brew = Path("/opt/homebrew")
+    core = brew/"Library/Taps/homebrew/homebrew-core"
+    recipe = core/"Formula/c/cheapglk.rb"
+    def checked(command, stdout=False):
+        r = subprocess.run([str(x) for x in command],capture_output=True,text=True,timeout=30,check=False,
+                           stdin=subprocess.DEVNULL)
+        need(r.returncode==0 and len(r.stdout)<4096 and len(r.stderr)<4096,"brew-profile-observation-failed")
+        return r.stdout.strip() if stdout else None
+    brew_git=checked(["/usr/bin/git","-C",brew,"rev-parse","HEAD"],True)
+    core_git=checked(["/usr/bin/git","-C",core,"rev-parse","HEAD"],True)
+    need((brew_git,core_git)==(SBOM["PROFILE"].brew_commit,CORE),"unverified-brew-core-head")
+    checked(["/usr/bin/git","-C",brew,"diff","--quiet","HEAD","--","bin/brew",
+             "Library/Homebrew/sbom.rb","Library/Homebrew/formula_installer.rb","Library/Homebrew/tab.rb"])
+    checked(["/usr/bin/git","-C",core,"diff","--quiet","HEAD","--","Formula/c/cheapglk.rb"])
+    release=checked([brew/"bin/brew","--version"],True).splitlines()
+    need(release and release[0]=="Homebrew 7.0.19","wrong-brew-release")
+    result=SBOM["Brew7019Profile"](brew_git,"7.0.19",core_git,sha(checked_recipe(recipe)))
+    need(result==SBOM["PROFILE"],"wrong-brew-profile")
+    return result
+
+
+def prove_pour(keg,bottle,metadata,witness,profile=None):
+    if profile is None:
+        # No override, byte equivalence, or new interpretation on the default path.
+        return {"poured_receipt_sha256":verify_pour(keg,bottle,metadata,witness)}
+    need(profile==SBOM["PROFILE"],"unverified-pour-profile")
+    compressed = raw(bottle)
+    need(sha(compressed)==witness["bottle_sha256"] and
+         sha(raw(metadata))==witness["bottle_metadata_sha256"],"bottle-or-sidecar-bytes-changed")
+    original_files, original_archive = A["inspect_bottle"](compressed,witness["bottle_sha256"])
+    need(witness["files"]==original_files and witness["archive"]==original_archive,"original-bottle-witness-mismatch")
+    # No alternate artifact or hand-edited SPDX; recover exact bytes from the
+    # same structurally verified, pinned archive. This is an in-memory read.
+    name = "sbom.spdx.json"
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as g:
+        tar_bytes=g.read(A["MAX_TAR"]+1)
+    need(len(tar_bytes)<=A["MAX_TAR"],"original-sbom-envelope-too-large")
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes),mode="r:") as t:
+        sbom=t.getmember(A["ROOT"]+"/"+name)
+        need(sbom.isfile() and 0<sbom.size<=A["MAX_FILE"],"original-sbom-size-unverified")
+        with t.extractfile(sbom) as f:
+            original=f.read(A["MAX_FILE"]+1)
+    need(keg==keg.resolve(strict=True) and keg.is_dir() and keg.name=="1.0.7" and
+         keg.parent.name=="cheapglk","unverified-poured-keg")
+    poured=raw(keg/name)
+    receipt=raw(keg/RECEIPT)
+    proof=SBOM["exact_equivalence"](original,poured,receipt,profile,original_files[name],sha(receipt))
+    # Keep original_files/witness untouched. Reuse the original strict gate,
+    # with exactly one derived digest justified by the independent proof.
+    expected={**original_files,name:proof["poured_sbom_sha256"]}
+    need(A["inspect_pour"](keg,expected,original_archive)==proof["poured_receipt_sha256"],
+         "strict-poured-tree-or-receipt-unverified")
+    need(sha(raw(keg/name))==proof["poured_sbom_sha256"] and
+         sha(raw(keg/RECEIPT))==proof["poured_receipt_sha256"],"poured-proof-bytes-changed")
+    return {"poured_receipt_sha256":proof["poured_receipt_sha256"],"sbom_pour_proof":proof}
 
 
 def diagnose_pour(keg, bottle, metadata, witness):
@@ -417,12 +478,19 @@ def consumer(work, keg, recipe, witness):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode",choices=("source","source-keg","bottle","poured","diagnose-pour","consumer","final"))
+    p.add_argument("--prove-pinned-brew7019-sbom-creation-only",action="store_true")
     p.add_argument("paths",nargs="+",type=Path)
     a=p.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         print("hosted-action-required")
         return 2
     try:
+        profile=None
+        if a.prove_pinned_brew7019_sbom_creation_only:
+            need(a.mode in ("poured","consumer","final"),"invalid-sbom-proof-phase")
+            need(os.environ.get("GITHUB_REPOSITORY")=="sclsj/homebrew-12" and
+                 os.environ.get("GITHUB_REF")=="refs/heads/dot/cheapglk-static-actual","exact-sbom-proof-lane-required")
+            profile=observed_brew_profile()
         if a.mode=="source":
             s, recipe, out=a.paths
             store(out,source_tar_shape(s,recipe))
@@ -434,7 +502,7 @@ def main():
             store(out,verify_bottle(bottle,metadata,record(original)))
         elif a.mode=="poured":
             keg,bottle,metadata,evidence,out=a.paths
-            store(out,{"poured_receipt_sha256":verify_pour(keg,bottle,metadata,record(evidence))})
+            store(out,prove_pour(keg,bottle,metadata,record(evidence),profile))
         elif a.mode=="diagnose-pour":
             keg,bottle,metadata,evidence=a.paths
             result=diagnose_pour(keg,bottle,metadata,record(evidence))
@@ -444,15 +512,17 @@ def main():
         elif a.mode=="consumer":
             work,keg,recipe,bottle,metadata,evidence,pour_observation,out=a.paths
             saved=record(evidence)
-            receipt=verify_pour(keg,bottle,metadata,saved)
-            need(receipt==record(pour_observation)["poured_receipt_sha256"],"receipt-changed-after-formula-test")
+            proof=prove_pour(keg,bottle,metadata,saved,profile)
+            need(proof==record(pour_observation),"poured-proof-changed-after-formula-test")
             result=consumer(work,keg,recipe,saved)
-            need(verify_pour(keg,bottle,metadata,saved)==receipt,"post-consumer-receipt-changed")
-            store(out,{**result,"poured_receipt_sha256":receipt})
+            need(prove_pour(keg,bottle,metadata,saved,profile)==proof,"post-consumer-poured-proof-changed")
+            store(out,{**result,**proof})
         else:
             work,keg,bottle,metadata,evidence,source,link=a.paths
             saved,result,origin=record(evidence),record(link),record(source)
-            need(verify_pour(keg,bottle,metadata,saved)==result["poured_receipt_sha256"] and
+            proof=prove_pour(keg,bottle,metadata,saved,profile)
+            expected={k:result[k] for k in ("poured_receipt_sha256","sbom_pour_proof") if k in result}
+            need(proof==expected and
                  sha(raw(work/"consumer"))==result["consumer_sha256"] and
                  sha(raw(work/"consumer.map"))==result["consumer_link_map_sha256"],
                  "final-artifacts-changed")
@@ -465,10 +535,31 @@ def main():
                 "member_sha256":{r["name"]:r["sha256"] for r in saved["archive"]["members"]},
                 "runtime_dependency_closure_sha256":sha(b"[]"),**result
             },sort_keys=True))
-    except Exception:
-        # Do not let tool messages, paths, provider names, or regex input become diagnostics.
+    except Exception as error:
+        # Only a fixed code is ever emitted; do not expose exceptions or tool output.
         if a.mode == "diagnose-pour":
             print("::error title=CheapGlk exact pour diagnosis::diagnostic-incomplete")
+        elif a.prove_pinned_brew7019_sbom_creation_only:
+            known = {
+                "brew-profile-observation-failed","unverified-brew-core-head","wrong-brew-release",
+                "wrong-brew-profile","core-recipe-pin-refused","bottle-or-sidecar-bytes-changed",
+                "original-bottle-witness-mismatch","original-sbom-envelope-too-large",
+                "original-sbom-size-unverified","unverified-poured-keg","not-pinned-homebrew-and-core",
+                "source-sbom-or-receipt-pin-mismatch","poured-receipt-toolchain-mismatch",
+                "poured-receipt-bottle-or-closure-mismatch","poured-receipt-tap-or-revision-mismatch",
+                "poured-receipt-formula-version-mismatch","poured-receipt-time-unverified",
+                "original-sbom-creation-time-format","original-sbom-profile-or-clock-unverified",
+                "poured-sbom-not-exact-two-field-byte-rewrite","poured-sbom-profile-mismatch",
+                "strict-poured-tree-or-receipt-unverified","poured-proof-bytes-changed",
+                "poured-proof-changed-after-formula-test","post-consumer-poured-proof-changed",
+                "final-artifacts-changed","positive-fixture-compile-failed","positive-consumer-link-failed",
+                "consumer-link-map-layout-unverified","consumer-link-map-member-unverified",
+                "consumer-linked-platform-or-library-unverified","consumer-import-inventory-unverified",
+                "ordinary-consumer-version-or-exit-mismatch","deliberate-mismatch-compile-failed",
+                "deliberate-mismatch-not-specific","no-network-sandbox-unavailable",
+            }
+            code = str(error)
+            print("::error title=CheapGlk exact proof closed::"+(code if code in known else "proof-unverified"))
         else:
             print("cheapglk-"+a.mode+"-unverified")
         return 2

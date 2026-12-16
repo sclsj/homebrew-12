@@ -5,12 +5,14 @@ on:
     paths:
       - .github/workflows/cheapglk-static-actual.yml
       - scripts/check-cheapglk-actual-evidence.py
+      - scripts/cheapglk-brew7019-sbom-proof.py
       - scripts/classify-cheapglk-formula-test.py
       - scripts/audit-cheapglk-static-bottle.py
       - scripts/check-monterey-archive.py
       - scripts/check-monterey-imports.py
       - scripts/probe-monterey-sdk.py
       - tests/test-cheapglk-actual-evidence.py
+      - tests/test-cheapglk-brew7019-sbom-proof.py
       - tests/test-cheapglk-formula-test-classifier.py
 permissions:
   contents: read
@@ -94,6 +96,7 @@ jobs:
           quiet "$py" tests/test-monterey-archive.py
           quiet "$py" tests/test-cheapglk-static-bottle.py
           quiet "$py" tests/test-cheapglk-actual-evidence.py
+          quiet "$py" tests/test-cheapglk-brew7019-sbom-proof.py
           quiet "$py" tests/test-cheapglk-formula-test-classifier.py
           unset HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_FORCE_BREWED_CURL HOMEBREW_FORCE_BREWED_GIT
           unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_SUDO_PURGE HOMEBREW_NO_SANDBOX HOMEBREW_SKIP_OR_LATER_BOTTLES
@@ -159,7 +162,7 @@ jobs:
           phase=ordinary-local-pour
           quiet "$brew" install "$bottle"
           phase=exact-poured-payload
-          if ! quiet "$py" "$gate" poured "$keg" "$bottle" "$metadata" "$work/bottle.json" "$work/poured.json"; then
+          if ! "$py" "$gate" --prove-pinned-brew7019-sbom-creation-only poured "$keg" "$bottle" "$metadata" "$work/bottle.json" "$work/poured.json"; then
             # Only the fixed-enum annotation is emitted; the actual evidence and
             # rejected file bytes remain in the same runner and nothing is uploaded.
             "$py" "$gate" diagnose-pour "$keg" "$bottle" "$metadata" "$work/bottle.json" 2>/dev/null || :
@@ -169,10 +172,10 @@ jobs:
           ordinary_formula_test
 
           phase=explicit-consumer-and-deliberate-mismatch
-          quiet "$py" "$gate" consumer "$work/consumer" "$keg" "$recipe" "$bottle" "$metadata" \
+          "$py" "$gate" --prove-pinned-brew7019-sbom-creation-only consumer "$work/consumer" "$keg" "$recipe" "$bottle" "$metadata" \
             "$work/bottle.json" "$work/poured.json" "$work/consumer.json"
           phase=final-hash-evidence
-          "$py" "$gate" final "$work/consumer" "$keg" "$bottle" "$metadata" "$work/bottle.json" \
+          "$py" "$gate" --prove-pinned-brew7019-sbom-creation-only final "$work/consumer" "$keg" "$bottle" "$metadata" "$work/bottle.json" \
             "$work/source.json" "$work/consumer.json"
           printf 'hosted_environment=github-hosted-macos-15-arm64\nordinary_source_formula_test=passed\nordinary_poured_formula_test=passed\n'
           host_build_sha="$(/usr/bin/sw_vers -buildVersion | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}')"

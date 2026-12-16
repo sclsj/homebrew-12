@@ -141,3 +141,31 @@ If the unmodified pinned Brew cannot declare the exact deployment target,
 archive shape is unsupported, immutable payload changes, receipt disagrees,
 or the link test does not give the specific result, the workflow stops at
 that checkpoint instead of falling back. No generic release rule is modified.
+
+## Pinned local SBOM creation-time proof
+
+An exact blocked hosted run established that the local pour changed only the
+two known SPDX creation metadata fields, with the archive, source text,
+embedded recipe, receipt and tree otherwise passing the strict diagnostic.
+The actual-hosted proof lane can now explicitly opt in to an independent,
+narrow equivalence. Without the option the existing gate still requires
+byte-for-byte SBOM equality. Only the isolated CheapGlk branch opts in.
+
+The opt-in revalidates the exact local archive and sidecar, canonical source-only
+SPDX 2.3 CheapGlk 1.0.7 profile and every digest/reference in it, exact live
+Brew 7.0.19 commit and version, exact core recipe and revision, and the unchanged
+arm64 poured receipt. It independently derives the actual UTC value from the
+receipt and the exact creator from the pinned Brew release. It compares raw
+bytes after replacing precisely the one original Ruby pretty-printed creationInfo
+block; all other bytes, ordering and formatting must remain unchanged. It
+does not permit an added supplement, unknown fields even on both sides, changed
+references/checksums, or equivalent-but-reformatted JSON. The strict payload
+gate still checks all other original file pins. The original and poured SBOM
+hashes and receipt hash must repeat before and after fixture tests and final
+readback. No effect on the generic package or release guards.
+
+This matches the two explicit operations in pinned [Brew SBOM
+update_pour_metadata](https://github.com/Homebrew/brew/blob/b8443ca5951c6e793802490f83ebfab3c45aa338/Library/Homebrew/sbom.rb#L191-L208).
+The earlier diagnostic recorded semantic equivalence across those two fields;
+the stronger byte-exact assertion is a new proof and must still run on the
+hosted lane. A refusal remains a refusal; do not widen the profile.
