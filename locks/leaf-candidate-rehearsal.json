@@ -1,36 +1,42 @@
 {
   "schema": 1,
-  "run_id": 49832552627,
+  "run_id": 49835591900,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17017460493,
+    "id": 17019040496,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "6a5530ee2cbaad1a16d7badfe19aaf2d3faf727cf8782ff9d735570e38e0b9b6",
+    "sha256": "235b6e347c8cd46d646eab2604dd276b687645781d9e1fa2c14fc674b5df0a31",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "cpio": {
-      "version": "2.15",
-      "url": "https://ftpmirror.gnu.org/cpio/cpio-2.15.tar.bz2",
-      "sha256": "937610b97c329a1ec9268553fb780037bcfff0dcffe9725ebc4fd9c1aa9075db",
-      "recipe": "Formula/c/cpio.rb",
-      "source_extension": "tar.bz2",
-      "notices": {
-        "cpio-1-LICENSE.txt": "cpio-2.15/COPYING"
-      }
-    },
-    "libidn": {
-      "version": "1.44",
-      "url": "https://ftpmirror.gnu.org/libidn/libidn-1.44.tar.gz",
-      "sha256": "499608bab3a65650a0ea52888c13a8deebe3f71408e319acd9ec52e02eb13959",
-      "recipe": "Formula/lib/libidn.rb",
+    "tinyxml2": {
+      "version": "11.0.0",
+      "url": "https://github.com/leethomason/tinyxml2/archive/refs/tags/11.0.0.tar.gz",
+      "sha256": "5556deb5081fb246ee92afae73efd943c889cef0cafea92b0b82422d6a18f289",
+      "recipe": "Formula/t/tinyxml2.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libidn-1-LICENSE.txt": "libidn-1.44/COPYING",
-        "libidn-2-LICENSE.txt": "libidn-1.44/COPYING.LESSERv2",
-        "libidn-3-LICENSE.txt": "libidn-1.44/COPYING.LESSERv3",
-        "libidn-4-LICENSE.txt": "libidn-1.44/COPYINGv2",
-        "libidn-5-LICENSE.txt": "libidn-1.44/java/LICENSE-2.0.txt"
+        "tinyxml2-1-LICENSE.txt": "tinyxml2-11.0.0/LICENSE.txt"
+      }
+    },
+    "yaml-cpp": {
+      "version": "0.9.0",
+      "url": "https://github.com/jbeder/yaml-cpp/archive/refs/tags/yaml-cpp-0.9.0.tar.gz",
+      "sha256": "25cb043240f828a8c51beb830569634bc7ac603978e0f69d6b63558dadefd49a",
+      "recipe": "Formula/y/yaml-cpp.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "yaml-cpp-1-LICENSE.txt": "yaml-cpp-yaml-cpp-0.9.0/LICENSE"
+      }
+    },
+    "c-ares": {
+      "version": "1.34.9",
+      "url": "https://github.com/c-ares/c-ares/releases/download/v1.34.9/c-ares-1.34.9.tar.gz",
+      "sha256": "9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f",
+      "recipe": "Formula/c/c-ares.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "c-ares-1-LICENSE.txt": "c-ares-1.34.9/LICENSE.md"
       }
     }
   }
