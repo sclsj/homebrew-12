@@ -1,0 +1,145 @@
+name: Publish exactly reviewed chibi-scheme fixed-Cellar CI bottle
+on:
+  push:
+    branches: [dot/publish-monterey-chibi-scheme-49847607135]
+    paths: ['.github/workflows/publish-monterey-chibi-scheme-49847607135.yml']
+permissions: {}
+concurrency:
+  group: publish-reviewed-chibi-scheme-49847607135
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/publish-monterey-chibi-scheme-49847607135'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      REPO: sclsj/homebrew-12
+      TAG: monterey-arm64-batch-49847607135
+      TARGET: 42f37ccba44221c98a452900f5cc695e89bb15fc
+      ARTIFACT: '17027865894'
+      ZIP_SHA: 542f224a9831e00526db675a550ac79369b1925701d83c0ac3dd98164f1570e4
+      MANIFEST_SHA: 3928dcf0b3d94bdf27897faa68c76a442faad3140473c47c158d34025dbf5f53
+      SUMS_SHA: 8a7c6fe9f6662df51eb024ac3acad855295fb8be105b308f9025eef2cd0c5813
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 42f37ccba44221c98a452900f5cc695e89bb15fc
+          persist-credentials: false
+      - name: Verify original fresh proof package against all reviewed pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$REPO/actions/runs/49857660929/attempts/1" |
+            jq -e --arg head "$TARGET" '.status == "completed" and .conclusion == "success" and .run_attempt == 1 and .head_sha == $head and .path == ".github/workflows/monterey-fixed-chibi-scheme-package.yml"'
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT" |
+            jq -e --arg h "$TARGET" --arg sha "$ZIP_SHA" '.name == "exact-fixed-chibi-scheme-ci-layout-NOT-PUBLISHED" and .expired == false and .digest == ("sha256:"+$sha) and .workflow_run.id == 49857660929 and .workflow_run.head_sha == $h'
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT/zip" > fixed.zip
+          printf '%s  fixed.zip\n' "$ZIP_SHA" | sha256sum --strict -c
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, stat
+          root=Path("release-assets")
+          root.mkdir()
+          names={"chibi-scheme-0.12.arm64_monterey.bottle.tar.gz","chibi-scheme-0.12-source.tar.gz","chibi-scheme-0.12-build-recipe.rb.txt","chibi-scheme-0.12-hosted-tested-recipe.rb.txt","chibi-scheme-0.12-release-recipe.rb.txt","chibi-scheme-0.12-COPYING.txt","chibi-scheme-0.12-hosted-proof.json","manifest.json","source-manifest.json","SHA256SUMS"}
+          with zipfile.ZipFile("fixed.zip") as z:
+              files=[x for x in z.infolist() if not x.is_dir()]
+              actual={x.filename for x in files}
+              assert actual=={"assets/"+n for n in names}|{"core/Formula/c/chibi-scheme.rb"} and len(files)==len(actual)
+              for name in names:
+                  m=z.getinfo("assets/"+name)
+                  assert stat.S_IFMT(m.external_attr >> 16) in (0,stat.S_IFREG) and 0<m.file_size<=8388608
+                  (root/name).write_bytes(z.read(m))
+              assert z.read("core/Formula/c/chibi-scheme.rb")== (root/"chibi-scheme-0.12-release-recipe.rb.txt").read_bytes()
+          PY
+          printf '%s  release-assets/manifest.json\n%s  release-assets/SHA256SUMS\n' "$MANIFEST_SHA" "$SUMS_SHA" | sha256sum --strict -c
+          (cd release-assets && sha256sum --strict -c SHA256SUMS)
+          python3 - <<'PY'
+          from pathlib import Path
+          import importlib.util,json
+          p=Path("release-assets")
+          s=importlib.util.spec_from_file_location("package", "scripts/package-fixed-chibi-scheme.py")
+          m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+          manifest=json.loads((p/"manifest.json").read_text())
+          assert manifest["schema"]==1 and manifest["status"]=="ci-only-candidate-layout" and manifest["target"]=="arm64_monterey"
+          assert manifest["run_id"]==49847607135 and manifest["release_root_url"]==m.ROOT and manifest["verification"]==m.verification()
+          assert manifest["external_dependencies"]=={} and set(manifest["bottles"])=={"chibi-scheme"}
+          assert set(q.name for q in p.iterdir())==m.CANDIDATE_ASSET_FILENAMES
+          row=manifest["bottles"]["chibi-scheme"]
+          assert row["version"]=="0.12" and row["dependencies"]=={} and row["bottle_constraints"]==m.CONSTRAINTS
+          assert row["filename"]==m.BOTTLE and row["sha256"]==m.proof.APPROVED["archive_sha256"]
+          assert row["source_recipe_sha256"]==m.c.RECIPE_SHA
+          for file,sha in ((m.BOTTLE,row["sha256"]),(m.SOURCE,m.c.SOURCE_SHA),(m.NOTICE,m.c.COPYING_SHA),
+                           (m.ORIGINAL_RECIPE,m.c.RECIPE_SHA),(m.TESTED_RECIPE,row["hosted_tested_recipe_sha256"]),
+                           (m.RELEASE_RECIPE,row["release_recipe_sha256"])):
+              m.proof.plain(p/file,sha)
+          assert m.recipe_route((p/m.ORIGINAL_RECIPE).read_bytes(),(p/m.TESTED_RECIPE).read_bytes())==(p/m.RELEASE_RECIPE).read_bytes()
+          anchors=json.loads((p/m.PROOF_DIGESTS).read_text())
+          assert anchors["anchors"]==m.RUNS and anchors["legacy_location_eligibility"]==m.CONTROLS
+          assert anchors["original_brew_metadata_sha256"]==m.proof.APPROVED["metadata_sha256"]
+          PY
+      - name: Verify uploaded bytes before exposing the approved prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' > existing-tags; then
+            if grep -Fxq "$TAG" existing-tags; then
+              echo "Refusing to overwrite an existing release: $TAG" >&2
+              exit 1
+            fi
+          else
+            exit 1
+          fi
+          status="$(curl --disable --silent --show-error --max-time 20 --output ref.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/git/ref/tags/$TAG")"
+          test "$status" = 404
+          cat > notes.md <<'EOF'
+          Hosted CI-only chibi-scheme 0.12 bottle for Apple Silicon and the exact standard Homebrew prefix /opt/homebrew and Cellar /opt/homebrew/Cellar. Not relocatable. Legacy Brew 4.4.17 selected and tested exact bytes on macOS 15 targeting Monterey. Not native Monterey or Monterey ABI certification.
+          Corresponding source, COPYING notice, the exact original and tested recipe variants, and hosted proof identity are included. No change to either repository main branch.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --target "$TARGET" --draft --prerelease \
+            --latest=false --title "Homebrew Monterey ARM64: chibi-scheme 0.12 fixed-Cellar CI-only candidate" \
+            --notes-file notes.md
+          gh release view "$TAG" --repo "$REPO" --json databaseId,isDraft,isPrerelease,tagName,targetCommitish > draft.json
+          jq -e --arg tag "$TAG" --arg target "$TARGET" \
+            '.isDraft and .isPrerelease and .tagName == $tag and .targetCommitish == $target' draft.json >/dev/null
+          release_id="$(jq -er .databaseId draft.json)"
+          gh release upload "$TAG" release-assets/* --repo "$REPO"
+          gh api "repos/$REPO/releases/$release_id/assets?per_page=100" > uploaded.json
+          python3 - <<'PY'
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          remote = json.loads(Path("uploaded.json").read_text())
+          names = {item["name"]: item for item in remote}
+          files = list(Path("release-assets").iterdir())
+          if len(names) != len(remote) or names.keys() != {p.name for p in files}:
+              raise SystemExit("Unexpected uploaded asset names")
+          for file in files:
+              asset = names[file.name]
+              digest = "sha256:" + sha256(file.read_bytes()).hexdigest()
+              if (asset["state"], asset["digest"], asset["size"]) != ("uploaded", digest, file.stat().st_size):
+                  raise SystemExit(f"Uploaded asset verification failed: {file.name}")
+              print(f"{digest} {file.name}")
+          PY
+          gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false
+      - name: Verify every anonymous HTTPS release download
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir readback
+          for asset in release-assets/*; do
+            filename="$(basename "$asset")"
+            curl --disable -fsSL --retry 4 --retry-all-errors --max-time 60 \
+              --proto '=https' --proto-redir '=https' \
+              "https://github.com/$REPO/releases/download/$TAG/$filename" -o "readback/$filename"
+            cmp "$asset" "readback/$filename"
+          done
+          (cd readback && sha256sum --strict -c SHA256SUMS)
+
