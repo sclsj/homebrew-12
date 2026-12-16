@@ -1,0 +1,117 @@
+name: Observe exact historical libunistring check evidence without retaining logs
+on:
+  push:
+    branches: [dot/libunistring-exact-failed-check-observation]
+    paths: [.github/workflows/monterey-libunistring-failed-check-observation.yml]
+permissions:
+  actions: read
+jobs:
+  observe:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/libunistring-exact-failed-check-observation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify exact failed producer and project only finite log evidence
+        env:
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import hashlib, io, json, os, re, urllib.error, urllib.parse, urllib.request, zipfile
+          from pathlib import PurePosixPath
+          
+          api = "https://api.github.com/repos/sclsj/homebrew-12"
+          run_id, artefact, job_id = 49867711928, 17032459791, 153669276244
+          head = "5614f40d7f47a29f8ce3b88c61a4c9c9e88afe10"
+          zip_hash = "9626e20cedcff39bf430dbfee991f66e4b559ccb5760e64dbdb5f43e24f46d5c"
+          size = 100574
+          token = os.environ.pop("READ_TOKEN")
+          auth = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28", "User-Agent":"exact-failed-build-log-observer"}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          op = urllib.request.build_opener(NoRedirect())
+          def req(url, headers, limit):
+              with op.open(urllib.request.Request(url, headers=headers), timeout=12) as stream:
+                  b = stream.read(limit+1)
+                  if not 0 < len(b) <= limit: raise ValueError("bounded-http")
+                  return b
+          def api_json(path):
+              return json.loads(req(api+path, auth, 360000))
+          def archive_bytes():
+              try:
+                  req(api+f"/actions/artifacts/{artefact}/zip",auth,size)
+              except urllib.error.HTTPError as e:
+                  if e.code not in (302,307):
+                      e.close()
+                      raise ValueError("redirect-required") from None
+                  uri=e.headers.get("Location")
+                  e.close()
+              else:
+                  raise ValueError("redirect-required")
+              if not isinstance(uri,str) or not 0<len(uri)<=8192:
+                  raise ValueError("bounded-redirect")
+              u=urllib.parse.urlsplit(uri)
+              h=u.hostname or ""
+              if (u.scheme!="https" or u.username is not None or u.password is not None or u.port not in (None,443)
+                  or u.fragment or not re.fullmatch(r"(?:[a-z0-9]{3,63}\.blob\.core\.windows\.net|results-receiver\.actions\.githubusercontent\.com)",h)):
+                  raise ValueError("official-storage-only")
+              return req(uri,{"User-Agent":"exact-failed-build-log-observer"},size)
+          def read_role(z, index, role, choices):
+              matches = [x for x in choices if x in index]
+              if len(matches) > 1: raise ValueError("ambiguous-diagnostic-log")
+              if not matches: return None
+              info=index[matches[0]]
+              if not 0 < info.file_size <= 3_000_000: raise ValueError("bounded-log")
+              return z.read(info)
+          def classify():
+              run=api_json(f"/actions/runs/{run_id}")
+              if (run["id"],run["head_sha"],run["run_attempt"],run["path"],run["conclusion"],run["status"]) != (
+                  run_id,head,1,".github/workflows/monterey-closed-cohort.yml","failure","completed"):
+                  raise ValueError("run-pin")
+              job=api_json(f"/actions/jobs/{job_id}")
+              if (job["id"],job["run_id"],job["head_sha"],job["name"],job["conclusion"],job["runner_group_name"]) != (
+                  job_id,run_id,head,"build","failure","GitHub Actions"):
+                  raise ValueError("job-pin")
+              if not any(s["name"]=="Build and repour the exact dependency-first cohort" and s["conclusion"]=="failure" for s in job["steps"]):
+                  raise ValueError("step-pin")
+              meta=api_json(f"/actions/artifacts/{artefact}")
+              if (meta["id"],meta["name"],meta["size_in_bytes"],meta["digest"],meta["expired"],meta["workflow_run"]["id"],meta["workflow_run"]["head_sha"]) != (
+                  artefact,"monterey-closed-cohort-evidence",size,"sha256:"+zip_hash,False,run_id,head):
+                  raise ValueError("artifact-pin")
+              raw=archive_bytes()
+              if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=zip_hash:
+                  raise ValueError("artifact-bytes-pin")
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  items=z.infolist()
+                  if not 0<len(items)<=80 or sum(x.file_size for x in items)>9_000_000:
+                      raise ValueError("bounded-archive")
+                  idx={}
+                  for x in items:
+                      name=x.filename
+                      p=PurePosixPath(name)
+                      if name in idx or p.is_absolute() or ".." in p.parts or "\\" in name or x.flag_bits&1:
+                          raise ValueError("archive-members")
+                      idx[name]=x
+                  build=read_role(z,idx,"build",("execute.log","results/execute.log"))
+                  conf=read_role(z,idx,"configure",("config.log","results/config.log","results/libunistring/config.log","libunistring/config.log"))
+                  suite=read_role(z,idx,"suite",("test-suite.log","results/test-suite.log","tests/test-suite.log","results/libunistring/tests/test-suite.log"))
+              state={"build":"present" if build else "absent","configure":"present" if conf else "absent",
+                     "gnu_suite":"present" if suite else "absent","original_check_32_failures": False,
+                     "iconv_result":"unavailable"}
+              if build:
+                  state["original_check_32_failures"]=bool(re.search(rb"# FAIL:[ \t]+32(?:\r?\n|$)",build))
+                  if b"libunistring 1.5 did not build" not in build:
+                      raise ValueError("known-original-check-not-observed")
+              if conf:
+                  hits=re.findall(rb"(?m)^am_cv_func_iconv_works=(yes|no)\r?$",conf)
+                  state["iconv_result"]=hits[0].decode("ascii") if len(hits)==1 else "unknown"
+              print("::notice title=libunistring historical check only::"+json.dumps(state,sort_keys=True,separators=(",",":")))
+          try:
+              classify()
+          except (KeyError,TypeError,ValueError,OSError,zipfile.BadZipFile,urllib.error.URLError):
+              print("::error title=libunistring historical check only::exact-diagnostic-evidence-unavailable")
+              raise SystemExit(1)
+          PY
