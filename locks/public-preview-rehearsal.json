@@ -2,20 +2,20 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49811567623",
-  "core_sha": "def1da118a4b8c8b0ead0a368cb3c199ac5372f9",
-  "baseline": "acaccbd0697934b3c6b66032daf7a99b73e06e78",
+  "core_ref": "monterey-arm64-ci-preview-49814906951",
+  "core_sha": "e59930aea7f3c939b936f4236d2d92576c8dd7bb",
+  "baseline": "def1da118a4b8c8b0ead0a368cb3c199ac5372f9",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49811567623",
-      "manifest_sha256": "7b077ce6e57de4eec9391d1e47e6d54b8be586dc1eae8485dc03ee4931135117",
+      "tag": "monterey-arm64-batch-49814906951",
+      "manifest_sha256": "93c9ff2d53188e4517b1d38d1f204337b9480ddd2ac19ce07d75858bde36843e",
       "recipes": {
-        "diffutils": "Formula/d/diffutils.rb",
-        "findutils": "Formula/f/findutils.rb",
-        "gdbm": "Formula/g/gdbm.rb",
-        "gnu-sed": "Formula/g/gnu-sed.rb",
-        "m4": "Formula/m/m4.rb"
+        "bzip2": "Formula/b/bzip2.rb",
+        "dos2unix": "Formula/d/dos2unix.rb",
+        "gnu-which": "Formula/g/gnu-which.rb",
+        "gperf": "Formula/g/gperf.rb",
+        "hello": "Formula/h/hello.rb"
       }
     }
   ]

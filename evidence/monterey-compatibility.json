@@ -56,6 +56,33 @@
         "version": "1.4.21"
       }
     },
+    "closed-cohort-49814906951": {
+      "bzip2": {
+        "dependencies": {},
+        "sha256": "196a2ae09b61ef50e5e00474010700b2fb9fd83a38cd00bac847e97ce30a9bdd",
+        "version": "1.0.8"
+      },
+      "dos2unix": {
+        "dependencies": {},
+        "sha256": "8e8b1fee0f53b2040e28f3e212680cc3b8277fa7e83c0a71d21604402c788886",
+        "version": "7.5.8"
+      },
+      "gnu-which": {
+        "dependencies": {},
+        "sha256": "3d1d871cd1cb4014c8f6866cae5c38d152ff764ce21fd8d218b1170a7d67e06d",
+        "version": "2.26"
+      },
+      "gperf": {
+        "dependencies": {},
+        "sha256": "4e06337546bc30506d1a636951edb30220479363bab665b1fe2abb2f8db87dd6",
+        "version": "3.3"
+      },
+      "hello": {
+        "dependencies": {},
+        "sha256": "5dd2d127021a9e820e6c3343d1c90c6f1aa05aaeb4fb9e3c2547ff31ba3ef906",
+        "version": "2.12.3"
+      }
+    },
     "leaf-batch-49789011838": {
       "tree": {
         "dependencies": {},
@@ -233,6 +260,23 @@
       "release_manifest_sha256": "7b077ce6e57de4eec9391d1e47e6d54b8be586dc1eae8485dc03ee4931135117",
       "scope": "Fresh hosted build with undeclared ambient gettext removed; normal Brew pours, formula tests, corresponding source, and independent HTTPS readback of all 23 assets. Not a native or full Monterey ABI result.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49813579143",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49814906951",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "bzip2",
+        "dos2unix",
+        "gnu-which",
+        "gperf",
+        "hello"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49814906951",
+      "release_manifest_sha256": "93c9ff2d53188e4517b1d38d1f204337b9480ddd2ac19ce07d75858bde36843e",
+      "scope": "Complete fresh hosted build, normal legacy Brew pours and formula tests, exact corresponding sources, and independent checks of all 23 public downloads. Not native or full Monterey ABI evidence.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49817735895",
       "target": "arm64_monterey"
     }
   ],
