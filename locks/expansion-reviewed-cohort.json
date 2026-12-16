@@ -6,45 +6,29 @@
   "official_dependencies": {},
   "reviewed_system_build_tools": {},
   "roots": [
-    "bzip2",
-    "dos2unix",
-    "gnu-which",
-    "gperf",
-    "hello"
+    "lrzsz",
+    "mpck",
+    "stress"
   ],
   "formulas": {
-    "bzip2": {
-      "path": "Formula/b/bzip2.rb",
-      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
-      "version": "1.0.8",
+    "lrzsz": {
+      "path": "Formula/l/lrzsz.rb",
+      "sha256": "72d220cc8cbd8e9529cf7a7b3d7884903deca0c50142e8d1eabd0adfe91b335f",
+      "version": "0.13.1",
       "dependencies": [],
       "host_tools": []
     },
-    "dos2unix": {
-      "path": "Formula/d/dos2unix.rb",
-      "sha256": "12c704bb9ff3ac332e8a042b94f5a18c3a49ecc39c7a23181e73592157a91fe1",
-      "version": "7.5.8",
+    "mpck": {
+      "path": "Formula/m/mpck.rb",
+      "sha256": "07c1a4e639e73d409e9d653626bd8565f759700a7f18e558ab0163c602f6bf46",
+      "version": "0.22",
       "dependencies": [],
       "host_tools": []
     },
-    "gnu-which": {
-      "path": "Formula/g/gnu-which.rb",
-      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
-      "version": "2.26",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "gperf": {
-      "path": "Formula/g/gperf.rb",
-      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
-      "version": "3.3",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "hello": {
-      "path": "Formula/h/hello.rb",
-      "sha256": "2a003a319028369ab54ff7c974885c149a40346a28d01d60084e446826c42167",
-      "version": "2.12.3",
+    "stress": {
+      "path": "Formula/s/stress.rb",
+      "sha256": "5da052845840ca4407bb3c3b33a6f43084d4dd84f3111197237e15d0ce6b5beb",
+      "version": "1.0.7",
       "dependencies": [],
       "host_tools": []
     }
