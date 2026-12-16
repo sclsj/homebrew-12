@@ -2,6 +2,8 @@
 """Fixed official ca-certificates all bottle, disposable Brew7 only."""
 import argparse
 import base64
+from contextlib import contextmanager
+from enum import Enum
 import gzip
 import hashlib
 import io
@@ -48,6 +50,61 @@ FILES={
 SYSTEM_KEYCHAINS=(Path("/Library/Keychains/System.keychain"),
                    Path("/System/Library/Keychains/SystemRootCertificates.keychain"))
 MAX=4*1024*1024
+
+
+class Stage(Enum):
+    BEFORE_SNAPSHOT="private-before-snapshot"
+    CACHE="exact-cache-snapshot"
+    KEG="installed-keg-layout"
+    PUBLIC="installed-immutable-files"
+    SBOM="installed-sbom-profile"
+    RECEIPT_STRUCTURE="receipt-file-or-structure"
+    RECEIPT_MODE="receipt-file-mode"
+    RECEIPT_POURED="receipt-poured-from-bottle-flag"
+    RECEIPT_BUILT="receipt-built-as-bottle-flag"
+    RECEIPT_CLOSURE="receipt-dependency-closure"
+    RECEIPT_ARCH="receipt-architecture"
+    RECEIPT_BREW="receipt-brew-origin-version"
+    RECEIPT_REQUEST="receipt-installed-on-request-flag"
+    RECEIPT_API="receipt-loaded-from-api-flag"
+    RECEIPT_TAP="receipt-source-tap"
+    RECEIPT_CORE="receipt-source-core-revision"
+    RECEIPT_VERSION="receipt-source-stable-version"
+    RECEIPT_RECIPE="receipt-source-recipe-path"
+    SYSTEM="system-keychain-stat-witness"
+    TREE="generated-private-bundle-tree"
+    MODE="generated-private-bundle-mode-or-read"
+    PUBLIC_PEM="public-pem-profile"
+    MERGED_PEM="generated-private-pem-profile"
+    PUBLIC_UNIQUE="public-expected-roots-and-uniqueness"
+    MERGED_UNIQUE="generated-private-bundle-duplicate-certificates"
+    PUBLIC_SUBSET="generated-private-bundle-missing-public-roots"
+    DER="generated-private-certificate-der"
+    SPKI="generated-private-certificate-spki"
+    EXCLUDED="generated-private-excluded-spki"
+    TEST_DRIFT="ordinary-test-private-witness-drift"
+    NO_MATCH="no-matching-category"
+
+
+class StageFailure(Exception):
+    def __init__(self, stage):
+        self.stage=stage
+
+
+@contextmanager
+def diagnose(stage):
+    try:
+        yield
+    except StageFailure:
+        raise
+    except Exception:
+        # Do not surface paths, exception text, certificate data or dynamic digests.
+        raise StageFailure(stage) from None
+
+
+def diagnose_failure(operation, stage):
+    value=stage.value if isinstance(stage,Stage) else Stage.NO_MATCH.value
+    print("::error title=Official CA verification::official-ca-"+operation+"-unverified-"+value)
 
 
 def need(x,reason):
@@ -235,28 +292,54 @@ def canonical_tree(root,paths):
 
 def inspect_pour(prefix,brew_before,work):
     keg=prefix/KEG
-    canonical_tree(keg,set(FILES)|{RECEIPT})
-    for rel in (PUBLIC,POST,EMBEDDED):
-        b,s=read(keg/rel)
-        need(sha(b)==FILES[rel] and (s.st_mode&0o7111)==(0o111 if rel==POST else 0),"installed-public-file-changed")
+    with diagnose(Stage.KEG):
+        canonical_tree(keg,set(FILES)|{RECEIPT})
+    with diagnose(Stage.PUBLIC):
+        for rel in (PUBLIC,POST,EMBEDDED):
+            b,s=read(keg/rel)
+            need(sha(b)==FILES[rel] and (s.st_mode&0o7111)==(0o111 if rel==POST else 0),"installed-public-file-changed")
     # Brew may regenerate SBOM metadata on pour. Its original share-only content
     # is authenticated in the archive; the installed metadata is not a trust input.
-    sbom, sbom_stat=read(keg/SBOM)
-    need(sbom_stat.st_mode&0o7111==0 and json_obj(sbom).get("spdxVersion")=="SPDX-2.3","unexpected-sbom-profile")
-    raw_tab,receipt_stat=read(keg/RECEIPT)
-    tab=json_obj(raw_tab)
-    origin=tab["source"]
-    need(receipt_stat.st_mode&0o7111==0 and tab["poured_from_bottle"] is True and tab["built_as_bottle"] is True and
-         tab["runtime_dependencies"]==[] and tab["arch"]=="arm64" and tab["homebrew_version"]=="7.0.19-2-g1cb0bdd" and
-         tab["installed_on_request"] is True and tab["loaded_from_api"] is False and
-         origin["tap"]=="homebrew/core" and origin["tap_git_head"]==CORE and
-         origin["versions"]["stable"]==VERSION and origin["path"]==str(prefix/"Library/Taps/homebrew/homebrew-core/Formula/c/ca-certificates.rb"),
-         "unexpected-real-pour-receipt")
-    need(system_stat_witness()==brew_before["system_keychain_stats"],"system-keychain-stat-changed")
-    canonical_tree(prefix/"etc/ca-certificates",{"cert.pem"})
-    merged, mode=read(prefix/ETC)
-    need(mode.st_mode&0o7777==0o644,"generated-certificate-output-mode-unknown")
-    public,_=read(keg/PUBLIC)
+    with diagnose(Stage.SBOM):
+        sbom, sbom_stat=read(keg/SBOM)
+        need(sbom_stat.st_mode&0o7111==0 and json_obj(sbom).get("spdxVersion")=="SPDX-2.3","unexpected-sbom-profile")
+    with diagnose(Stage.RECEIPT_STRUCTURE):
+        raw_tab,receipt_stat=read(keg/RECEIPT)
+        tab=json_obj(raw_tab)
+        origin=tab["source"]
+    with diagnose(Stage.RECEIPT_MODE):
+        need(receipt_stat.st_mode&0o7111==0,"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_POURED):
+        need(tab["poured_from_bottle"] is True,"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_BUILT):
+        need(tab["built_as_bottle"] is True,"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_CLOSURE):
+        need(tab["runtime_dependencies"]==[],"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_ARCH):
+        need(tab["arch"]=="arm64","unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_BREW):
+        need(tab["homebrew_version"]=="7.0.19-2-g1cb0bdd","unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_REQUEST):
+        need(tab["installed_on_request"] is True,"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_API):
+        need(tab["loaded_from_api"] is False,"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_TAP):
+        need(origin["tap"]=="homebrew/core","unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_CORE):
+        need(origin["tap_git_head"]==CORE,"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_VERSION):
+        need(origin["versions"]["stable"]==VERSION,"unexpected-real-pour-receipt")
+    with diagnose(Stage.RECEIPT_RECIPE):
+        need(origin["path"]==str(prefix/"Library/Taps/homebrew/homebrew-core/Formula/c/ca-certificates.rb"),"unexpected-real-pour-receipt")
+    with diagnose(Stage.SYSTEM):
+        need(system_stat_witness()==brew_before["system_keychain_stats"],"system-keychain-stat-changed")
+    with diagnose(Stage.TREE):
+        canonical_tree(prefix/"etc/ca-certificates",{"cert.pem"})
+    with diagnose(Stage.MODE):
+        merged, mode=read(prefix/ETC)
+        need(mode.st_mode&0o7777==0o644,"generated-certificate-output-mode-unknown")
+    with diagnose(Stage.PUBLIC_PEM):
+        public,_=read(keg/PUBLIC)
     compare_bundles(public,merged,work)
     # Keep host-specific results and all dynamic digests private for same-job drift only.
     return {"dynamic_bundle_sha256":sha(merged),"receipt_sha256":sha(raw_tab)}
@@ -285,16 +368,25 @@ def compare_bundles(public,merged,work):
                          timeout=5,check=False)
         need(p.returncode==0 and 0<len(p.stdout)<=32768,"certificate-parser-failed")
         return p.stdout
-    public_fps=[sha(der) for der in der_certs(public)]
-    ders=der_certs(merged)
-    got=[sha(der) for der in ders]
-    need(len(public_fps)==113 and len(set(public_fps))==113 and len(set(got))==len(got) and
-         set(public_fps)<=set(got),"public-anchor-preservation-or-uniqueness-failed")
+    with diagnose(Stage.PUBLIC_PEM):
+        public_fps=[sha(der) for der in der_certs(public)]
+    with diagnose(Stage.MERGED_PEM):
+        ders=der_certs(merged)
+        got=[sha(der) for der in ders]
+    with diagnose(Stage.PUBLIC_UNIQUE):
+        need(len(public_fps)==113 and len(set(public_fps))==113,"public-anchor-preservation-or-uniqueness-failed")
+    with diagnose(Stage.MERGED_UNIQUE):
+        need(len(set(got))==len(got),"public-anchor-preservation-or-uniqueness-failed")
+    with diagnose(Stage.PUBLIC_SUBSET):
+        need(set(public_fps)<=set(got),"public-anchor-preservation-or-uniqueness-failed")
     for der in ders:
-        need(openssl(["x509","-inform","DER","-outform","DER"],der)==der,"noncanonical-certificate-der")
-        pub=openssl(["x509","-inform","DER","-pubkey","-noout"],der)
-        spki=openssl(["pkey","-pubin","-outform","DER"],pub)
-        need(sha(spki) not in MITIGATION,"excluded-spki-present")
+        with diagnose(Stage.DER):
+            need(openssl(["x509","-inform","DER","-outform","DER"],der)==der,"noncanonical-certificate-der")
+        with diagnose(Stage.SPKI):
+            pub=openssl(["x509","-inform","DER","-pubkey","-noout"],der)
+            spki=openssl(["pkey","-pubin","-outform","DER"],pub)
+        with diagnose(Stage.EXCLUDED):
+            need(sha(spki) not in MITIGATION,"excluded-spki-present")
 
 
 def validate_paths(prefix,cache,work):
@@ -331,13 +423,16 @@ def main():
                 need(not loc.exists() and not loc.is_symlink(),"prefix-ca-not-empty")
             before_path.write_text(json.dumps({"cache":cache_witness(cache),"system_keychain_stats":system_stat_witness()}))
         else:
-            before=json_obj(read(before_path)[0])
-            need(cache_witness(cache)==before["cache"],"brew-cache-changed-or-refetched")
+            with diagnose(Stage.BEFORE_SNAPSHOT):
+                before=json_obj(read(before_path)[0])
+            with diagnose(Stage.CACHE):
+                need(cache_witness(cache)==before["cache"],"brew-cache-changed-or-refetched")
             observed=inspect_pour(prefix,before,work)
             if a.stage=="after-install":
                 after_path.write_text(json.dumps(observed))
             else:
-                need(observed==json_obj(read(after_path)[0]),"test-modified-installed-trust-state")
+                with diagnose(Stage.TEST_DRIFT):
+                    need(observed==json_obj(read(after_path)[0]),"test-modified-installed-trust-state")
                 print(json.dumps({"status":"official-ca-all-bottle-hosted-proof-only",
                                   "modern_brew_commit":BREW,"core_commit":CORE,"recipe_sha256":RECIPE,
                                   "source_sha256":SOURCE,"oci_index_sha256":INDEX,"oci_manifest_sha256":MANIFEST,
@@ -345,8 +440,11 @@ def main():
                                   "normal_named_bottle_pour":True,"declared_default_post_install":True,
                                   "ordinary_recipe_test":True,"legacy_brew_4_4_17_qualified":False,"publication_admitted":False,
                                   "monterey_abi_verified":False,"monterey_runtime_verified":False},sort_keys=True))
+    except StageFailure as exc:
+        diagnose_failure(a.stage,exc.stage)
+        return 2
     except Exception:
-        print("official-ca-"+a.stage+"-unverified")
+        diagnose_failure(a.stage,Stage.NO_MATCH)
         return 2
     return 0
 

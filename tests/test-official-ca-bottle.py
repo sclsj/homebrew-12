@@ -1,4 +1,7 @@
 import base64
+from contextlib import redirect_stdout
+import io
+import json
 from pathlib import Path
 from runpy import run_path
 import tempfile
@@ -33,13 +36,71 @@ class OfficialCAQualificationTest(unittest.TestCase):
             return SimpleNamespace(returncode=0,stdout=input)
         with patch.object(M["subprocess"],"run",openssl):
             M["compare_bundles"](as_pem(public),as_pem(public+[host]),Path("/synthetic"))
-            for wrong in (public[1:]+[host],public+[host,host]):
-                with self.assertRaisesRegex(ValueError,"anchor-preservation"):
+            for wrong,stage in ((public[1:]+[host],M["Stage"].PUBLIC_SUBSET),
+                                (public+[host,host],M["Stage"].MERGED_UNIQUE)):
+                with self.assertRaises(M["StageFailure"]) as cm:
                     M["compare_bundles"](as_pem(public),as_pem(wrong),Path("/synthetic"))
+                self.assertIs(cm.exception.stage,stage)
             banned=M["sha"](b"mock-spki/mock-pub/"+host)
             with patch.dict(M["compare_bundles"].__globals__,{"MITIGATION":{banned}}):
-                with self.assertRaisesRegex(ValueError,"excluded-spki"):
+                with self.assertRaises(M["StageFailure"]) as cm:
                     M["compare_bundles"](as_pem(public),as_pem(public+[host]),Path("/synthetic"))
+                self.assertIs(cm.exception.stage,M["Stage"].EXCLUDED)
+
+    def test_receipt_and_system_diagnostics_keep_exact_predicates(self):
+        operation=M["inspect_pour"]
+        stage=M["Stage"]
+        prefix=Path("/synthetic/private")
+        recipe=prefix/"Library/Taps/homebrew/homebrew-core/Formula/c/ca-certificates.rb"
+        receipt={"source":{"tap":"homebrew/core","tap_git_head":M["CORE"],
+                           "versions":{"stable":M["VERSION"]},"path":str(recipe)},
+                 "poured_from_bottle":True,"built_as_bottle":True,"runtime_dependencies":[],
+                 "arch":"arm64","homebrew_version":"7.0.19-2-g1cb0bdd","installed_on_request":True,"loaded_from_api":False}
+        public=b"fake-public"
+        post=b"fake-post"
+        embedded=b"fake-recipe"
+        keg=prefix/M["KEG"]
+        files={M["PUBLIC"]:public,M["POST"]:post,M["EMBEDDED"]:embedded}
+        def read(p):
+            if p==keg/M["RECEIPT"]:
+                return json.dumps(receipt).encode(),SimpleNamespace(st_mode=0o644)
+            if p==keg/M["SBOM"]:
+                return b'{"spdxVersion":"SPDX-2.3"}',SimpleNamespace(st_mode=0o644)
+            if p==prefix/M["ETC"]:
+                return b"private",SimpleNamespace(st_mode=0o644)
+            rel=p.relative_to(keg).as_posix()
+            return files[rel],SimpleNamespace(st_mode=0o755 if rel==M["POST"] else 0o644)
+        knobs={"canonical_tree":lambda root,paths: None,"read":read,"system_stat_witness":lambda: [[0]],
+               "compare_bundles":lambda pub,merged,work: None,"FILES":{n:M["sha"](b) for n,b in files.items()}}
+        with patch.dict(operation.__globals__,knobs):
+            result=operation(prefix,{"system_keychain_stats":[[0]]},Path("/synthetic"))
+            self.assertEqual(set(result),{"dynamic_bundle_sha256","receipt_sha256"})
+            cases=(("built_as_bottle",False,stage.RECEIPT_BUILT),("homebrew_version","private",stage.RECEIPT_BREW),
+                   ("arch","private",stage.RECEIPT_ARCH),("loaded_from_api",True,stage.RECEIPT_API),
+                   ("runtime_dependencies",["private"],stage.RECEIPT_CLOSURE))
+            for key,bad,want in cases:
+                original=receipt[key]
+                receipt[key]=bad
+                with self.assertRaises(M["StageFailure"]) as cm:
+                    operation(prefix,{"system_keychain_stats":[[0]]},Path("/synthetic"))
+                self.assertIs(cm.exception.stage,want)
+                receipt[key]=original
+            with self.assertRaises(M["StageFailure"]) as cm:
+                operation(prefix,{"system_keychain_stats":[[1]]},Path("/synthetic"))
+            self.assertIs(cm.exception.stage,stage.SYSTEM)
+
+    def test_annotation_discards_exception_and_unrecognized_values(self):
+        out=io.StringIO()
+        with self.assertRaises(M["StageFailure"]) as cm:
+            with M["diagnose"](M["Stage"].DER):
+                raise OSError("PRIVATE fake certificate digest %0A::notice::injected")
+        with redirect_stdout(out):
+            M["diagnose_failure"]("after-install",cm.exception.stage)
+            M["diagnose_failure"]("after-install","PRIVATE fake certificate digest %0A::notice::injected")
+        self.assertEqual(out.getvalue().splitlines(),[
+            "::error title=Official CA verification::official-ca-after-install-unverified-generated-private-certificate-der",
+            "::error title=Official CA verification::official-ca-after-install-unverified-no-matching-category",
+        ])
 
     def test_canonical_tree_disallows_symlink_or_extra_host_output(self):
         with tempfile.TemporaryDirectory() as d:

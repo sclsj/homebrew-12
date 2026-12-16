@@ -126,7 +126,8 @@ jobs:
           /usr/bin/grep -Fq 'Pouring ca-certificates--2026-12-03.all.bottle.tar.gz' "$work/logs/$phase.log"
           phase=generated-bundle-and-exact-receipt
           printf '::notice title=Official CA started::generated-bundle-and-exact-receipt\n'
-          quiet verify after-install "$prefix" "$cache" "$work/records"
+          # This exact verifier emits only a fixed annotation on failure, never exception/input data.
+          verify after-install "$prefix" "$cache" "$work/records" 2>>"$work/logs/$phase.log"
           phase=ordinary-named-recipe-test
           printf '::notice title=Official CA started::ordinary-named-recipe-test\n'
           quiet cold test "$name"
