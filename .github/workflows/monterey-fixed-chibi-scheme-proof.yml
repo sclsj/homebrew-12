@@ -2,7 +2,7 @@ name: Prove the exact chibi-scheme 0.12 standard fixed Cellar bottle
 on:
   push:
     branches: [dot/monterey-fixed-chibi-scheme-proof]
-    paths: ['locks/chibi-scheme-fixed-proof-reviewed.json']
+    paths: ['locks/chibi-scheme-fixed-proof-reviewed.json', 'scripts/record-chibi-scheme-cellar.py']
 permissions:
   actions: read
   contents: read
