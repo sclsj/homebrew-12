@@ -1,0 +1,181 @@
+name: Build and test MPFR using the exact published GMP bottle
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-mpfr-staged-proof.yml'
+      - 'scripts/resolve-mpfr-staged-cohort.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hosted-mpfr:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CORE_SHA: a3533922a798949706845bbaf0a03f642ef1f7da
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      BREW_SHA: b8443ca5951c6e793802490f83ebfab3c45aa338
+      RUN_ID: '49803756297'
+      RUN_HEAD: ecbc1024dc18509773a4b1504edc5b509267bce7
+      ARTIFACT_ID: '17003853431'
+      ARTIFACT_SHA256: 496bcfef8af2e66ee973a1425b0ad7551fbe6115675fdbb426827f050adaaf36
+      MPFR_SOURCE_SHA256: b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare pinned Brew and core on the disposable ARM64 runner
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          mkdir results
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          git -C "$core" fetch --depth=1 origin "$CORE_SHA"
+          git -C "$core" checkout --detach "$CORE_SHA"
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          brew trust homebrew/core
+          brew config > results/host-config.txt
+      - name: Validate the original GMP artifact and stage its exact bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg h "$RUN_HEAD" '.status == "completed" and .conclusion == "success" and
+            .path == ".github/workflows/monterey-closed-cohort.yml" and .head_sha == $h' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          jq -e --arg digest "$ARTIFACT_SHA256" '.expired == false and
+            .name == "monterey-closed-cohort-evidence" and .digest == ("sha256:" + $digest)' artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > original.zip
+          /usr/bin/python3 scripts/verified-cohort-staging.py --evidence evidence/monterey-compatibility.json             --baseline "closed-cohort-$RUN_ID" --run-record run.json --artifact-record artifact.json             --archive original.zip --artifact-id "$ARTIFACT_ID" --artifact-digest "$ARTIFACT_SHA256"             --workflow-head "$RUN_HEAD" --output admission gmp
+          /usr/bin/python3 scripts/stage-bottles.py prepare admission/staging-lock.json stage --sources admission
+          /usr/bin/python3 -O scripts/stage-bottles.py verify admission/staging-lock.json stage
+      - name: Resolve the exact mixed build without disabling the GMP system requirement check
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
+          if ! /usr/bin/python3 scripts/resolve-mpfr-staged-cohort.py resolve --staging-lock admission/staging-lock.json             --core "$core" --metadata-out results/target-metadata.json             > results/plan.json 2> results/resolve-errors.log; then
+            /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          msg = Path("results/resolve-errors.log").read_text(errors="replace")[-3000:]
+          print("::error title=Mixed MPFR plan::"+msg.replace("%","%25").replace("\n","%0A").replace("\r","%0D"))
+          PY
+            exit 1
+          fi
+      - name: Provision just the resolved host tools on the actual runner OS
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          /usr/bin/m4 --version | sed -n '1p' > results/system-m4.txt
+          shasum -a 256 /usr/bin/m4 >> results/system-m4.txt
+          jq -r '.host_tools[]' results/plan.json > results/declared-host-tools.txt
+          while IFS= read -r tool; do
+            case "$tool" in autoconf|automake|libtool) ;; *) exit 1 ;; esac
+            if ! brew list --versions "$tool" | grep -q "^$tool "; then
+              brew install "homebrew/core/$tool"
+            fi
+            brew list --versions "$tool"
+          done < results/declared-host-tools.txt > results/host-tool-versions.txt
+      - name: Verify the fetched MPFR source, build it, and re-pour the checked bottle
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "::error title=MPFR staged build::Line %s failed\n" "$LINENO" >&2' ERR
+          brew fetch --build-from-source homebrew/core/mpfr
+          actual_source="$(brew --cache --build-from-source homebrew/core/mpfr)"
+          test -f "$actual_source"
+          printf '%s  %s\n' "$MPFR_SOURCE_SHA256" "$actual_source" | shasum -a 256 -c -             > results/source-hash.txt
+          if ! /usr/bin/python3 scripts/execute-batch.py results/plan.json stage admission/staging-lock.json results                 2>&1 | tee results/execute.log; then
+            /usr/bin/python3 - <<'PY'
+          import re
+          from pathlib import Path
+          with Path("results/execute.log").open("rb") as f:
+              f.seek(max(0, f.seek(0,2) - 160000))
+              lines=f.read().decode(errors="replace").splitlines()
+          lines=[line[:300] for line in lines if
+              re.search(r"(FAIL:|fatal error:|error:|ValueError:|CalledProcessError:|undefined symbols|No such file|unexpected linkage|incompatib|^\+ brew (test|install|bottle))",line,re.I)
+              and not re.search(r"(Authorization|Bearer|GH_TOKEN|password|token=)",line,re.I)]
+          msg="\n".join(lines[-14:]).replace("%","%25").replace("\n","%0A").replace("\r","%0D")
+          print("::error title=Exact MPFR build failure::"+msg[:5000])
+          PY
+            exit 1
+          fi
+          /usr/bin/python3 scripts/resolve-mpfr-staged-cohort.py verify-build             --plan results/plan.json --results results > results/build-identity.json
+      - name: Confirm the newly poured MPFR uses the exact installed GMP keg at runtime
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          gmp=/opt/homebrew/Cellar/gmp/6.3.0
+          mpfr=/opt/homebrew/Cellar/mpfr/4.2.2
+          otool -L "$mpfr/lib/libmpfr.6.dylib" | tee results/mpfr-direct-dylibs.txt
+          grep -E '/opt/homebrew/(Cellar/gmp/6\.3\.0|opt/gmp)/lib/libgmp\.10\.dylib' results/mpfr-direct-dylibs.txt
+          cat > "$RUNNER_TEMP/mpfr-gmp-smoke.c" <<'C'
+          #include <gmp.h>
+          #include <mpfr.h>
+          #include <stdio.h>
+          #include <string.h>
+          int main(void) {
+            mpfr_t x;
+            mpfr_init2(x, 256);
+            mpfr_set_ui(x, 81, MPFR_RNDN);
+            mpfr_sqrt(x, x, MPFR_RNDN);
+            int valid = mpfr_cmp_ui(x, 9) == 0
+                     && strcmp(mpfr_get_version(), "4.2.2") == 0
+                     && strcmp(gmp_version, "6.3.0") == 0;
+            mpfr_clear(x);
+            if (!valid) return 1;
+            printf("MPFR %s; GMP %s\n", mpfr_get_version(), gmp_version);
+            return 0;
+          }
+          C
+          xcrun clang -mmacosx-version-min=12.0 "$RUNNER_TEMP/mpfr-gmp-smoke.c"             -I"$mpfr/include" -I"$gmp/include" -L"$mpfr/lib" -L"$gmp/lib" -lmpfr -lgmp             -o "$RUNNER_TEMP/mpfr-gmp-smoke"
+          env DYLD_PRINT_LIBRARIES=1 "$RUNNER_TEMP/mpfr-gmp-smoke"             > results/mpfr-gmp-smoke.txt 2> results/mpfr-gmp-dyld.txt
+          grep -Fx 'MPFR 4.2.2; GMP 6.3.0' results/mpfr-gmp-smoke.txt
+          grep -E '/opt/homebrew/(Cellar/gmp/6\.3\.0|opt/gmp)/lib/libgmp\.10\.dylib' results/mpfr-gmp-dyld.txt
+          grep -E '/opt/homebrew/(Cellar/mpfr/4\.2\.2|opt/mpfr)/lib/libmpfr\.6\.dylib' results/mpfr-gmp-dyld.txt
+          jq -e -s 'length == 2 and all(.[]; .poured_from_bottle == true)' "$gmp/INSTALL_RECEIPT.json" "$mpfr/INSTALL_RECEIPT.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monterey-mpfr-staged-build-evidence-NOT-PUBLISHABLE
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.log
+            results/*.tar.gz
+            admission/staging-lock.json
+          if-no-files-found: warn
