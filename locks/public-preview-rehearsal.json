@@ -2,19 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49907253402",
-  "core_sha": "77ca8a8db9dda3f761afc9b2c63399bf21359d57",
-  "baseline": "d910c283e29e3d2cf26b03bb475a529871388be5",
+  "core_ref": "monterey-arm64-ci-preview-49914049888",
+  "core_sha": "3908824dca741ddf782b0bd63f098fc9dc81a93a",
+  "baseline": "77ca8a8db9dda3f761afc9b2c63399bf21359d57",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49907253402",
-      "manifest_sha256": "627f7e80a48fd19d6e235409be8b0e8b243163aa71fe0c752657f67e5f8c1bf3",
+      "tag": "monterey-arm64-batch-49914049888",
+      "manifest_sha256": "a14264710db3d097d45618907245046bc4d8ee6c3e2e432382a0d38b8139fde4",
       "recipes": {
-        "libjodycode": "Formula/lib/libjodycode.rb",
-        "pystring": "Formula/p/pystring.rb",
-        "reliable": "Formula/r/reliable.rb",
-        "marisa": "Formula/m/marisa.rb"
+        "asyncplusplus": "Formula/a/asyncplusplus.rb",
+        "oatpp": "Formula/o/oatpp.rb",
+        "snooze": "Formula/s/snooze.rb"
       }
     }
   ]
