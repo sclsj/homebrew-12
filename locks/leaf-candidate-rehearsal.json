@@ -1,62 +1,62 @@
 {
   "schema": 1,
-  "run_id": 49811567623,
+  "run_id": 49814906951,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17006059791,
+    "id": 17008901516,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "de0d968099e42a8521e23e4b71833e91e6ca7cfd0b58f6787e2e54398e186ec0",
+    "sha256": "a74dc11423652821bd8d6f3a377fcf0b958c8919da130333fda761026d8ddfff",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "diffutils": {
-      "version": "3.12",
-      "url": "https://ftpmirror.gnu.org/diffutils/diffutils-3.12.tar.xz",
-      "sha256": "7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd",
-      "recipe": "Formula/d/diffutils.rb",
-      "source_extension": "tar.xz",
-      "notices": {
-        "diffutils-GPL.txt": "diffutils-3.12/COPYING"
-      }
-    },
-    "findutils": {
-      "version": "4.11.0",
-      "url": "https://ftpmirror.gnu.org/findutils/findutils-4.11.0.tar.xz",
-      "sha256": "bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd",
-      "recipe": "Formula/f/findutils.rb",
-      "source_extension": "tar.xz",
-      "notices": {
-        "findutils-GPL.txt": "findutils-4.11.0/COPYING"
-      }
-    },
-    "gdbm": {
-      "version": "1.26",
-      "url": "https://ftpmirror.gnu.org/gdbm/gdbm-1.26.tar.gz",
-      "sha256": "6a24504a14de4a744103dcb936be976df6fbe88ccff26065e54c1c47946f4a5e",
-      "recipe": "Formula/g/gdbm.rb",
+    "bzip2": {
+      "version": "1.0.8",
+      "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+      "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+      "recipe": "Formula/b/bzip2.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "gdbm-GPL.txt": "gdbm-1.26/COPYING"
+        "bzip2-LICENSE.txt": "bzip2-1.0.8/LICENSE"
       }
     },
-    "gnu-sed": {
-      "version": "4.10",
-      "url": "https://ftpmirror.gnu.org/sed/sed-4.10.tar.xz",
-      "sha256": "b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7",
-      "recipe": "Formula/g/gnu-sed.rb",
-      "source_extension": "tar.xz",
+    "dos2unix": {
+      "version": "7.5.8",
+      "url": "https://waterlander.net/dos2unix/files/dos2unix-7.5.8.tar.gz",
+      "sha256": "2f45beb650f3e84c3b8ae7f284d250c270166d0e1bba5a023e1cc64e1f6c4232",
+      "recipe": "Formula/d/dos2unix.rb",
+      "source_extension": "tar.gz",
       "notices": {
-        "gnu-sed-GPL.txt": "sed-4.10/COPYING"
+        "dos2unix-LICENSE.txt": "dos2unix-7.5.8/COPYING.txt"
       }
     },
-    "m4": {
-      "version": "1.4.21",
-      "url": "https://ftpmirror.gnu.org/m4/m4-1.4.21.tar.xz",
-      "sha256": "f25c6ab51548a73a75558742fb031e0625d6485fe5f9155949d6486a2408ab66",
-      "recipe": "Formula/m/m4.rb",
-      "source_extension": "tar.xz",
+    "gnu-which": {
+      "version": "2.26",
+      "url": "https://ftpmirror.gnu.org/which/which-2.26.tar.gz",
+      "sha256": "758dc7d6fb44b9a2812a2884cacc6d19227dd3258d165357381a752cfa94f4b2",
+      "recipe": "Formula/g/gnu-which.rb",
+      "source_extension": "tar.gz",
       "notices": {
-        "m4-GPL.txt": "m4-1.4.21/COPYING"
+        "gnu-which-LICENSE.txt": "which-2.26/COPYING"
+      }
+    },
+    "gperf": {
+      "version": "3.3",
+      "url": "https://ftpmirror.gnu.org/gperf/gperf-3.3.tar.gz",
+      "sha256": "fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8",
+      "recipe": "Formula/g/gperf.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "gperf-LICENSE.txt": "gperf-3.3/COPYING"
+      }
+    },
+    "hello": {
+      "version": "2.12.3",
+      "url": "https://ftpmirror.gnu.org/hello/hello-2.12.3.tar.gz",
+      "sha256": "0d5f60154382fee10b114a1c34e785d8b1f492073ae2d3a6f7b147687b366aa0",
+      "recipe": "Formula/h/hello.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "hello-LICENSE.txt": "hello-2.12.3/COPYING"
       }
     }
   }
