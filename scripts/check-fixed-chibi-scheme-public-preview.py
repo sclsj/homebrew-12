@@ -15,12 +15,13 @@ p, c, d, req = pkg.p, pkg.c, pkg.d, pkg.req
 CORE_REMOTE = "https://github.com/sclsj/homebrew-core.git"
 CORE_BRANCH = "dot/monterey-chibi-fixed-https-pending"
 PARENT = "b2a80a6241d08e4e04e5de03721e51bb4c4fc65c"
+PARENT_RECIPE_SHA = "50b2d824128155a04eab3afbc11739b3ee665d440bc1b14c68cf7db24732f66f"
 PACKAGE = {"run":49857660929,"attempt":1,"head":"42f37ccba44221c98a452900f5cc695e89bb15fc",
            "artifact":17027865894,"sha256":"542f224a9831e00526db675a550ac79369b1925701d83c0ac3dd98164f1570e4"}
 MANIFEST = "3928dcf0b3d94bdf27897faa68c76a442faad3140473c47c158d34025dbf5f53"
 SUMS = "8a7c6fe9f6662df51eb024ac3acad855295fb8be105b308f9025eef2cd0c5813"
 PINS = {"schema":1,"mode":"chibi-scheme-fixed-cellar-anonymous-public-preview-v1",
-        "core_remote":CORE_REMOTE,"core_branch":CORE_BRANCH,"core_parent":PARENT,"recipe_path":c.RECIPE,
+        "core_remote":CORE_REMOTE,"core_branch":CORE_BRANCH,"core_parent":PARENT,"core_parent_recipe_sha256":PARENT_RECIPE_SHA,"recipe_path":c.RECIPE,
         "allowed_formulae":[c.FORMULA],"target":d.TARGET,"brew":pkg.proof.BREW,
         "release_tag":pkg.RELEASE_TAG,"release_root_url":pkg.ROOT,"manifest_sha256":MANIFEST,"sums_sha256":SUMS,
         "original_bottle_sha256":pkg.proof.APPROVED["archive_sha256"],"fixed_cellar":pkg.CONSTRAINTS,"candidate":PACKAGE}
@@ -142,7 +143,7 @@ def verify_core(lock, work, final):
             "Recipe is not an ordinary Git-file modification")
     disk=work/c.RECIPE
     req(disk.is_file() and not disk.is_symlink() and disk.resolve()==work.resolve()/c.RECIPE and
-        p.digest(git("show","HEAD^:"+c.RECIPE))==c.RECIPE_SHA and
+        p.digest(git("show","HEAD^:"+c.RECIPE))==lock["core_parent_recipe_sha256"] and
         git("show","HEAD:"+c.RECIPE)==disk.read_bytes()==final and p.digest(final)==lock["release_recipe_sha256"],
         "Chibi recipe, original parent bytes, or exact final HTTPS root changed")
 

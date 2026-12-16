@@ -30,5 +30,6 @@
   "schema": 1,
   "state": "ready",
   "sums_sha256": "8a7c6fe9f6662df51eb024ac3acad855295fb8be105b308f9025eef2cd0c5813",
-  "target": "arm64_monterey"
+  "target": "arm64_monterey",
+  "core_parent_recipe_sha256": "50b2d824128155a04eab3afbc11739b3ee665d440bc1b14c68cf7db24732f66f"
 }

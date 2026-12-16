@@ -45,3 +45,5 @@ Only a fixed hosted preview summary/digest leaves the runner. No logs,
 paths, raw runtime output, proof ZIPs, credentials, nor any unapproved
 artifact is uploaded. This CI evidence does not establish Monterey
 ABI/runtime compatibility and does not separately authorize publication.
+
+The exact sole parent retains the historical Chibi 0.11 recipe. Its byte hash is pinned separately from the verified upstream 0.12 build recipe and the published 0.12 recipe. The staged change replaces only that one formula; the release recipe differs from the hosted-tested 0.12 recipe by its HTTPS root only.

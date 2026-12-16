@@ -68,9 +68,12 @@ class Preview(unittest.TestCase):
         final=f.read_bytes()
         self.git("commit","-qam","only Chibi")
         head=self.git("rev-parse","HEAD")
-        lock={**self.ready,"core_sha":head,"core_parent":parent,"release_recipe_sha256":m.p.digest(final)}
-        with patch.object(m.c,"RECIPE_SHA",original):
+        lock={**self.ready,"core_sha":head,"core_parent":parent,"core_parent_recipe_sha256":original,
+              "release_recipe_sha256":m.p.digest(final)}
+        with self.subTest("parent recipe binds separately from original build recipe"):
             m.verify_core(lock,self.root,final)
+            with self.assertRaisesRegex(ValueError,"parent bytes"):
+                m.verify_core({**lock,"core_parent_recipe_sha256":m.c.RECIPE_SHA},self.root,final)
             with self.assertRaisesRegex(ValueError,"exact single parent"):
                 m.verify_core({**lock,"core_parent":"c"*40},self.root,final)
             f.write_bytes(final+b"drift")
