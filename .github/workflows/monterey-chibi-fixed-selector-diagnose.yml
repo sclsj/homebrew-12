@@ -43,7 +43,7 @@ jobs:
           if log.is_file() and 0 < log.stat().st_size <= 2500000:
               src = re.sub(rb"\x1b\[[0-9;]*m", b"", log.read_bytes())
               # Match only a bounded window preceding the actual outcome annotation, not echoed scripts.
-              hit = list(re.finditer(rb"Chibi fixed selector::standard failed at line", src))
+              hit = list(re.finditer(rb"(?m)(?:##\[error\]|::error[^\r\n]*::)[^\r\n]{0,96}standard failed at line ?\d+", src))
               data = src[max(0,hit[-1].start()-9000):hit[-1].start()].lower() if hit else b""
               rules = {
                   "ruby-load-or-dependency": (b"cannot load such file", b"could not find gem", b"gem::loaderror", b"bundler::"),
