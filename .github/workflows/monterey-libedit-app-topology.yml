@@ -1,11 +1,11 @@
-name: Observe static topology of the exact Xcode Python framework app
+name: Observe Xcode Python app topology with system tools only
 on:
   push:
     branches: [dot/monterey-libedit-app-topology]
     paths:
       - '.github/workflows/monterey-libedit-app-topology.yml'
-      - 'scripts/probe-libedit-app-topology.py'
-      - 'tests/test-probe-libedit-app-topology.py'
+      - 'scripts/probe-libedit-app-topology.pl'
+      - 'tests/test-probe-libedit-app-topology.pl'
 permissions:
   contents: read
 jobs:
@@ -33,52 +33,42 @@ jobs:
           set -Eeuo pipefail
           umask 077
           test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
-          # Do not run the Apple /usr/bin/python3 shim or either observed app binary.
-          # Use only an already-installed separate Actions ARM64 CPython 3.12;
-          # the stat-only selector never follows a tool outside the tool cache.
-          static_python="$(/usr/bin/perl -MCwd=realpath -e '
-            my $root=realpath($ENV{"RUNNER_TOOL_CACHE"} || "");
-            die unless defined $root && $root =~ m{^/} && $root !~ m{^/Applications/};
-            my $home=$root."/Python/3.12.10/arm64";
-            my $f=realpath($home."/bin/python3.12");
-            die unless defined $f && index($f,$home."/")==0 && -f $f && -x $f;
-            print "$f\n";
-          ' 2>/dev/null)" || {
-            printf 'status=static-tool-unavailable\n' >> "$GITHUB_OUTPUT"
-            for k in resources app contents macos plist python python3; do printf '%s=uninspected\n' "$k"; done >> "$GITHUB_OUTPUT"
-            exit 1
-          }
-          "$static_python" -I -S -B tests/test-probe-libedit-app-topology.py
+          /usr/bin/perl tests/test-probe-libedit-app-topology.pl
           work="$(mktemp -d "$RUNNER_TEMP/libedit-app-topology.XXXXXX")"
           trap 'rm -rf -- "$work"' EXIT
           rc=0
-          compgen -e | "$static_python" -I -S -B scripts/probe-libedit-app-topology.py \
+          compgen -e | /usr/bin/perl scripts/probe-libedit-app-topology.pl \
             > "$work/result.json" 2> "$work/private.stderr" || rc=$?
-          "$static_python" -I -S -B - "$work/result.json" "$rc" <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          p=Path(sys.argv[1])
-          assert not p.is_symlink() and 0<p.stat().st_size<800
-          r=json.loads(p.read_bytes())
-          status=r["status"]
-          dirs=("resources","app","contents","macos")
-          paths={"directory","regular","symlink","missing","other","unavailable","uninspected"}
-          fields=dirs+("plist","python","python3")
-          if status=="static-topology-observed":
-              assert sys.argv[2]=="0" and set(r)=={"status",*fields}
-              assert all(r[k] in paths for k in dirs)
-              assert r["plist"] in paths|{"Python","Python3","no-field","other-value"}
-              allowed=paths|{"regular-changed","regular-apple-exec","regular-apple-noexec",
-                             "regular-apple-not-proven-exec","regular-apple-not-proven-noexec"}
-              assert all(r[k] in allowed for k in ("python","python3"))
-          else:
-              assert sys.argv[2]!="0" and set(r)=={"status"} and status in {
-                  "host-not-exact","reviewed-code-not-exact","toolchain-not-exact","framework-root-not-exact"}
-              r.update({k:"uninspected" for k in fields})
-          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
-              for k in ("status",*fields):
-                  print(f"{k}={r[k]}",file=out)
-          PY
+          /usr/bin/perl - "$work/result.json" "$rc" <<'PL'
+          use strict;
+          use warnings;
+          use JSON::PP ();
+          my ($path,$rc)=@ARGV;
+          die "missing topology envelope\n" unless -f $path && !-l $path && (-s $path)>0 && (-s $path)<800;
+          open(my $f,'<',$path) or die "missing topology envelope\n";
+          my $n=read($f,my $raw,801);
+          die "invalid topology envelope\n" unless defined $n && $n>0 && $n<800;
+          my $r=eval { JSON::PP->new->decode($raw) };
+          die "invalid topology envelope\n" unless ref($r) eq 'HASH' && defined $r->{status};
+          my @dirs=qw(resources app contents macos);
+          my @fields=(@dirs,qw(plist python python3));
+          my %types=map {$_=>1} qw(directory regular symlink missing other unavailable uninspected);
+          my %plist=(%types,map {$_=>1} qw(Python Python3 unknown-or-unavailable other-value));
+          my %candidate=(%types,map {$_=>1} qw(regular-changed regular-apple-exec regular-apple-noexec
+                                              regular-apple-not-proven-exec regular-apple-not-proven-noexec));
+          my %failure=map {$_=>1} qw(host-not-exact static-tools-unavailable toolchain-not-exact framework-root-not-exact);
+          if ($r->{status} eq 'static-topology-observed') {
+              die "invalid topology result\n" unless $rc eq '0' && keys(%$r)==1+@fields &&
+                  !grep {!defined $r->{$_} || ref($r->{$_}) || !$types{$r->{$_}}} @dirs;
+              die "invalid topology result\n" unless defined $r->{plist} && !ref($r->{plist}) && $plist{$r->{plist}};
+              die "invalid topology result\n" if grep {!defined $r->{$_} || ref($r->{$_}) || !$candidate{$r->{$_}}} qw(python python3);
+          } else {
+              die "invalid topology result\n" unless $rc ne '0' && keys(%$r)==1 && $failure{$r->{status}};
+              $r->{$_}='uninspected' for @fields;
+          }
+          open(my $out,'>>',$ENV{GITHUB_OUTPUT}) or die "missing topology output channel\n";
+          print {$out} "$_=$r->{$_}\n" for 'status',@fields;
+          PL
           test "$rc" = 0
   observation:
     needs: topology
