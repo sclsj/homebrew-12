@@ -40,6 +40,7 @@ def read_json(raw):
 
 def add_bottles(live, paths, bottles, recipes, root, *, external=False):
     for n, b in sorted(bottles.items()):
+        require("bottle_constraints" not in b, f"{n}: explicit cellar constraint needs separate proof")
         version, path = b["version"], recipes[n]
         require(NAME.fullmatch(n) and VERSION.fullmatch(version), f"Invalid formula identity: {n}")
         filename = f"{n}-{version}.arm64_monterey.bottle.tar.gz"

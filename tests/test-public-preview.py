@@ -41,6 +41,14 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(rows["lib"]["path"],"Formula/lib/lib.rb")
         self.assertEqual(rows["app"]["dependencies"],{"lib":"b"*64})
 
+    def test_fixed_cellar_rows_require_their_separate_gate(self):
+        self.m["bottles"]["lib"]["bottle_constraints"] = {
+            "mode":"fixed-cellar", "prefix":"/opt/homebrew",
+            "cellar":"/opt/homebrew/Cellar", "relocation_allowed":False}
+        self.persist()
+        with self.assertRaisesRegex(ValueError, "explicit cellar constraint needs separate proof"):
+            gate.records(self.lock, self.r)
+
     def test_fails_wrong_dependency_hash(self):
         self.m["bottles"]["app"]["dependencies"]["lib"] = "e"*64
         self.persist()
