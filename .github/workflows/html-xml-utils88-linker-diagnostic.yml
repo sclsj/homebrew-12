@@ -105,8 +105,14 @@ jobs:
           stock() (umask 022; "$brew" "$@")
           quiet stock install --build-bottle --verbose --keep-tmp "$name" || rc=$?
           # No cat/tail, stdout/stderr from Brew never leaves this private job.
-          /usr/bin/python3 -I -S -B scripts/classify-html-xml-utils88-linker.py "$work" "$rc" \
-            2>>"$work/private-classifier.stderr" || true
+          finite="$(/usr/bin/python3 -I -S -B scripts/classify-html-xml-utils88-linker.py "$work" "$rc" \
+            2>>"$work/private-classifier.stderr" || true)"
+          # Export only the already enumerated classifier output, never the build log.
+          if printf '%s' "$finite" | /usr/bin/python3 -I -S -B -c 'import re,sys; s=sys.stdin.read(901); sys.exit(not bool(re.fullmatch(r"[A-Za-z0-9_ {}\[\]\",:-]{1,900}",s)))'; then
+            printf '::notice title=HTML/XML utils finite diagnostic::%s\n' "$finite"
+          else
+            printf '::notice title=HTML/XML utils finite diagnostic::unavailable\n'
+          fi
           if [ "$rc" -ne 0 ]; then exit "$rc"; fi
           phase=exact-original-formula-test
           quiet stock test "$name"
