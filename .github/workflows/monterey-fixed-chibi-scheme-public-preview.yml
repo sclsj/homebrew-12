@@ -78,6 +78,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       digest: ${{ steps.preview.outputs.digest }}
+      native_failure: ${{ steps.native-failure.outputs.label }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -89,6 +90,18 @@ jobs:
           HOMEBREW_FAKE_MACOS: '12.0'
           CHIBI_PUBLIC_BODIES_RECEIPT: ${{ needs.public-bodies.outputs.digest }}
         run: /bin/bash scripts/hosted-fixed-chibi-scheme-public-preview.sh
+      - id: native-failure
+        if: always() && steps.preview.outcome == 'failure'
+        name: Read back only fixed native test failure label
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          file="$RUNNER_TEMP/chibi-fixed-public-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/native-status.txt"
+          test -e "$file" || exit 0
+          test -f "$file" && test ! -L "$file"
+          key="$(cat "$file")"
+          [[ "$key" =~ ^(sandbox-control|formula-test):(native-sandbox-unavailable|native-formula-identity-mismatch|native-test-policy-not-deny|control-loopback-unavailable|control-loopback-ambiguous|control-loopback-network-permitted|sandbox-apply-refused|sandbox-profile-invalid|legacy-test-setup-unavailable|legacy-test-pty-unavailable|formula-test-assertion-failed|formula-test-timeout|multiple-failure-signals|empty-or-unavailable|unclassified|native-denial-witness-missing)$ ]]
+          printf 'label=%s\n' "$key" >> "$GITHUB_OUTPUT"
   checkpoint:
     needs: preview
     if: needs.preview.result == 'success'
@@ -102,3 +115,16 @@ jobs:
         env:
           DIGEST: ${{ needs.preview.outputs.digest }}
         run: '[[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]'
+  native-test-blocker:
+    needs: preview
+    if: always() && needs.preview.result == 'failure' && needs.preview.outputs.native_failure != ''
+    name: Chibi fixed native network test refused ${{ needs.preview.outputs.native_failure }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Restrict Jobs readback to fixed diagnostic label syntax
+        shell: bash
+        env:
+          LABEL: ${{ needs.preview.outputs.native_failure }}
+        run: '[[ "$LABEL" =~ ^(sandbox-control|formula-test):[a-z-]{8,60}$ ]]'

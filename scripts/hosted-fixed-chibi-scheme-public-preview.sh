@@ -92,9 +92,52 @@ sandbox='(version 1) (allow default) (deny network*)'
 # force or local-file install; network-denied phase prevents source fallback.
 /usr/bin/sandbox-exec -p "$sandbox" "$brew" install chibi-scheme > "$fresh/install.log" 2>&1
 "$checker" "$script" poured "${checks[@]}" --install-log "$fresh/install.log"
-phase=unchanged-formula-linkage-and-loader
+phase=unchanged-formula-test-native-sandbox-control
 export HOMEBREW_FORMULA_TEST_NETWORK=deny
-/usr/bin/sandbox-exec -p "$sandbox" "$brew" test chibi-scheme > "$fresh/test.log" 2>&1
+test -z "${HOMEBREW_NO_SANDBOX+x}"
+native_sources=(Library/Homebrew/dev-cmd/test.rb Library/Homebrew/test.rb
+  Library/Homebrew/formula.rb Library/Homebrew/sandbox.rb Library/Homebrew/env_config.rb
+  Library/Homebrew/extend/os/mac/sandbox.rb)
+test "$(/usr/bin/git --no-replace-objects -C /opt/homebrew rev-parse HEAD)" = "$brew_rev"
+# Guard the exact Brew source which selects and enforces the native sandbox.
+/usr/bin/git --no-replace-objects -C /opt/homebrew diff --quiet "$brew_rev" -- "${native_sources[@]}"
+recipe_pin="$(jq -er .release_recipe_sha256 "$lock")"
+[[ "$recipe_pin" =~ ^[0-9a-f]{64}$ ]]
+record_native_failure() {
+  local origin="$1" label="$2"
+  printf '%s:%s\n' "$origin" "$label" > "$fresh/native-status.txt"
+  printf '::error title=Chibi native %s::%s\n' "$origin" "$label" >&2
+  exit 1
+}
+fail_closed_redacted() {
+  local origin="$1" log="$2" label
+  label="$("$checker" scripts/classify-chibi-native-test-log.py "$log")"
+  [[ "$label" =~ ^[a-z-]{8,60}$ ]]
+  record_native_failure "$origin" "$label"
+}
+if ! HOMEBREW_DEVELOPER=1 "$brew" ruby -- tests/fixed-chibi-native-test-network.rb "$recipe_pin" > "$fresh/native-network.log" 2>&1; then
+  fail_closed_redacted sandbox-control "$fresh/native-network.log"
+fi
+# Homebrew's native PTY may write CRLF. Require the denial marker as well
+# as the initial and final live-listener verification and clean exit.
+if ! /usr/bin/grep -Eq $'^CHIBI_NATIVE_LOOPBACK_PERMISSION_DENIED\r?$' "$fresh/native-network.log" ||
+   ! /usr/bin/grep -Fxq CHIBI_NATIVE_NETWORK_CANARY_COMPLETE "$fresh/native-network.log"; then
+  record_native_failure sandbox-control native-denial-witness-missing
+fi
+phase=unchanged-formula-test-native-sandbox
+# For tests only, match the earlier named-loopback proof's proxy defense in
+# addition to the real native sandbox denial proven above. Do not nest it
+# in another sandbox-exec. No retry, alternate formula, or fallback test.
+if ! (
+  export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+  export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+  export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+  "$brew" test chibi-scheme
+) > "$fresh/test.log" 2>&1; then
+  fail_closed_redacted formula-test "$fresh/test.log"
+fi
+/usr/bin/git --no-replace-objects -C /opt/homebrew diff --quiet "$brew_rev" -- "${native_sources[@]}"
+phase=unchanged-linkage-and-loader
 /usr/bin/sandbox-exec -p "$sandbox" "$brew" linkage --test chibi-scheme > "$fresh/linkage.log" 2>&1
 "$checker" scripts/inspect-keg.py "$keg" --formula chibi-scheme > "$fresh/macho.json"
 DYLD_PRINT_LIBRARIES=1 "$keg/bin/chibi-scheme" -mchibi -e "(for-each write '(0 1 2 3 4 5 6 7 8 9))" > "$fresh/runtime.txt" 2> "$fresh/dyld.log"
