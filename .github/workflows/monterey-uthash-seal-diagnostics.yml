@@ -1,0 +1,242 @@
+name: Uthash failed seal diagnostics (read only)
+on:
+  push:
+    branches: [dot/uthash-header-seal-diagnostics]
+    paths:
+      - '.github/workflows/monterey-uthash-seal-diagnostics.yml'
+permissions:
+  actions: read
+jobs:
+  triage:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/uthash-header-seal-diagnostics'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check the pinned failed job without exposing its raw logs
+        id: classify
+        env:
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          root=https://api.github.com/repos/sclsj/homebrew-12
+          fetch() {
+            local endpoint="$1" dst="$2" max="$3"
+            if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+                --max-time 18 --max-filesize "$max" --header "Authorization: Bearer $READ_TOKEN" \
+                --header "X-GitHub-Api-Version: 2022-11-28" --header "Accept: application/vnd.github+json" \
+                "$root/$endpoint" --output "$dst"; then
+              rm -f -- "$dst"
+            fi
+          }
+          fetch actions/jobs/153588231700 "$work/job.json" 400000
+          fetch actions/jobs/153588231700/logs "$work/job.log" 2000000
+          fetch actions/artifacts/17022221042/zip "$work/proof.zip" 400000
+          unset READ_TOKEN
+          UTHASH_TRIAGE_TMP="$work" /usr/bin/python3 - <<'PY'
+          import hashlib, json, os, re, stat, zipfile
+          from pathlib import Path
+
+          work = Path(os.environ["UTHASH_TRIAGE_TMP"])
+          RULES = [
+              ("seal-auditor", ("refusing to execute different reviewed uthash auditor", "pinned reviewed uthash auditor differs")),
+              ("seal-replay-id", ("fresh separately identified producer run is required",)),
+              ("seal-baseline-run", ("not a successful exact same-repo hosted producer run",)),
+              ("seal-baseline-zip", ("wrong exact prior proof ZIP", "unsafe evidence ZIP member", "unexpected evidence ZIP member count")),
+              ("seal-doc-shape", ("required producer evidence missing", "wrong exact source install inventory",
+                                  "wrong exact bottle inventory", "wrong exact poured install inventory",
+                                  "wrong source, recipe, Brew/core revision or license evidence",
+                                  "wrong upstream source member inventory")),
+              ("seal-report-crosscheck", ("inconsistent exact source/bottle/pour proof", "wrong upstream payload",
+                                          "wrong exact embedded formula", "wrong metadata classification", "unsafe inventory entry")),
+              ("seal-hosted-evidence", ("wrong hosted consumer, compiler, SDK, or measured host class",
+                                        "invalid measured consumer deployment target", "unexpected linking in hosted consumer",
+                                        "wrong compiler Homebrew include provenance", "ordinary formula test evidence missing",
+                                        "ordinary local Brew pour evidence missing")),
+              ("seal-macho", ("consumer is not thin arm64 Mach-O MH_EXECUTE",
+                              "truncated consumer header", "truncated consumer load command",
+                              "invalid consumer load command size", "truncated consumer LC_BUILD_VERSION",
+                              "invalid consumer SDK/build tools metadata",
+                              "non-ordinary consumer dylib dependency", "invalid consumer load dylib name",
+                              "unterminated consumer dylib name",
+                              "consumer binary does not match arm64 macOS 12.0 and exact system link evidence")),
+              ("seal-binary-or-source-proof-binding", ("actual original inputs, new exact bottle or consumer do not bind to the evidence",
+                                                       "fresh bottle not identical in payload to prior tested headers/docs")),
+              ("seal-raw-input-invalid", ("wrong original formula SHA-256", "wrong upstream archive size/digest",
+                                          "wrong embedded recipe for this exact Brew bottle-block removal",
+                                          "unexpected Brew formulae shape", "unknown or declared formula dependency/requirement",
+                                          "not a regular file", "archive member not allowed")),
+          ]
+          PHASE = {
+              "source-resolution": "phase-source",
+              "install-original-from-source": "phase-source-install",
+              "fresh-bottle-audit": "phase-bottle",
+              "ordinary-local-bottle-install": "phase-pour",
+              "consumer": "phase-consumer",
+              "final-evidence": "phase-final",
+              "private-candidate-seal": "phase-seal-unclassified",
+          }
+          OUTCOMES = {key for key,_ in RULES} | set(PHASE.values()) | {
+              "evidence-sealed-uploaded", "ordinary-tests-complete-seal-unclassified",
+              "evidence-stops-before-final", "triage-input-unavailable", "triage-source-identity-refused",
+              "triage-proof-zip-refused",
+          }
+          PROOF_BYTES = 16334
+          PROOF_SHA = "2ca1a7bfde4c63f49d8da7a9df0d71a0f53963e38875b53abeda627982c4d3e9"
+          HEAD = "82352a8d958e02dc30ae63aca333d2deec57b697"
+          STEP = "Fresh original source build, ordinary pour, and ARM64 macOS 12.0 consumer"
+
+
+          def checked_identity(data):
+              return (data.get("id") == 153588231700 and data.get("run_id") == 49844937401
+                      and data.get("head_sha") == HEAD and data.get("head_branch") == "dot/uthash-header-seal-rehearsal"
+                      and data.get("status") == "completed" and data.get("conclusion") == "failure"
+                      and len([s for s in data.get("steps", []) if s.get("name") == STEP and s.get("conclusion") == "failure"]) == 1)
+
+
+          def from_log(path):
+              if not path.is_file() or path.stat().st_size > 2_000_000:
+                  return None
+              text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", path.read_text(errors="replace"))
+              # Match actual failure lines, not shell script echoed earlier by the Actions runner.
+              refused = [m[1] for line in text.splitlines() if (m := re.search(
+                  r"(?:^|\s)(?:uthash header-only admission refused: (.+)|"
+                  r"(refusing to execute different reviewed uthash auditor))\s*$", line)) and m[1]]
+              if not refused and any(re.fullmatch(r"(?:\d{4}-\S+\s+)?refusing to execute different reviewed uthash auditor",
+                                                  line.strip()) for line in text.splitlines()):
+                  return "seal-auditor"
+              for key, needles in RULES:
+                  if any(msg.startswith(needle) for msg in refused for needle in needles):
+                      return key
+              phases = re.findall(r"(?i)(?:error:|##\[error\]|Hosted uthash proof::)\s*([a-z-]+) failed at line \d+", text)
+              for phase in reversed(phases):
+                  if phase in PHASE:
+                      return PHASE[phase]
+              return None
+
+
+          def from_proof(path):
+              if not path.is_file():
+                  return "triage-input-unavailable"
+              if path.stat().st_size != PROOF_BYTES or hashlib.sha256(path.read_bytes()).hexdigest() != PROOF_SHA:
+                  return "triage-proof-zip-refused"
+              seen = {}
+              try:
+                  with zipfile.ZipFile(path) as z:
+                      if not 0 < len(z.infolist()) <= 48:
+                          return "triage-proof-zip-refused"
+                      for m in z.infolist():
+                          if m.filename == "uthash-proof-evidence/" and m.is_dir():
+                              continue
+                          name = m.filename.removeprefix("uthash-proof-evidence/")
+                          if (not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name in seen or m.is_dir()
+                                  or stat.S_IFMT(m.external_attr >> 16) not in (0, stat.S_IFREG)
+                                  or not 0 <= m.file_size <= 400000):
+                              return "triage-proof-zip-refused"
+                          seen[name] = m
+                      if "header-only-candidate-seal.json" in seen:
+                          return "evidence-sealed-uploaded"
+                      if "result.json" not in seen:
+                          return "evidence-stops-before-final"
+                      result = json.loads(z.read(seen["result.json"]))
+                      if (result.get("status") == "hosted-header-only-consumer-proof"
+                              and result.get("publication_admitted") is False
+                              and result.get("monterey_abi_admitted") is False and result.get("monterey_native_admitted") is False
+                              and result.get("poured_install", {}).get("poured_from_bottle") is True
+                              and "consumer-binary-sha256.txt" in seen and "consumer-run.txt" in seen):
+                          return "ordinary-tests-complete-seal-unclassified"
+              except (KeyError, ValueError, RuntimeError, zipfile.BadZipFile):
+                  return "triage-proof-zip-refused"
+              return "evidence-stops-before-final"
+
+
+          def outcome():
+              source = work / "job.json"
+              if not source.is_file() or source.stat().st_size > 400000:
+                  return "triage-input-unavailable"
+              try:
+                  if not checked_identity(json.loads(source.read_bytes())):
+                      return "triage-source-identity-refused"
+              except (TypeError, ValueError):
+                  return "triage-source-identity-refused"
+              return from_log(work / "job.log") or from_proof(work / "proof.zip")
+
+
+          code = outcome()
+          assert code in OUTCOMES
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as f:
+              f.write("code=" + code + "\n")
+          print("Pinned uthash diagnostics completed; see the single matching fixed Jobs step.")
+          PY
+      - name: Outcome [seal-auditor]
+        if: steps.classify.outputs.code == 'seal-auditor'
+        run: 'true'
+      - name: Outcome [seal-replay-id]
+        if: steps.classify.outputs.code == 'seal-replay-id'
+        run: 'true'
+      - name: Outcome [seal-baseline-run]
+        if: steps.classify.outputs.code == 'seal-baseline-run'
+        run: 'true'
+      - name: Outcome [seal-baseline-zip]
+        if: steps.classify.outputs.code == 'seal-baseline-zip'
+        run: 'true'
+      - name: Outcome [seal-doc-shape]
+        if: steps.classify.outputs.code == 'seal-doc-shape'
+        run: 'true'
+      - name: Outcome [seal-report-crosscheck]
+        if: steps.classify.outputs.code == 'seal-report-crosscheck'
+        run: 'true'
+      - name: Outcome [seal-hosted-evidence]
+        if: steps.classify.outputs.code == 'seal-hosted-evidence'
+        run: 'true'
+      - name: Outcome [seal-macho]
+        if: steps.classify.outputs.code == 'seal-macho'
+        run: 'true'
+      - name: Outcome [seal-binary-or-source-proof-binding]
+        if: steps.classify.outputs.code == 'seal-binary-or-source-proof-binding'
+        run: 'true'
+      - name: Outcome [seal-raw-input-invalid]
+        if: steps.classify.outputs.code == 'seal-raw-input-invalid'
+        run: 'true'
+      - name: Outcome [phase-source]
+        if: steps.classify.outputs.code == 'phase-source'
+        run: 'true'
+      - name: Outcome [phase-source-install]
+        if: steps.classify.outputs.code == 'phase-source-install'
+        run: 'true'
+      - name: Outcome [phase-bottle]
+        if: steps.classify.outputs.code == 'phase-bottle'
+        run: 'true'
+      - name: Outcome [phase-pour]
+        if: steps.classify.outputs.code == 'phase-pour'
+        run: 'true'
+      - name: Outcome [phase-consumer]
+        if: steps.classify.outputs.code == 'phase-consumer'
+        run: 'true'
+      - name: Outcome [phase-final]
+        if: steps.classify.outputs.code == 'phase-final'
+        run: 'true'
+      - name: Outcome [phase-seal-unclassified]
+        if: steps.classify.outputs.code == 'phase-seal-unclassified'
+        run: 'true'
+      - name: Outcome [evidence-sealed-uploaded]
+        if: steps.classify.outputs.code == 'evidence-sealed-uploaded'
+        run: 'true'
+      - name: Outcome [ordinary-tests-complete-seal-unclassified]
+        if: steps.classify.outputs.code == 'ordinary-tests-complete-seal-unclassified'
+        run: 'true'
+      - name: Outcome [evidence-stops-before-final]
+        if: steps.classify.outputs.code == 'evidence-stops-before-final'
+        run: 'true'
+      - name: Outcome [triage-input-unavailable]
+        if: steps.classify.outputs.code == 'triage-input-unavailable'
+        run: 'true'
+      - name: Outcome [triage-source-identity-refused]
+        if: steps.classify.outputs.code == 'triage-source-identity-refused'
+        run: 'true'
+      - name: Outcome [triage-proof-zip-refused]
+        if: steps.classify.outputs.code == 'triage-proof-zip-refused'
+        run: 'true'
