@@ -1,0 +1,89 @@
+{
+  "anchors": {
+    "build": {
+      "artifact": 17023566601,
+      "artifact_name": "monterey-fresh-fixed-chibi-scheme-originals-NOT-PUBLISHABLE",
+      "attempt": 1,
+      "branch": "dot/monterey-fixed-chibi-scheme-diagnostic",
+      "head": "69a73719c12289ebcb377e41f20e5a1c428e16a6",
+      "id": 49847607135,
+      "jobs": {
+        "153597762013": [
+          "diagnostic",
+          "Test producer and pin exact hosted standard prefix and core",
+          "Resolve and compile the existing exact source leaf, then test and repour",
+          "Run actions/upload-artifact@v4"
+        ],
+        "153599150789": [
+          "chibi-scheme 0.12 fixed-standard archive 58c3ea8a8cf373fae135f508818053151fbac97dc15bee852c749ad6130836c7 metadata 5325a8050387431874ecee133097299e3d074615d3c027e69dd103899a2c0b80",
+          "Expose only the verified label and exact SHA pins in Jobs API metadata"
+        ]
+      },
+      "sha256": "7395e71d7012d2535c709fd781b5608d95f43ac130c9f4f64c5777498193c0e6",
+      "size": 5137796,
+      "workflow": ".github/workflows/monterey-fixed-chibi-scheme-build.yml",
+      "workflow_id": 456790124
+    },
+    "legacy_proof": {
+      "artifact": 17027961146,
+      "artifact_name": "fixed-chibi-hosted-legacy-proof-NOT-PUBLISHABLE",
+      "attempt": 1,
+      "branch": "dot/monterey-fixed-chibi-scheme-proof",
+      "head": "6a4dc55074650361419aed85e32f629330fe60e7",
+      "id": 49855399751,
+      "jobs": {
+        "153625638483": [
+          "proof",
+          "Read the exact fresh successful original and corresponding open source",
+          "Real legacy Brew selectors independently reject wrong prefix and Cellar",
+          "Pour exact named bottle at the standard location and run unchanged formula tests",
+          "Run actions/upload-artifact@v4"
+        ],
+        "153630388523": [
+          "Chibi fixed standard legacy pour + wrong locations refused SHA 58c3ea8a8cf373fae135f508818053151fbac97dc15bee852c749ad6130836c7",
+          "Check exact Jobs API proof identity"
+        ]
+      },
+      "sha256": "e0668f7751453e54e89a9b728abbebdbf31b87f7c4b2f3156b3ffdf34041dd38",
+      "size": 1289020,
+      "workflow": ".github/workflows/monterey-fixed-chibi-scheme-proof.yml",
+      "workflow_id": 456802413
+    }
+  },
+  "candidate_release_tag": "monterey-arm64-batch-49847607135",
+  "mode": "exact-chibi-scheme-0.12-fixed-cellar-layout-no-publication",
+  "notice": {
+    "bytes": 1394,
+    "member": "chibi-scheme-0.12/COPYING",
+    "sha256": "86805fe7af1bd20d5f5050d86c61d6fe038452cb08c6106a08761e010d37da43"
+  },
+  "prior_legacy_brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
+  "prior_location_controls": {
+    "standard": true,
+    "wrong-both": false,
+    "wrong-cellar": false,
+    "wrong-prefix": false
+  },
+  "schema": 1,
+  "source_review": {
+    "archive_sha256": "58c3ea8a8cf373fae135f508818053151fbac97dc15bee852c749ad6130836c7",
+    "artifact_id": 17023566601,
+    "artifact_sha256": "7395e71d7012d2535c709fd781b5608d95f43ac130c9f4f64c5777498193c0e6",
+    "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+    "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+    "formula": "chibi-scheme",
+    "fresh_run_id": 49847607135,
+    "metadata_sha256": "5325a8050387431874ecee133097299e3d074615d3c027e69dd103899a2c0b80",
+    "mode": "fresh-standard-cellar-diagnosis-only-v1",
+    "recipe_path": "Formula/c/chibi-scheme.rb",
+    "recipe_sha256": "1582bf7cb5d88c999bb12bdbfaf78ed33ab6669238b9f834ac97bdc650eec184",
+    "rejected_run_id": 49844683156,
+    "run_attempt": 1,
+    "schema": 1,
+    "source_sha256": "b70a1147bc70a0f90df3fb6081bc99808237fd17a9accf9ee7a2cc20d95a4df0",
+    "source_url": "https://github.com/ashinn/chibi-scheme/archive/refs/tags/0.12.tar.gz",
+    "target": "arm64_monterey",
+    "version": "0.12",
+    "workflow_head": "69a73719c12289ebcb377e41f20e5a1c428e16a6"
+  }
+}

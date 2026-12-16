@@ -1,0 +1,103 @@
+name: Package exact fixed Cellar Chibi Scheme CI-only layout
+on:
+  push:
+    branches: [dot/monterey-fixed-chibi-scheme-package]
+    paths: [locks/chibi-scheme-fixed-package-reviewed.json]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-chibi-scheme-package'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      manifest: ${{ steps.layout.outputs.manifest }}
+      sums: ${{ steps.layout.outputs.sums }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check Chibi-only candidate and unsafe evidence negative controls
+        run: python3 tests/test-package-fixed-chibi-scheme.py -v
+      - name: Fetch only exact read-only Actions anchors and pinned upstream source/core
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir inputs
+          lock=locks/chibi-scheme-fixed-package-reviewed.json
+          get() {
+            /usr/bin/curl --disable -fsSL --max-redirs 3 --connect-timeout 12 --max-time 100 --retry 2 \
+              --proto '=https' --proto-redir '=https' --max-filesize 8388608 \
+              --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+              --output "$2" "https://api.github.com/repos/sclsj/homebrew-12/$1"
+          }
+          for row in build legacy_proof; do
+            run="$(jq -er --arg k "$row" '.anchors[$k].id' "$lock")"
+            aid="$(jq -er --arg k "$row" '.anchors[$k].artifact' "$lock")"
+            case "$row:$run:$aid" in
+              build:49847607135:17023566601|legacy_proof:49855399751:17027961146) ;;
+              *) exit 1 ;;
+            esac
+            get "actions/runs/$run/attempts/1" "inputs/$row-run.json"
+            get "actions/runs/$run/attempts/1/jobs?per_page=10" "inputs/$row-jobs.json"
+            get "actions/artifacts/$aid" "inputs/$row-artifact.json"
+            get "actions/artifacts/$aid/zip" "inputs/$row.zip"
+          done
+          /usr/bin/curl --disable -fsSL --max-redirs 3 --retry 2 --max-time 100 \
+            --proto '=https' --proto-redir '=https' --max-filesize 8388608 \
+            https://github.com/ashinn/chibi-scheme/archive/refs/tags/0.12.tar.gz -o inputs/chibi-scheme-source.tar.gz
+          mkdir inputs/core
+          git -C inputs/core init -q
+          rev=a3533922a798949706845bbaf0a03f642ef1f7da
+          git -C inputs/core fetch --depth=1 https://github.com/sclsj/homebrew-core.git "$rev"
+          test "$(git -C inputs/core rev-parse FETCH_HEAD)" = "$rev"
+          git -C inputs/core checkout --detach "$rev"
+      - name: Exercise only the independent anchored layout and fixed route transform
+        id: layout
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/package-fixed-chibi-scheme.py \
+            --lock locks/chibi-scheme-fixed-package-reviewed.json \
+            --source-review locks/chibi-scheme-fixed-proof-reviewed.json \
+            --build-run inputs/build-run.json --build-artifact inputs/build-artifact.json \
+            --build-jobs inputs/build-jobs.json --build-zip inputs/build.zip \
+            --proof-run inputs/legacy_proof-run.json --proof-artifact inputs/legacy_proof-artifact.json \
+            --proof-jobs inputs/legacy_proof-jobs.json --proof-zip inputs/legacy_proof.zip \
+            --source inputs/chibi-scheme-source.tar.gz --core inputs/core --output candidate
+          cmp -s candidate/assets/chibi-scheme-0.12-release-recipe.rb.txt candidate/core/Formula/c/chibi-scheme.rb
+          (cd candidate/assets && sha256sum -c SHA256SUMS)
+          for row in manifest sums; do
+            file=manifest.json
+            test "$row" != sums || file=SHA256SUMS
+            pin="$(sha256sum "candidate/assets/$file" | cut -d ' ' -f 1)"
+            [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s=%s\n' "$row" "$pin" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: success()
+        with:
+          name: exact-fixed-chibi-scheme-ci-layout-NOT-PUBLISHED
+          path: |
+            candidate/assets/
+            candidate/core/Formula/c/chibi-scheme.rb
+          retention-days: 14
+          if-no-files-found: error
+  proof-digests:
+    needs: package
+    if: needs.package.result == 'success'
+    name: Chibi layout only manifest ${{ needs.package.outputs.manifest }} sums ${{ needs.package.outputs.sums }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Expose both independently reviewable layout digests in Jobs API
+        shell: bash
+        env:
+          MANIFEST: ${{ needs.package.outputs.manifest }}
+          SUMS: ${{ needs.package.outputs.sums }}
+        run: '[[ "$MANIFEST" =~ ^[0-9a-f]{64}$ && "$SUMS" =~ ^[0-9a-f]{64}$ ]]'
