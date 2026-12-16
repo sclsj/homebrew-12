@@ -69,7 +69,7 @@ jobs:
           export HOMEBREW_CACHE="$RUNNER_TEMP/uthash-proof-cache"
           test ! -e "$HOMEBREW_CACHE"
           "$brew" config > "$ev/brew-config.txt"
-          if ! "$brew" install-bundler-gems --add-groups=formula_test > "$ev/test-bootstrap.log" 2>&1; then
+          if ! "$brew" install-bundler-gems --add-groups=formula_test,bottle > "$ev/test-bootstrap.log" 2>&1; then
             /usr/bin/python3 - "$ev/test-bootstrap.log" <<'PYU'
           import re,sys
           from pathlib import Path
