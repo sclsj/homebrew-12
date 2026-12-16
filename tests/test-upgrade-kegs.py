@@ -17,10 +17,10 @@ class KegTest(unittest.TestCase):
         self.prefix = self.root / "sandbox"
         (self.prefix / "opt").mkdir(parents=True)
         self.old, self.new = self.root / "old.json", self.root / "new.json"
-        self.old.write_text(json.dumps({n: {"version": "1"} for n in ("xz", "jq")}))
+        self.old.write_text(json.dumps({n: {"version": "1"} for n in ("xz", "jq", "brotli")}))
         self.new.write_text(json.dumps({"schema": 1, "bottles": {
-            n: {"version": "2"} for n in ("xz", "jq")}}))
-        for n in ("xz", "jq"):
+            n: {"version": "2"} for n in ("xz", "jq", "brotli")}}))
+        for n in ("xz", "jq", "brotli"):
             self.pour(n, "1")
 
     def pour(self, name, version):
@@ -51,11 +51,13 @@ class KegTest(unittest.TestCase):
         self.pour("xz", "2")
         self.check("partial")
         self.pour("jq", "2")
+        self.check("observed-auto-dependents")
+        self.pour("brotli", "2")
         self.check("after")
-        for n in ("xz", "jq"):
+        for n in ("xz", "jq", "brotli"):
             self.link(n, "1")
         self.check("rollback")
-        for n in ("xz", "jq"):
+        for n in ("xz", "jq", "brotli"):
             self.link(n, "2")
         self.check("restore")
 
@@ -64,6 +66,14 @@ class KegTest(unittest.TestCase):
         self.pour("xz", "2")
         (self.prefix / "Cellar/xz/1/payload").write_text("changed")
         self.check("partial", "Historical payload changed")
+
+    def test_deterministic_partial_still_rejects_auto_upgraded_dependents(self):
+        self.check("before")
+        self.pour("xz", "2")
+        self.pour("jq", "2")
+        self.check("partial", "active link resolves")
+        self.check("observed-auto-dependents")
+        self.check("after", "expected keg 2 is missing")
 
     def test_source_receipt_rejected(self):
         (self.prefix / "Cellar/xz/1/INSTALL_RECEIPT.json").write_text(

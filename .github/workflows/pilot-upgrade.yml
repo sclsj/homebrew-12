@@ -20,7 +20,12 @@ jobs:
   legacy:
     runs-on: macos-15
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [phased-ci-only, guarded-batch]
     env:
+      PILOT_MODE: ${{ matrix.mode }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
@@ -30,7 +35,6 @@ jobs:
       HOMEBREW_GIT_PATH: /usr/bin/git
       HOMEBREW_FORCE_BREWED_CURL: ''
       HOMEBREW_FORCE_BREWED_GIT: ''
-      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
       CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
       CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
       LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
@@ -96,7 +100,7 @@ jobs:
             cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
           done
           /usr/bin/git -C /opt/homebrew checkout --detach "$legacy_brew"
-      - name: Install historical bottles and upgrade in two phases
+      - name: Install historical bottles and exercise the selected upgrade path
         shell: bash
         env:
           HOMEBREW_FAKE_MACOS: '12.0'
@@ -104,6 +108,11 @@ jobs:
         run: |
           set -Eeuxo pipefail
           phase=preflight
+          case "$PILOT_MODE" in
+            phased-ci-only) export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 ;;
+            guarded-batch) unset HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK ;;
+            *) exit 2 ;;
+          esac
           trap 'printf "::error title=Legacy upgrade pilot::Phase %s failed at shell line %s\n" "$phase" "$LINENO" >&2' ERR
           switch_kegs() {
             test "${GITHUB_ACTIONS:-}" = true
@@ -155,6 +164,9 @@ jobs:
             tmp="$(mktemp -d)"
             mkdir "$tmp/input"
             printf 'upgrade smoke test\n' > "$tmp/input/file.txt"
+            "$(brew --prefix brotli)/bin/brotli" "$tmp/input/file.txt" -o "$tmp/file.br"
+            "$(brew --prefix brotli)/bin/brotli" -d "$tmp/file.br" -o "$tmp/brotli-out"
+            cmp "$tmp/input/file.txt" "$tmp/brotli-out"
             for format in xz lz4 lzo zstd; do
               "$(brew --prefix squashfs)/bin/mksquashfs" "$tmp/input" "$tmp/$format.sqfs" -noappend -no-progress -comp "$format"
               "$(brew --prefix squashfs)/bin/unsquashfs" -d "$tmp/out-$format" "$tmp/$format.sqfs"
@@ -169,15 +181,34 @@ jobs:
             name="$(basename "$recipe" .rb)"
             cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
           done
-          # Explicitly isolate the scoped experiment from unrelated runner
-          # dependents. Production must not disable that check by default.
-          phase=upgrade-libraries
-          brew upgrade xz lz4 oniguruma 2>&1 | tee overlay/phase-one.log
-          /usr/bin/python3 scripts/check-upgrade-kegs.py partial
-          test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.5.6'
-          smoke
-          phase=upgrade-dependents
-          brew upgrade zstd squashfs jq brotli 2>&1 | tee overlay/phase-two.log
+          if [ "$PILOT_MODE" = guarded-batch ]; then
+            phase=upgrade-guarded-batch
+            outside_pilot() {
+              brew list --formula --versions |
+                sed -E '/^(brotli|jq|lz4|lzo|oniguruma|squashfs|xz|zstd)( |$)/d' |
+                LC_ALL=C sort
+            }
+            outside_pilot > overlay/outside-before.txt
+            # The isolated runner may fetch only the exact loopback bottles.
+            export http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
+            export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy"
+            export ALL_PROXY="$https_proxy" all_proxy="$https_proxy"
+            export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+            brew upgrade xz lz4 oniguruma zstd squashfs jq brotli 2>&1 | tee overlay/guarded-upgrade.log
+            outside_pilot > overlay/outside-after.txt
+            diff -u overlay/outside-before.txt overlay/outside-after.txt
+          else
+            # This deterministic old/new mix is CI-only. Do not disable
+            # installed-dependent safety checks for a migration.
+            phase=upgrade-libraries
+            brew upgrade xz lz4 oniguruma 2>&1 | tee overlay/phase-one.log
+            /usr/bin/python3 scripts/check-upgrade-kegs.py partial
+            test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.5.6'
+            smoke
+            phase=upgrade-dependents
+            brew upgrade zstd squashfs jq brotli 2>&1 | tee overlay/phase-two.log
+          fi
+          phase=verify-upgrade
           /usr/bin/python3 scripts/check-upgrade-kegs.py after
           test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.6.0'
           test "$(shasum -a 256 overlay/consumer | cut -d' ' -f1)" = "$consumer_sha"
@@ -192,6 +223,7 @@ jobs:
               for version in {old[name]["version"], new[name]["version"]}:
                   assert f"GET /{name}-{version}.arm64_monterey.bottle.tar.gz HTTP/1.1\" 200" in log, (name, version)
           PY
+          if [ "$PILOT_MODE" = guarded-batch ]; then exit 0; fi
           # Roll back to exact historical kegs without uninstalling the new ones.
           # This is an experimental relink test, not a production rollback tool.
           for recipe in baseline/recipes/*.rb; do
@@ -220,7 +252,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pilot-upgrade-evidence
+          name: pilot-upgrade-evidence-${{ matrix.mode }}
           path: |
             overlay/*.json
             overlay/*.log

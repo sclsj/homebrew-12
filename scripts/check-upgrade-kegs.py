@@ -25,7 +25,8 @@ def keg_for(name, version):
     return prefix / "Cellar" / name / version
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("phase", choices=("before", "partial", "after", "rollback", "restore"))
+parser.add_argument("phase", choices=("before", "partial", "observed-auto-dependents",
+                                     "after", "rollback", "restore"))
 parser.add_argument("--prefix", type=Path, default=Path("/opt/homebrew"),
                     help="Brew prefix to inspect; does not run or modify Brew")
 parser.add_argument("--baseline", type=Path, default=Path("baseline/expected.json"))
@@ -46,10 +47,16 @@ for name, pin in old.items():
     keg = keg_for(name, pin["version"])
     records[name] = snapshot(keg)
     changed = pin["version"] != new[name]["version"]
-    upgraded = changed and (phase in {"after", "restore"} or phase == "partial" and name in first)
+    upgraded = changed and (
+        phase in {"after", "restore"} or
+        (phase == "partial" and name in first) or
+        (phase == "observed-auto-dependents" and name != "brotli")
+    )
     selected = new[name]["version"] if upgraded else pin["version"]
     active = prefix / "opt" / name
-    require(active.resolve(strict=True) == keg_for(name, selected).resolve(strict=True),
+    target = keg_for(name, selected)
+    require(target.is_dir(), f"{name}: expected keg {selected} is missing")
+    require(active.is_symlink() and active.resolve() == target.resolve(),
             f"{name}: active link resolves to {active.resolve()}, expected {selected}")
     versions = {pin["version"], selected}
     if phase == "rollback" and changed:
