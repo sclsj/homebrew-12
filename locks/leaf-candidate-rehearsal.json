@@ -1,32 +1,35 @@
 {
   "schema": 1,
-  "run_id": 49879003813,
+  "run_id": 49883541934,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17035824226,
+    "id": 17038358063,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "33c24e61827b8687f7f4e5d535bbefc5c55c35f01f8a040b0321d045d6944fdd",
+    "sha256": "8c6d07957e6fdde26e1e2b330689d51705655147e69f960be8ffc74b75889bd1",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "html2text": {
-      "version": "2.4.0",
-      "url": "https://gitlab.com/-/project/48313341/uploads/8526650dd42218b3493ce7ca0a3eeb1e/html2text-2.4.0.tar.gz",
-      "sha256": "9d0a7174cacbb3f050b60facd8cba6e138944ec5020b16d1cee70cf91a59f132",
-      "recipe": "Formula/h/html2text.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "html2text-1-LICENSE.txt": "html2text-2.4.0/COPYING"
-      }
-    },
-    "retry": {
-      "version": "1.0.7",
-      "url": "https://github.com/minfrin/retry/releases/download/retry-1.0.7/retry-1.0.7.tar.bz2",
-      "sha256": "eb96b60244e09f407db9eb32cb9ad52361aaef4d19ca84817a6f88f577b60d6b",
-      "recipe": "Formula/r/retry.rb",
+    "pmccabe": {
+      "version": "2.9",
+      "url": "https://gitlab.com/pmccabe/pmccabe/-/archive/v2.9/pmccabe-v2.9.tar.bz2",
+      "sha256": "8b0e207c171bb3c8b9dcc226b85a8a8f1f87c98cc8e71e760a99c3058042ec48",
+      "recipe": "Formula/p/pmccabe.rb",
       "source_extension": "tar.bz2",
       "notices": {
-        "retry-1-LICENSE.txt": "retry-1.0.7/COPYING"
+        "pmccabe-1-LICENSE.txt": "pmccabe-v2.9/COPYING",
+        "pmccabe-2-LICENSE.txt": "pmccabe-v2.9/README"
+      }
+    },
+    "tofrodos": {
+      "version": "3.0.0",
+      "url": "https://github.com/ChristopherHeng/tofrodos/archive/refs/tags/3.0.0.tar.gz",
+      "sha256": "3c2e14a33d704b48cde344540095a09e696f6b7907169ae6f2ff78ab54ad6f8d",
+      "recipe": "Formula/t/tofrodos.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "tofrodos-1-LICENSE.txt": "tofrodos-3.0.0/COPYING-GPL2.txt",
+        "tofrodos-2-LICENSE.txt": "tofrodos-3.0.0/COPYING-GPL3.txt",
+        "tofrodos-3-LICENSE.txt": "tofrodos-3.0.0/README.md"
       }
     }
   }
