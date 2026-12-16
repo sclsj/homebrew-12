@@ -119,9 +119,12 @@ def check_archive(raw,spec):
     need(license_seen,"missing-exact-upstream-license")
 
 
-def identity(spec, env, host, *, build_proof=False):
+def identity(spec, env, host, *, build_proof=False, inventory_proof=False):
     need(not build_proof or spec == QBE,"unreviewed-fresh-build-scope")
     filename,branch=(BUILD_WORKFLOW,BUILD_BRANCH) if build_proof else (spec["workflow"],spec["branch"])
+    need(not inventory_proof or build_proof,"inventory-requires-unchanged-modern-build")
+    if inventory_proof:
+        filename,branch=(".github/workflows/monterey-qbe-fresh-bottle-inventory-proof.yml","refs/heads/dot/qbe-fresh-bottle-inventory-proof")
     workflow=f"{REPO}/{filename}@{branch}"
     sha_=env.get("GITHUB_SHA","")
     run=env.get("GITHUB_RUN_ID","");attempt=env.get("GITHUB_RUN_ATTEMPT","")
@@ -225,12 +228,13 @@ def main():
         parser.add_argument("--"+n,type=Path)
     parser.add_argument("--brew-path")
     parser.add_argument("--build-proof",action="store_true")
+    parser.add_argument("--inventory-proof",action="store_true")
     a=parser.parse_args()
     try:
         spec,lock_sha=scope(a.lock,a.scope)
         verify_recipe(regular(a.recipe,16_384),spec)
         host={("Linux","x86_64")} if a.mode=="source" else {("Darwin","arm64")}
-        run=identity(spec,os.environ,host,build_proof=a.build_proof)
+        run=identity(spec,os.environ,host,build_proof=a.build_proof,inventory_proof=a.inventory_proof)
         expected=provenance(spec,lock_sha,run)
         if a.mode=="source":
             need(a.transport.is_dir() and not a.transport.is_symlink() and

@@ -4,9 +4,17 @@ set -Eeuo pipefail
 umask 077
 phase=exact-host
 trap 'printf "::error title=QBE fresh build proof::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
-test "$#" -eq 2
+test "$#" -eq 3
 test "$GITHUB_ACTIONS/$RUNNER_ENVIRONMENT/$GITHUB_REPOSITORY" = true/github-hosted/sclsj/homebrew-12
-test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-reviewed-source-build-proof
+inventory=()
+case "$3" in
+  --build-proof) test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-reviewed-source-build-proof ;;
+  --inventory-proof)
+    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-bottle-inventory-proof
+    test "$GITHUB_RUN_ID" -gt 49873415316
+    inventory=(--inventory-proof) ;;
+  *) exit 1 ;;
+esac
 test "$GITHUB_RUN_ID" -gt 49867847478
 test "$1" = "$RUNNER_TEMP/qbe-hosted-source-replay-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 test "$HOMEBREW_CACHE" = "$(cd "$1/cache" && pwd -P)"
@@ -59,7 +67,7 @@ confirm_cache() {
   local selected
   selected="$(/usr/bin/sandbox-exec -p "$sandbox" "$brew" --cache --build-from-source homebrew/core/qbe)"
   test "$selected" = "$expected"
-  "$python" "$replay" before "${SCOPE[@]}" --brew-path "$selected"
+  "$python" "$replay" before "${SCOPE[@]}" ${inventory[@]+"${inventory[@]}"} --brew-path "$selected"
 }
 phase=denied-network-verify-source-before-build
 confirm_cache > "$work/pre-build-source.json"
@@ -84,7 +92,21 @@ test "$(grep -Fxc 'qbe 1.3' "$work/after.txt")" = 1
 diff -u "$work/before.txt" <(grep -vxF 'qbe 1.3' "$work/after.txt") > "$work/collateral.diff"
 phase=proof-only-original-ephemeral-bottle-and-modern-repour-hashes
 "$python" "$verify" outcome --lock "$lock" --results "$work/results" --receipt "$receipt" \
-  --work "$work" --cache "$HOMEBREW_CACHE" --recipe "$recipe" --source-lock "$source_lock" > "$work/fresh-proof.json"
+  --work "$work" --cache "$HOMEBREW_CACHE" --recipe "$recipe" --source-lock "$source_lock" ${inventory[@]+"${inventory[@]}"} > "$work/fresh-proof.json"
 digest="$(shasum -a 256 "$work/fresh-proof.json" | cut -d ' ' -f 1)"
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
 printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+if [ "$3" = --inventory-proof ]; then
+  phase=inventory-only-no-retention
+  "$python" "$repo/tests/test-check-qbe-fresh-inventory.py" -v
+  "$python" "$repo/scripts/check-qbe-fresh-inventory.py" --work "$work" --cache "$HOMEBREW_CACHE" > "$work/inventory-proof.json"
+  enum="$(jq -er .cellar "$work/inventory-proof.json")"
+  state="$(jq -er .state "$work/inventory-proof.json")"
+  counts="$(jq -er '[.counts.arm64,.counts["exact-recipe"],.counts["exact-license"],.counts["exact-readme"],
+     .counts["build-receipt"],.counts["sbom-shaped"],.counts.unknown,.unknown_directory_count]|join("-")' "$work/inventory-proof.json")"
+  hash="$(shasum -a 256 "$work/inventory-proof.json" | cut -d ' ' -f 1)"
+  [[ "$hash" =~ ^[a-f0-9]{64}$ && "$counts" =~ ^[0-9]{1,2}(-[0-9]{1,2}){7}$ ]]
+  [[ "$enum" =~ ^(any|skip|fixed)$ && "$state" =~ ^(expected-minimal-shape-metadata-review-required|observed-shape-review-required)$ ]]
+  printf 'cellar=%s\nstate=%s\ncounts=%s\ninventory=%s\n' "$enum" "$state" "$counts" "$hash" >> "$GITHUB_OUTPUT"
+fi

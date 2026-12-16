@@ -8,12 +8,16 @@ test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
 mode=()
-case "$#" in
-  0) test "$GITHUB_REF" = refs/heads/dot/qbe-exact-source-replay ;;
-  1) test "$1" = --build-proof
-     test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-reviewed-source-build-proof
-     test "$GITHUB_RUN_ID" -gt 49867847478
-     mode=(--build-proof) ;;
+case "$#:$*" in
+  0:) test "$GITHUB_REF" = refs/heads/dot/qbe-exact-source-replay ;;
+  1:--build-proof)
+    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-reviewed-source-build-proof
+    test "$GITHUB_RUN_ID" -gt 49867847478
+    mode=(--build-proof) ;;
+  1:--inventory-proof)
+    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-bottle-inventory-proof
+    test "$GITHUB_RUN_ID" -gt 49873415316
+    mode=(--build-proof --inventory-proof) ;;
   *) exit 1 ;;
 esac
 test "$(/usr/bin/uname -m)" = arm64
@@ -84,7 +88,7 @@ phase=exact-same-run-source-transport-and-url-keyed-seed
 export HOMEBREW_CACHE="$(cd "$root/cache" && pwd -P)"
 export HOMEBREW_FAKE_MACOS=12.0 MACOSX_DEPLOYMENT_TARGET=12.0
 base=(--scope qbe --recipe "$recipe" --lock "$lock" --cache "$HOMEBREW_CACHE")
-if [ "$#" -eq 1 ]; then base+=(--build-proof); fi
+if [ "$#" -eq 1 ]; then base+=("${mode[@]}"); fi
 expected="$("$python" "$checker" seed "${base[@]}" --transport "$transfer")"
 
 phase=deny-network-named-brew-pre-cache
@@ -111,7 +115,7 @@ test ! -e /opt/homebrew/opt/qbe && test ! -L /opt/homebrew/opt/qbe
   --fetch-log "$root/fetch.log" > "$root/replay-proof.json"
 if [ "$#" -eq 1 ]; then
   phase=modern-batch-and-post-build-source-verification
-  /bin/bash "$GITHUB_WORKSPACE/scripts/hosted-qbe-fresh-source-build-proof.sh" "$root" "$expected"
+  /bin/bash "$GITHUB_WORKSPACE/scripts/hosted-qbe-fresh-source-build-proof.sh" "$root" "$expected" "$1"
   exit 0
 fi
 digest="$(shasum -a 256 "$root/replay-proof.json" | cut -d ' ' -f 1)"

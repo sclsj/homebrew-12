@@ -110,10 +110,10 @@ def outcome(folder,receipt):
             "publication_admitted":False,"monterey_abi_verified":False,"native_runtime_verified":False}
 
 
-def source_chain(work, cache, recipe, source_lock):
+def source_chain(work, cache, recipe, source_lock, *, inventory_proof=False):
     selected, lock_sha = source.scope(source_lock, "qbe")
     source.verify_recipe(source.regular(recipe, 16_384), selected)
-    identity = source.identity(selected, os.environ, {("Darwin", "arm64")}, build_proof=True)
+    identity = source.identity(selected, os.environ, {("Darwin", "arm64")}, build_proof=True, inventory_proof=inventory_proof)
     need(identity["run_id"] > 49867847478, "not-a-fresh-hosted-build")
     binding = source.provenance(selected, lock_sha, identity)
     target = str(source.cache_path(cache, selected))
@@ -136,6 +136,7 @@ def main():
     ap.add_argument("--lock",type=Path,required=True)
     for name in ("plan","results","receipt","work","cache","recipe","source-lock"):
         ap.add_argument("--"+name,type=Path)
+    ap.add_argument("--inventory-proof",action="store_true")
     a=ap.parse_args()
     try:
         need(read(a.lock)==REVIEW,"unexpected-source-review-lock")
@@ -143,7 +144,7 @@ def main():
             validate_plan(read(a.plan))
         elif a.mode=="outcome":
             proof=outcome(a.results,a.receipt)
-            proof.update(source_chain(a.work,a.cache,a.recipe,a.source_lock))
+            proof.update(source_chain(a.work,a.cache,a.recipe,a.source_lock,inventory_proof=a.inventory_proof))
             proof["fresh_modern_unchanged_batch_passed"]=True
             proof["cohort_lock_sha256"]=hashlib.sha256(bounded_read(a.lock,16_384)).hexdigest()
             print(json.dumps(proof,sort_keys=True))
