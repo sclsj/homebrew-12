@@ -68,26 +68,13 @@ jobs:
           (cd release-assets && sha256sum --strict -c SHA256SUMS)
           phase=exact-fixed-policy
           python3 - <<'PY'
-          from pathlib import Path
-          import importlib.util,json
-          p=Path("release-assets")
-          s=importlib.util.spec_from_file_location("package", "scripts/package-fixed-chibi-scheme.py")
-          m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
-          manifest=json.loads((p/"manifest.json").read_text())
-          assert manifest["schema"]==1 and manifest["status"]=="ci-only-candidate-layout" and manifest["target"]=="arm64_monterey"
-          assert manifest["run_id"]==49847607135 and manifest["release_root_url"]==m.ROOT and manifest["verification"]==m.verification()
-          assert manifest["external_dependencies"]=={} and set(manifest["bottles"])=={"chibi-scheme"}
-          assert set(q.name for q in p.iterdir())==m.CANDIDATE_ASSET_FILENAMES
-          row=manifest["bottles"]["chibi-scheme"]
-          assert row["version"]=="0.12" and row["dependencies"]=={} and row["bottle_constraints"]==m.CONSTRAINTS
-          assert row["filename"]==m.BOTTLE and row["sha256"]==m.proof.APPROVED["archive_sha256"]
-          assert row["source_recipe_sha256"]==m.c.RECIPE_SHA
-          for file,sha in ((m.BOTTLE,row["sha256"]),(m.SOURCE,m.c.SOURCE_SHA),(m.NOTICE,m.c.COPYING_SHA),
-                           (m.ORIGINAL_RECIPE,m.c.RECIPE_SHA),(m.TESTED_RECIPE,row["hosted_tested_recipe_sha256"]),
-                           (m.RELEASE_RECIPE,row["release_recipe_sha256"])):
-              m.proof.plain(p/file,sha)
-          assert m.recipe_route((p/m.ORIGINAL_RECIPE).read_bytes(),(p/m.TESTED_RECIPE).read_bytes())==(p/m.RELEASE_RECIPE).read_bytes()
-          anchors=json.loads((p/m.PROOF_DIGESTS).read_text())
-          assert anchors["anchors"]==m.RUNS and anchors["legacy_location_eligibility"]==m.CONTROLS
-          assert anchors["original_brew_metadata_sha256"]==m.proof.APPROVED["metadata_sha256"]
+          import traceback
+          try:
+              exec(compile("from pathlib import Path\nimport importlib.util,json\np=Path(\"release-assets\")\ns=importlib.util.spec_from_file_location(\"package\", \"scripts/package-fixed-chibi-scheme.py\")\nm=importlib.util.module_from_spec(s);s.loader.exec_module(m)\nmanifest=json.loads((p/\"manifest.json\").read_text())\nassert manifest[\"schema\"]==1 and manifest[\"status\"]==\"ci-only-candidate-layout\" and manifest[\"target\"]==\"arm64_monterey\"\nassert manifest[\"run_id\"]==49847607135 and manifest[\"release_root_url\"]==m.ROOT and manifest[\"verification\"]==m.verification()\nassert manifest[\"external_dependencies\"]=={} and set(manifest[\"bottles\"])=={\"chibi-scheme\"}\nassert set(q.name for q in p.iterdir())==m.CANDIDATE_ASSET_FILENAMES\nrow=manifest[\"bottles\"][\"chibi-scheme\"]\nassert row[\"version\"]==\"0.12\" and row[\"dependencies\"]=={} and row[\"bottle_constraints\"]==m.CONSTRAINTS\nassert row[\"filename\"]==m.BOTTLE and row[\"sha256\"]==m.proof.APPROVED[\"archive_sha256\"]\nassert row[\"source_recipe_sha256\"]==m.c.RECIPE_SHA\nfor file,sha in ((m.BOTTLE,row[\"sha256\"]),(m.SOURCE,m.c.SOURCE_SHA),(m.NOTICE,m.c.COPYING_SHA),\n                 (m.ORIGINAL_RECIPE,m.c.RECIPE_SHA),(m.TESTED_RECIPE,row[\"hosted_tested_recipe_sha256\"]),\n                 (m.RELEASE_RECIPE,row[\"release_recipe_sha256\"])):\n    m.proof.plain(p/file,sha)\nassert m.recipe_route((p/m.ORIGINAL_RECIPE).read_bytes(),(p/m.TESTED_RECIPE).read_bytes())==(p/m.RELEASE_RECIPE).read_bytes()\nanchors=json.loads((p/m.PROOF_DIGESTS).read_text())\nassert anchors[\"anchors\"]==m.RUNS and anchors[\"legacy_location_eligibility\"]==m.CONTROLS\nassert anchors[\"original_brew_metadata_sha256\"]==m.proof.APPROVED[\"metadata_sha256\"]\n", "pinned-fixed-invariants", "exec"), {})
+          except Exception as error:
+              lines=[item.lineno for item in traceback.extract_tb(error.__traceback__) if item.filename=="pinned-fixed-invariants"]
+              kind=type(error).__name__ if type(error).__name__ in {"AssertionError","ValueError","KeyError","AttributeError","ModuleNotFoundError","TypeError","FileNotFoundError"} else "OtherError"
+              print("::error title=Chibi pinned invariant index::"+str(lines[-1] if lines else 0)+"/"+kind)
+              raise SystemExit(1)
+          
           PY
