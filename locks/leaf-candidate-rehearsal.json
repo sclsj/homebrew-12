@@ -1,38 +1,34 @@
 {
   "schema": 1,
-  "run_id": 49918250308,
+  "run_id": 49919258239,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": {
-    "libstatgrab": {
-      "recipe": "Formula/lib/libstatgrab.rb",
-      "version": "0.92.2",
-      "url": "https://github.com/libstatgrab/libstatgrab/releases/download/LIBSTATGRAB_0_92_2/libstatgrab-0.92.2.tar.gz",
-      "sha256": "ff559fcd4da75a4023af986c02c52ad51d4b68ae83fc0c8c461026126a8ebefa",
+    "multitime": {
+      "recipe": "Formula/m/multitime.rb",
+      "version": "1.5",
+      "url": "https://github.com/ltratt/multitime/archive/refs/tags/multitime-1.5.tar.gz",
+      "sha256": "4cef12f00ab0f77a2dcc1dcd2838319cdc125afe3fbf27edcc7b809388b1fa78",
       "source_extension": "tar.gz",
       "notices": {
-        "libstatgrab-COPYING.txt": "libstatgrab-0.92.2/COPYING",
-        "libstatgrab-COPYING-LGPL.txt": "libstatgrab-0.92.2/COPYING.LGPL",
-        "libstatgrab-AUTHORS.txt": "libstatgrab-0.92.2/AUTHORS",
-        "libstatgrab-cli-notice-source.txt": "libstatgrab-0.92.2/src/statgrab/statgrab.c",
-        "libstatgrab-library-notice-source.txt": "libstatgrab-0.92.2/src/libstatgrab/user_stats.c"
+        "multitime-LICENSE.txt": "multitime-multitime-1.5/LICENSE"
       }
     },
-    "b43-fwcutter": {
-      "recipe": "Formula/b/b43-fwcutter.rb",
-      "version": "021",
-      "url": "https://bues.ch/b43/fwcutter/b43-fwcutter-021.tar.xz",
-      "sha256": "c21e0ccf0d15e668ade31fe4d4c424ef6be006b85f63603b6f965f4c5a6f3121",
-      "source_extension": "tar.xz",
+    "genext2fs": {
+      "recipe": "Formula/g/genext2fs.rb",
+      "version": "1.6.3",
+      "url": "https://github.com/bestouff/genext2fs/archive/refs/tags/v1.6.3.tar.gz",
+      "sha256": "e3503a5bae3fd4b5b2c2d4f49b5b7f8d08e7accb20ab28c0f9647389b2c8a079",
+      "source_extension": "tar.gz",
       "notices": {
-        "b43-fwcutter-COPYING.txt": "b43-fwcutter-021/COPYING",
-        "b43-fwcutter-contributor-notice-source.txt": "b43-fwcutter-021/fwcutter.c",
-        "b43-fwcutter-md5-notice-source.txt": "b43-fwcutter-021/md5.c"
+        "genext2fs-COPYING.txt": "genext2fs-1.6.3/COPYING",
+        "genext2fs-copyright.txt": "genext2fs-1.6.3/debian/copyright",
+        "genext2fs-copyright-source.txt": "genext2fs-1.6.3/genext2fs.c"
       }
     }
   },
   "ci_artifact": {
-    "id": 17053798441,
-    "sha256": "97c599c48f6b1404cc433ac7f0902cf6fd3e6b5e65da7f62f0c87f93a3512e31",
+    "id": 17053614803,
+    "sha256": "7fc551f78ff2ecc42cecbf75ce8a19ec1735e9a2207d54b86cbb9d7f76287604",
     "name": "monterey-closed-cohort-evidence",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   }
