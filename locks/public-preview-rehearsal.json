@@ -2,20 +2,20 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49803756297",
-  "core_sha": "acaccbd0697934b3c6b66032daf7a99b73e06e78",
-  "baseline": "aac8d380e47b5ab908ef2cf44e002c1f89324758",
+  "core_ref": "monterey-arm64-ci-preview-49811567623",
+  "core_sha": "def1da118a4b8c8b0ead0a368cb3c199ac5372f9",
+  "baseline": "acaccbd0697934b3c6b66032daf7a99b73e06e78",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49803756297",
-      "manifest_sha256": "c4c2a44c6153fa0f2df8410dee9ee5e79e8631c436777c312527d3d8fca8d603",
+      "tag": "monterey-arm64-batch-49811567623",
+      "manifest_sha256": "7b077ce6e57de4eec9391d1e47e6d54b8be586dc1eae8485dc03ee4931135117",
       "recipes": {
-        "expat": "Formula/e/expat.rb",
-        "gmp": "Formula/g/gmp.rb",
-        "libtasn1": "Formula/lib/libtasn1.rb",
-        "nettle": "Formula/n/nettle.rb",
-        "utf8proc": "Formula/u/utf8proc.rb"
+        "diffutils": "Formula/d/diffutils.rb",
+        "findutils": "Formula/f/findutils.rb",
+        "gdbm": "Formula/g/gdbm.rb",
+        "gnu-sed": "Formula/g/gnu-sed.rb",
+        "m4": "Formula/m/m4.rb"
       }
     }
   ]

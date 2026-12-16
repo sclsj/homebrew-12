@@ -6,45 +6,45 @@
   "official_dependencies": {},
   "reviewed_system_build_tools": {},
   "roots": [
-    "diffutils",
-    "findutils",
-    "gdbm",
-    "gnu-sed",
-    "m4"
+    "bzip2",
+    "dos2unix",
+    "entr",
+    "gperf",
+    "libpipeline"
   ],
   "formulas": {
-    "diffutils": {
-      "path": "Formula/d/diffutils.rb",
-      "sha256": "6151eba0358a68f78d4e1479ff34ab33dc0a952dbac91c7de7c13b01d59fd05f",
-      "version": "3.12",
+    "bzip2": {
+      "path": "Formula/b/bzip2.rb",
+      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
+      "version": "1.0.8",
       "dependencies": [],
       "host_tools": []
     },
-    "findutils": {
-      "path": "Formula/f/findutils.rb",
-      "sha256": "e2b75342c53bf379cf3f0b7796fd58b158e4ff267b8a59244915a91ae4e5ed20",
-      "version": "4.11.0",
+    "dos2unix": {
+      "path": "Formula/d/dos2unix.rb",
+      "sha256": "12c704bb9ff3ac332e8a042b94f5a18c3a49ecc39c7a23181e73592157a91fe1",
+      "version": "7.5.8",
       "dependencies": [],
       "host_tools": []
     },
-    "gdbm": {
-      "path": "Formula/g/gdbm.rb",
-      "sha256": "c3cc6ab5dfb07680f0f4e82065b2a621f9e8d72c9ceca2c95a1218d4dd136baf",
-      "version": "1.26",
+    "entr": {
+      "path": "Formula/e/entr.rb",
+      "sha256": "5225302db41b665e4533f833b7a675e702c8abe00c5a6744d4695f0c2df2a8ea",
+      "version": "5.9",
       "dependencies": [],
       "host_tools": []
     },
-    "gnu-sed": {
-      "path": "Formula/g/gnu-sed.rb",
-      "sha256": "e56d301509f66a49cfe0b1aa9cf2067b60da1c5288e16e172346ad990d97814f",
-      "version": "4.10",
+    "gperf": {
+      "path": "Formula/g/gperf.rb",
+      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
+      "version": "3.3",
       "dependencies": [],
       "host_tools": []
     },
-    "m4": {
-      "path": "Formula/m/m4.rb",
-      "sha256": "f46698c7e3e72ae1341f0eb82adb62285aff35f53925e1dbc2a0ea931ea1092b",
-      "version": "1.4.21",
+    "libpipeline": {
+      "path": "Formula/lib/libpipeline.rb",
+      "sha256": "964bc48e2369cb6bece5dbe6ec2057ebbbf19b498a55ee506898035088ab5c5f",
+      "version": "1.5.8",
       "dependencies": [],
       "host_tools": []
     }
