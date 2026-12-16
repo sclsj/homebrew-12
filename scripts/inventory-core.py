@@ -19,7 +19,7 @@ def inventory(repo, revision):
     for path in paths:
         if not path.endswith(".rb"):
             continue
-        if not re.fullmatch(r"Formula/[a-z0-9]/[a-z0-9][a-z0-9+_.@-]*\.rb", path):
+        if not re.fullmatch(r"Formula/(?:[a-z0-9]+/)+[a-z0-9][a-z0-9+_.@-]*\.rb", path):
             raise ValueError(f"Unknown formula tree layout: {path}")
         entries.append({"formula": Path(path).stem, "path": path})
     names = {entry["formula"] for entry in entries}

@@ -22,3 +22,14 @@ jobs:
         run: |
           set -euo pipefail
           for suite in tests/test-*.py; do python3 "$suite" -v; done
+
+  toolchain-fixtures:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Link and audit positive and deliberately incompatible ARM64 fixtures
+        shell: bash
+        run: bash tests/monterey-toolchain-fixtures.sh

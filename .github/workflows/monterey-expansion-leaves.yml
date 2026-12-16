@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/monterey-expansion-leaves.yml'
       - 'locks/expansion-leaves.json'
+      - 'scripts/inventory-core.py'
   workflow_dispatch:
 permissions:
   contents: read
