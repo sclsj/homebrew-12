@@ -1,0 +1,38 @@
+name: Verify same-process exact libedit Apple-loader identity on a hosted runner
+on:
+  push:
+    branches: [dot/monterey-libedit-runtime-witness]
+    paths: ['.github/workflows/monterey-libedit-runtime-witness.yml', 'scripts/hosted-libedit-runtime-witness.sh']
+permissions:
+  contents: read
+jobs:
+  witness:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-runtime-witness'
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.proof.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: proof
+        name: Repeat exact source build/pour/test and observe the actual bound libedit provider
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: /bin/bash scripts/hosted-libedit-runtime-witness.sh
+  checkpoint:
+    needs: witness
+    if: needs.witness.result == 'success'
+    name: Libedit same-process hosted witness SHA ${{ needs.witness.outputs.digest }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check exact immutable digest format only
+        shell: bash
+        env:
+          DIGEST: ${{ needs.witness.outputs.digest }}
+        run: '[[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]'
