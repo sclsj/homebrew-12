@@ -7,6 +7,8 @@ on:
       - '.github/workflows/pilot-upgrade.yml'
       - 'scripts/prepare-upgrade-baseline.py'
       - 'scripts/check-upgrade-kegs.py'
+      - 'tests/test-upgrade-kegs.py'
+      - 'tests/legacy-abi-consumer.c'
       - 'scripts/pilot-switch-kegs.rb'
 permissions:
   contents: read
@@ -61,6 +63,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          /usr/bin/python3 tests/test-upgrade-kegs.py -v
           test "$(uname -m)" = arm64
           test "$(brew --prefix)" = /opt/homebrew
           core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
@@ -137,30 +140,7 @@ jobs:
           /usr/bin/python3 scripts/check-upgrade-kegs.py before
           # Compile a consumer against the historical headers and opt-path
           # dylibs. It will not be recompiled after upgrading either library.
-          cat > overlay/consumer.c <<'C'
-          #include <stdio.h>
-          #include <string.h>
-          #include <lzma.h>
-          #include <zstd.h>
-          int main(void) {
-            const char input[] = "historical ABI consumer";
-            unsigned char packed[1024], result[1024];
-            size_t n = ZSTD_compress(packed, sizeof packed, input, sizeof input, 1);
-            if (ZSTD_isError(n)) return 1;
-            size_t m = ZSTD_decompress(result, sizeof result, packed, n);
-            if (m != sizeof input || memcmp(input, result, m)) return 2;
-            size_t out = 0, in = 0, decoded = 0;
-            uint64_t limit = UINT64_MAX;
-            if (lzma_easy_buffer_encode(1, LZMA_CHECK_CRC64, NULL,
-                (const unsigned char *)input, sizeof input, packed, &out, sizeof packed) != LZMA_OK) return 3;
-            if (lzma_stream_buffer_decode(&limit, 0, NULL, packed, &in, out,
-                result, &decoded, sizeof result) != LZMA_OK) return 4;
-            if (decoded != sizeof input || memcmp(input, result, decoded)) return 5;
-            printf("XZ %s; Zstd %s\n", lzma_version_string(), ZSTD_versionString());
-            return 0;
-          }
-          C
-          xcrun clang -mmacosx-version-min=12.0 overlay/consumer.c \
+          xcrun clang -mmacosx-version-min=12.0 tests/legacy-abi-consumer.c \
             -I/opt/homebrew/opt/xz/include -I/opt/homebrew/opt/zstd/include \
             -L/opt/homebrew/opt/xz/lib -L/opt/homebrew/opt/zstd/lib \
             -llzma -lzstd -o overlay/consumer

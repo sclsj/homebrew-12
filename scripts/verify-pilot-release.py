@@ -4,7 +4,9 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -73,6 +75,7 @@ def verify(layout, locks):
     assets = layout / "assets"
     recipes = layout / "core"
     asset_files, recipe_files = files_in(assets), files_in(recipes)
+    require(all(p.is_file() for p in assets.iterdir()), "Assets directory must be flat")
     manifest = read_json(assets / "manifest.json")
     require(set(pins) == set(manifest["bottles"]), "Manifest closure differs from locks")
     for key, value in {
@@ -142,12 +145,34 @@ def verify(layout, locks):
             "manifest_sha256": sha256(assets / "manifest.json")}
 
 
+def verify_public_assets(assets, root_url):
+    """Read back public release downloads, without a GitHub credential."""
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory) / "download"
+        for local in sorted(assets.iterdir()):
+            subprocess.run([
+                "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error",
+                "--location", "--max-redirs", "5", "--proto", "=https",
+                "--proto-redir", "=https", "--connect-timeout", "15", "--max-time", "90",
+                "--max-filesize", str(local.stat().st_size),
+                "--output", str(target), f"{root_url}/{local.name}",
+            ], check=True)
+            require(sha256(target) == sha256(local), f"Public bytes differ for {local.name}")
+            target.unlink()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("layout", type=Path)
     parser.add_argument("--locks", type=Path, default=Path(__file__).resolve().parents[1] / "locks")
+    parser.add_argument("--readback", action="store_true",
+                        help="Also GET and verify each public HTTPS release asset; read-only")
     args = parser.parse_args()
     try:
-        print(json.dumps(verify(args.layout, args.locks), indent=2, sort_keys=True))
-    except (OSError, ValueError, KeyError, TypeError) as err:
+        proof = verify(args.layout, args.locks)
+        if args.readback:
+            verify_public_assets(args.layout / "assets", proof["release_root_url"])
+            proof["public_https_assets_verified"] = True
+        print(json.dumps(proof, indent=2, sort_keys=True))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as err:
         sys.exit(f"Release verification failed: {err}")

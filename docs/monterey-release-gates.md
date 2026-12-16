@@ -1,0 +1,16 @@
+# Monterey eight-bottle pilot: release gates
+
+The current lock is an eight-package pilot, not a replacement for all of Homebrew core. Keep the upstream-tracking fork's `main` and the historical baseline intact.
+
+## Evidence
+
+- [Hosted CI](https://github.com/sclsj/homebrew-12/actions/runs/49750237181) verified the ordinary install, receipts and functional tests on macOS 15 with Brew targeting Monterey. [Separate hosted CI](https://github.com/sclsj/homebrew-12/actions/runs/49749999050) verified two-phase upgrade and exact-keg relink/restore in a disposable runner. Neither is native evidence.
+- A December 16 local test report records all eight exact bottles from Actions artifact **16976342519** passing on real macOS **12.6.7 (21G651) ARM64**, published Brew **4.4.17**. It reports verifying the ZIP SHA-256 `13379593488398067994b82a09456221267ac529c516240397c3596a2f309d64`, the independent bottle pins, the receipts, relocation, Mach-O code signatures, loaded-library paths and functional smoke tests, with no source fallback or DYLD path override.
+- That test used a separate **non-default prefix** on the host and loopback HTTP. It is not evidence for the live standard-prefix upgrade, the modified local Brew, general reverse-dependency compatibility, rollback of existing local kegs, or public HTTPS delivery. Independently built artifacts must not inherit that pass unless every pinned bottle hash matches.
+
+## Prepublication checks
+
+1. Use a green `pilot-legacy.yml` run. It exports the tested GitHub-release filename layout; a separate Linux job downloads the workflow artifact and independently verifies bytes, recipe metadata, and the pinned closure. The preview patch changes exactly eight formula paths against historical core, and CI checks that applying it reproduces the recorded Git tree. These jobs have no contents-write permissions and publish nothing.
+2. Keep automated preparation and public exposure separate. Do the scoped [native upgrade test](native-monterey-upgrade.md). Verify the exact intended migration context, including a disposable standard-prefix environment if claiming standard-prefix coverage, before changing the daily installation. Approve the tag and the separate core branch explicitly; do not replace a different asset under the same release name or modify either repository's `main`.
+3. Upon explicit publication approval, publish the eight exact archive files, `SHA256SUMS`, and `manifest.json` at the manifest release URL. Read back the public bytes **before** making the core overlay available. From the builder checkout, run `python3 scripts/verify-pilot-release.py /path/to/release-layout --readback`. This requires successful anonymous HTTPS GETs and byte-for-byte checks against the verified local layout; it never creates a release. A 404, redirect downgrade or mismatch blocks promotion.
+4. Apply the reviewed patch only on a new core branch whose parent is the locked historical core commit; compare the Git tree to the CI result. Use an independent clean Brew install against that branch and the actual HTTPS URLs, and confirm bottle receipts and functional tests. Document that an experimental branch is not a safe blanket upgrade for unrelated kegs. Leave cleanup disabled in the scoped tests; do not bypass dependent safety checks on the daily machine.

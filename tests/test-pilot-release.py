@@ -3,6 +3,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
@@ -105,6 +106,30 @@ class ReleaseTest(unittest.TestCase):
         (self.assets / "extra").symlink_to("manifest.json")
         with self.assertRaisesRegex(ValueError, "symlink"):
             self.check()
+
+    def test_readback_disallows_http_redirects_and_checks_each_asset(self):
+        seen = set()
+
+        def download(cmd, check):
+            self.assertTrue(check)
+            self.assertEqual(cmd[cmd.index("--proto-redir") + 1], "=https")
+            self.assertNotIn("--header", cmd)
+            self.assertTrue(cmd[-1].startswith(self.url + "/"))
+            asset = cmd[-1].rsplit("/", 1)[-1]
+            seen.add(asset)
+            Path(cmd[cmd.index("--output") + 1]).write_bytes((self.assets / asset).read_bytes())
+
+        with patch.object(release.subprocess, "run", side_effect=download):
+            release.verify_public_assets(self.assets, self.url)
+        self.assertEqual(seen, {p.name for p in self.assets.iterdir()})
+
+    def test_readback_fails_for_different_bytes(self):
+        def download(cmd, check):
+            Path(cmd[cmd.index("--output") + 1]).write_bytes(b"wrong bytes")
+
+        with patch.object(release.subprocess, "run", side_effect=download):
+            with self.assertRaisesRegex(ValueError, "Public bytes differ"):
+                release.verify_public_assets(self.assets, self.url)
 
     def test_duplicate_manifest_field(self):
         text = (self.assets / "manifest.json").read_text()
