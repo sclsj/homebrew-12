@@ -15,6 +15,12 @@ case "$GITHUB_REF" in
     platform=mac
     test "$(/usr/bin/uname -m)" = arm64
     test "$(/usr/bin/sw_vers -productVersion | cut -d . -f 1)" = 15 ;;
+  refs/heads/dot/monterey-libusb-two-root-candidate-inventory)
+    workflow=monterey-libusb-two-root-candidate-inventory.yml
+    platform=mac
+    test "$(/usr/bin/uname -m)" = arm64
+    test "$(/usr/bin/sw_vers -productVersion | cut -d . -f 1)" = 15
+    test "$GITHUB_RUN_ID" -gt 49881762912 ;;
   *) exit 1 ;;
 esac
 test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/$workflow@$GITHUB_REF"

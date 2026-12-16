@@ -5,8 +5,15 @@ umask 077
 phase=scope
 trap 'printf "::error title=libusb mixed modern proof::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
 test "$GITHUB_ACTIONS/$RUNNER_ENVIRONMENT/$GITHUB_REPOSITORY" = true/github-hosted/sclsj/homebrew-12
-test "$GITHUB_REF" = refs/heads/dot/monterey-libusb-two-root-mixed-proof
-test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/monterey-libusb-two-root-mixed-proof.yml@$GITHUB_REF"
+workflow=monterey-libusb-two-root-mixed-proof.yml
+case "$GITHUB_REF" in
+  refs/heads/dot/monterey-libusb-two-root-mixed-proof) ;;
+  refs/heads/dot/monterey-libusb-two-root-candidate-inventory)
+    workflow=monterey-libusb-two-root-candidate-inventory.yml
+    test "$GITHUB_RUN_ID" -gt 49881762912 ;;
+  *) exit 1 ;;
+esac
+test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/$workflow@$GITHUB_REF"
 test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
 test "$GITHUB_RUN_ID" -gt 49880854871
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -123,3 +130,16 @@ proof="$(printf 'libusb-two-root-modern-mixed-proof-v1\n%s\n%s\n%s\n%s\n%s\n' \
   /usr/bin/shasum -a 256 | cut -d ' ' -f 1)"
 [[ "$proof" =~ ^[a-f0-9]{64}$ ]]
 printf 'proof=%s\n' "$proof" >> "$GITHUB_OUTPUT"
+
+if [ "$workflow" = monterey-libusb-two-root-candidate-inventory.yml ]; then
+  phase=first-candidate-inventory-privacy-no-retention
+  "$python" "$repo/tests/test-libusb-two-root-candidate-inventory.py" -v
+  "$python" "$repo/scripts/check-libusb-two-root-candidate-inventory.py" --work "$work" --cache "$HOMEBREW_CACHE" \
+    --core "$core" > "$work/private-inventory.json"
+  summary="$(jq -er '[.decision,.dfu,.exo]|join(" ")' "$work/private-inventory.json")"
+  read -r decision dfu exo <<< "$summary"
+  [[ "$decision" =~ ^(reviewed|refused)$ && "$dfu" =~ ^[0-7]{5}$ && "$exo" =~ ^[0-7]{5}$ ]]
+  digest="$(sha "$work/private-inventory.json")"
+  [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+  printf 'decision=%s\ndfu=%s\nexo=%s\ninventory=%s\n' "$decision" "$dfu" "$exo" "$digest" >> "$GITHUB_OUTPUT"
+fi
