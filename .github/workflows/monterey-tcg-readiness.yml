@@ -1,0 +1,80 @@
+name: Probe ARM64 TCG firmware readiness without a macOS image
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths: ['.github/workflows/monterey-tcg-readiness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-negative-boot:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      QEMU_REV: b95dc452f7087ec21c9bb3787518a81aee53e62a
+      AMBROSIA_REV: db6aa658fef8f20097d6a24fe85536bfecfc15d8
+    steps:
+      - name: Build pinned open-source firmware and emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = aarch64
+          mkdir -p "$RUNNER_TEMP/tcg-probe/evidence"
+          cd "$RUNNER_TEMP/tcg-probe"
+          { uname -a; nproc; free -m; df -h .; } | tee evidence/runner.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential git ninja-build pkg-config python3-venv libglib2.0-dev libpixman-1-dev libgnutls28-dev libfdt-dev
+          fetch_pinned() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 "$2" "$3"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$3"
+          }
+          fetch_pinned qemu https://github.com/steelbrain/qemu-reims-vgpu.git "$QEMU_REV"
+          fetch_pinned ambrosia https://github.com/steelbrain/ambrosia.git "$AMBROSIA_REV"
+          printf '%s\n%s\n' "$QEMU_REV" "$AMBROSIA_REV" > evidence/source-revisions.txt
+          rustup toolchain install 1.99.1 --profile minimal --component llvm-tools,clippy,rustfmt --target aarch64-unknown-none
+          make -C ambrosia CARGO_FLAGS=--locked image 2>&1 | tee evidence/ambrosia-build.txt
+          mkdir qemu-build
+          cd qemu-build
+          ../qemu/configure --target-list=aarch64-softmmu --enable-tcg --enable-gnutls \
+            --disable-docs --disable-tools --disable-bsd-user --disable-linux-user \
+            --disable-gtk --disable-sdl --disable-slirp --disable-kvm --disable-reims-vgpu \
+            2>&1 | tee ../evidence/qemu-configure.txt
+          make -j3 qemu-system-aarch64 2>&1 | tee ../evidence/qemu-build.txt
+      - name: Require Ambrosia to reach its empty-media error under TCG
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/tcg-probe"
+          q=./qemu-build/qemu-system-aarch64
+          fw=./ambrosia/target/ambrosia.bin
+          sha256sum "$q" "$fw" > evidence/sha256.txt
+          "$q" -machine help > evidence/machines.txt
+          "$q" -accel help > evidence/accelerators.txt
+          grep -E '^vmapple[[:space:]]' evidence/machines.txt
+          grep -Fx tcg evidence/accelerators.txt
+          truncate -s 1M empty-aux.img
+          truncate -s 32M empty-root.img
+          rc=0
+          timeout -k 5s 25s "$q" -accel tcg,thread=multi -M vmapple,uuid=1 -m 3G -smp 2 \
+            -bios "$fw" -drive file=empty-aux.img,if=pflash,format=raw \
+            -drive file=empty-root.img,if=pflash,format=raw -display none -monitor none \
+            -serial file:evidence/serial.txt -nic none -no-reboot > evidence/qemu.txt 2>&1 || rc=$?
+          cat evidence/qemu.txt
+          test -f evidence/serial.txt
+          cat evidence/serial.txt
+          test "$rc" -eq 124
+          grep -F "can't read the boot objects:" evidence/serial.txt
+          if grep -F 'entering the kernel at' evidence/serial.txt; then exit 1; fi
+          printf '%s\n' 'Synthetic empty-media firmware probe only. No OS image, guest boot or compatibility evidence.' \
+            | tee evidence/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-tcg-negative-boot-evidence
+          path: ${{ runner.temp }}/tcg-probe/evidence/*.txt
+          retention-days: 7

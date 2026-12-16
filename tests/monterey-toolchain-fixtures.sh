@@ -25,6 +25,8 @@ for name in provider positive negative; do
 done
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains   -install_name /usr/lib/libMontereyFixture.dylib provider.o -syslibroot "$sdk" -lSystem -o libprovider.dylib
+python3 "$repo/scripts/check-monterey-imports.py" libprovider.dylib --emit-linked-provider > linked-provider.json
+jq -e '.status == "export_record_extracted" and .provider_record.install_name == "/usr/lib/libMontereyFixture.dylib" and (.provider_record.exports | index("_pilot_old") != null and index("_pilot_new") != null)' linked-provider.json
 for name in positive negative; do
   xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains     "$name.o" ./libprovider.dylib -syslibroot "$sdk" -lSystem -o "$name.dylib"
 done

@@ -248,5 +248,106 @@ class WeakBindTest(unittest.TestCase):
             weak_bind_structure(b"\x40_symbol\0\x70\0\xc0\xa1\x8d\x06\0\0")
 
 
+resolve_export = audit_module.resolve_export
+linked_provider_record = audit_module.linked_provider_record
+main = audit_module.main
+
+import contextlib
+import io
+import json
+import struct
+import sys
+import unittest
+from unittest.mock import patch
+
+class WholeReexportTest(unittest.TestCase):
+    def db(self):
+        def img(xs=(),alias=None,whole=()):
+            return {"complete":True,"exports":list(xs),"reexports":alias or {},
+                    "reexport_libraries":list(whole)}
+        return {
+            "/umbrella":img(["_direct"],{"_alias":{"library":"/first","symbol":"_renamed"}},
+                            ["/first","/second"]),
+            "/first":img(["_both","_renamed"],whole=["/transitive"]),
+            "/second":img(["_both","_second","_alias"]),
+            "/transitive":img(["_deep"]),
+        }
+
+    def test_ordered_umbrella_and_transitive_search(self):
+        db=self.db()
+        self.assertEqual(resolve_export(db,"/umbrella","_both")["library"],"/first")
+        self.assertEqual(resolve_export(db,"/umbrella","_second")["library"],"/second")
+        r=resolve_export(db,"/umbrella","_deep")
+        self.assertEqual([x["library"] for x in r["path"]],["/umbrella","/first","/transitive"])
+
+    def test_explicit_alias_precedes_umbrella_and_never_falls_back(self):
+        db=self.db()
+        r=resolve_export(db,"/umbrella","_alias")
+        self.assertEqual((r["library"],r["symbol"]),("/first","_renamed"))
+        db["/first"]["exports"].remove("_renamed")
+        self.assertIsNone(resolve_export(db,"/umbrella","_alias"))
+
+    def test_missing_first_map_may_shadow_later_map(self):
+        db=self.db()
+        del db["/first"]
+        with self.assertRaisesRegex(Unsupported,"missing complete provider"):
+            resolve_export(db,"/umbrella","_both")
+
+    def test_db_conflict_cycle_and_verified_absence(self):
+        db=self.db()
+        self.assertIsNone(resolve_export(db,"/umbrella","_missing"))
+        db["/transitive"]["reexport_libraries"].append("/umbrella")
+        with self.assertRaisesRegex(Unsupported,"cycle"):
+            resolve_export(db,"/umbrella","_missing")
+        db["/umbrella"]["exports"].append("_alias")
+        with self.assertRaisesRegex(Unsupported,"ambiguous"):
+            resolve_export(db,"/umbrella","_alias")
+
+    def provider(self,trie,extent=4096):
+        def load(op,path):
+            name=path.encode()+b"\0"
+            size=(len(name)+24+7)&~7
+            return struct.pack("<6I",op,size,24,0,0,0)+name.ljust(size-24,b"\0")
+        cmds=load(0xd,"/umbrella")+load(0xc,"/ordinary")+load(0x8000001f,"/transitive")
+        cmds+=struct.pack("<II16s4Q4I",0x19,72,b"__LINKEDIT",0x100001000,4096,
+                          4096,len(trie),1,1,0,0)
+        cmds+=struct.pack("<4I",0x80000033,16,extent,len(trie))
+        return (struct.pack("<8I",0xfeedfacf,ARM64,0,6,5,len(cmds),0x80,0)+cmds).ljust(4096,b"\0")+trie
+
+    def test_extract_alias_ordinal_counts_ordinary_loads_and_umbrella(self):
+        img=self.provider(b"\x00\x01_a\0\x06"+b"\x05\x08\x02_b\0\x00")
+        r=linked_provider_record(img)
+        self.assertEqual(r["reexport_libraries"],["/transitive"])
+        self.assertEqual(r["reexports"],{"_a":{"library":"/transitive","symbol":"_b"}})
+        self.assertEqual(r["install_name"],"/umbrella")
+        self.assertEqual(len(r["sha256"]),64)
+
+    def test_extract_bad_trie_extent_is_rejected(self):
+        with self.assertRaisesRegex(ValueError,"outside __LINKEDIT"):
+            linked_provider_record(self.provider(b"\0\0",extent=32))
+        with self.assertRaisesRegex(Unsupported,"no export trie"):
+            linked_provider_record(self.provider(b""))
+
+    def test_emit_provider_cli_has_distinct_evidence_status(self):
+        img=self.provider(b"\x00\x01_a\0\x06"+b"\x02\x00\x01\x00")
+        out=io.StringIO()
+        with patch.object(sys,"argv",["check-monterey-imports.py","x.dylib","--emit-linked-provider"]), \
+             patch.object(Path,"read_bytes",return_value=img), contextlib.redirect_stdout(out):
+            self.assertEqual(main(),0)
+        self.assertEqual(json.loads(out.getvalue())["status"],"export_record_extracted")
+
+    def test_import_audit_reports_terminal_and_keeps_original_ordinal(self):
+        db={"schema":1,"providers":{
+            "/usr/lib/libPilot.dylib":{"complete":True,"exports":[],
+                                      "reexport_libraries":["/usr/lib/libOther.dylib"]},
+            "/usr/lib/libOther.dylib":{"complete":True,"exports":["_whole"]}}}
+        r=audit(image(bind("_whole")),db)
+        self.assertEqual(r["status"],"pass_import_slice")
+        witness=r["verified_imports"][0]
+        self.assertEqual((witness["provider"],witness["ordinal"]),
+                         ("/usr/lib/libPilot.dylib",1))
+        self.assertEqual(witness["resolved_export"]["library"],"/usr/lib/libOther.dylib")
+
+
 if __name__ == "__main__":
     unittest.main()

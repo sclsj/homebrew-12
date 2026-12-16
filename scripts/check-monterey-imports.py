@@ -190,20 +190,58 @@ def parse(data):
         incomplete.append("both classic and chained import metadata present")
     return libs,sorted(set(imports)),sorted(encodings),incomplete
 
+def resolve_export(db, library, symbol, seen=None):
+    """Resolve a declared two-level export including ordered umbrella reexports.
+
+    An unknown earlier provider can shadow a later provider; fail closed
+    rather than reporting the later match. An explicit trie alias suppresses
+    image-wide fallback even when that alias has no match in its provider.
+    """
+    def norm_name(name):
+        if not isinstance(name,str) or not name or len(name)>16384 or "\0" in name:
+            raise Unsupported("invalid export or provider name")
+        return name
+
+    budget=[50000]
+    def walk(lib,sym,path):
+        norm_name(lib)
+        norm_name(sym)
+        pair=(lib,sym)
+        if pair in path:
+            raise Unsupported(f"re-export cycle for {lib}: {sym}")
+        if len(path)>=128 or not budget[0]:
+            raise Unsupported("re-export lookup exceeds traversal budget")
+        budget[0]-=1
+        previous=path+(pair,)
+        record=db.get(lib)
+        if not isinstance(record,dict) or record.get("complete") is not True:
+            raise Unsupported(f"missing complete provider record: {lib}")
+        exports=record.get("exports")
+        aliases=record.get("reexports",{})
+        umbrellas=record.get("reexport_libraries",[])
+        if (not isinstance(exports,(list,set,frozenset,tuple)) or
+            not isinstance(aliases,dict) or not isinstance(umbrellas,list)):
+            raise Unsupported(f"invalid export DB record: {lib}")
+        if sym in aliases:
+            if sym in exports:
+                raise Unsupported(f"ambiguous direct/aliased export declaration: {lib}: {sym}")
+            target=aliases[sym]
+            if not isinstance(target,dict) or "library" not in target:
+                raise Unsupported(f"invalid explicit re-export declaration: {lib}: {sym}")
+            return walk(target["library"],target.get("symbol",sym),previous)
+        if sym in exports:
+            return {"library":lib,"symbol":sym,"path":[{"library":a,"symbol":b} for a,b in previous]}
+        for target in umbrellas:
+            match=walk(target,sym,previous)
+            if match is not None:
+                return match
+        return None
+
+    return walk(library,symbol,tuple(seen or ()))
+
 def has_export(db, library, symbol, seen=None):
-    seen=set() if seen is None else seen
-    pair=(library,symbol)
-    if pair in seen:
-        raise Unsupported(f"re-export cycle for {library}: {symbol}")
-    image=db.get(library)
-    if image is None or image.get("complete") is not True:
-        raise Unsupported(f"missing complete provider record: {library}")
-    if symbol in image["exports"]:
-        return True
-    if symbol in image.get("reexports",{}):
-        target=image["reexports"][symbol]
-        return has_export(db,target["library"],target.get("symbol",symbol),seen|{pair})
-    return False
+    """Compatibility wrapper for code that only needs existence."""
+    return resolve_export(db,library,symbol,seen) is not None
 
 def audit(data,database):
     require(database.get("schema")==1 and isinstance(database.get("providers"),dict),
@@ -225,7 +263,7 @@ def audit(data,database):
             continue
         lib=libs[ordinal-1]
         try:
-            found=has_export(providers,lib,symbol)
+            found=resolve_export(providers,lib,symbol)
         except Unsupported as exc:
             incomplete.append(str(exc))
             continue
@@ -233,7 +271,7 @@ def audit(data,database):
             msg=f"{lib}: {symbol}"
             (weak_missing if weak else errors).append(msg)
         else:
-            verified.append({"ordinal":ordinal,"provider":lib,"symbol":symbol,"weak":weak})
+            verified.append({"ordinal":ordinal,"provider":lib,"symbol":symbol,"weak":weak, "resolved_export":found})
     return {"status":"fail" if errors else ("unverified" if incomplete else "pass_import_slice"),
             "encodings":encodings,"provider_loads":libs,"import_count":len(imports),
             "verified_imports":verified,
@@ -557,19 +595,89 @@ def weak_bind_structure_image(image):
     return weak_bind_structure(take(image,off,size),parts,i)
 
 
+def linked_provider_record(data):
+    """Collect one standalone ARM64 dylib's on-disk export trie and aliases.
+
+    Does not unpack the dyld shared cache or infer filesystem install-name
+    resolution. A trusted measured inventory must still map paths/providers.
+    """
+    from hashlib import sha256
+    magic,cpu,sub,kind,n,span,flags,_=fields("<8I",data)
+    if magic!=0xfeedfacf or cpu!=ARM64 or sub&0xffffff not in (0,1) or kind!=6 or not flags&0x80:
+        raise Unsupported("provider extraction requires a thin non-arm64e two-level ARM64 dylib")
+    cmds=take(data,32,span)
+    p=0
+    lib_id=None
+    dependencies=[]
+    umbrella=[]
+    linkedit=[]
+    attempts=set()
+    for _ in range(n):
+        cmd,size=fields("<II",cmds,p)
+        require(size>=8 and size%8==0,"invalid export-provider load command")
+        c=take(cmds,p,size)
+        p+=size
+        if cmd in LD or cmd==0xd:
+            off,=fields("<I",c,8)
+            require(off>=24,"invalid dylib path offset")
+            path=cstr(c,off)[0]
+            if cmd==0xd:
+                require(lib_id is None,"multiple LC_ID_DYLIB records")
+                lib_id=path
+            else:
+                dependencies.append(path)
+                if cmd==0x8000001f:
+                    umbrella.append(path)
+        elif cmd in DYLD_INFO:
+            require(size==48,"invalid classic dyld-info length in provider")
+            offset,length=fields("<II",c,40)
+            if length:
+                attempts.add((offset,length))
+        elif cmd==0x80000033:
+            require(size==16,"invalid LC_DYLD_EXPORTS_TRIE length")
+            offset,length=fields("<II",c,8)
+            if length:
+                attempts.add((offset,length))
+        elif cmd==0x19:
+            name,va,vs,fo,fs,_,_,nsects,_=fields("<16s4Q4I",c,8)
+            require(size==72+80*nsects and fs<=vs and fo+fs<=len(data) and va+vs<=1<<64,
+                    "invalid segment while extracting provider metadata")
+            if name.rstrip(b"\0")==b"__LINKEDIT":
+                linkedit.append((fo,fs))
+    require(p==len(cmds),"trailing unread provider load commands")
+    require(lib_id is not None,"linked dylib has no LC_ID_DYLIB")
+    if not attempts:
+        raise Unsupported("provider has no export trie; legacy symbol-table fallback not audited")
+    if len(attempts)!=1 or len(linkedit)!=1:
+        raise Unsupported("conflicting export-trie extents or ambiguous __LINKEDIT mapping")
+    offset,length=next(iter(attempts))
+    start,size=linkedit[0]
+    require(start<=offset and offset+length<=start+size,"provider export trie outside __LINKEDIT")
+    direct,aliases,flags=decode_export_trie(take(data,offset,length),dependencies)
+    return {"install_name":lib_id,"sha256":sha256(data).hexdigest(),"complete":True,
+            "exports":sorted(direct),"reexports":aliases,"reexport_libraries":umbrella,
+            "export_attributes":flags}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("image",type=Path)
-    p.add_argument("--exports",required=True,type=Path)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--exports",type=Path)
+    mode.add_argument("--emit-linked-provider",action="store_true",
+                      help="extract standalone dylib export metadata; do not grant an ABI verdict")
     args=p.parse_args()
     try:
-        report=audit(args.image.read_bytes(),json.loads(args.exports.read_text()))
+        if args.emit_linked_provider:
+            report={"status":"export_record_extracted",
+                    "provider_record":linked_provider_record(args.image.read_bytes())}
+        else:
+            report=audit(args.image.read_bytes(),json.loads(args.exports.read_text()))
     except Unsupported as e:
         report={"status":"unverified","unverified_reasons":[str(e)]}
     except (ValueError,OSError,TypeError,KeyError) as e:
         report={"status":"fail","error":str(e)}
     print(json.dumps(report,indent=2,sort_keys=True))
-    return {"pass_import_slice":0,"fail":1,"unverified":2}[report["status"]]
+    return {"pass_import_slice":0,"export_record_extracted":0,"fail":1,"unverified":2}[report["status"]]
 
 if __name__=="__main__":
     raise SystemExit(main())
