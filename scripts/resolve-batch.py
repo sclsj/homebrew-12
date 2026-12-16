@@ -53,12 +53,25 @@ def classify(data, graph, lock, revision, allow_build, allow_host):
     if lock["schema"] != 1 or lock["target"] != "arm64_monterey" or lock["core_revision"] != revision:
         raise ValueError("Staging lock does not match core revision or target")
     for key in ("missing_runtime_metadata", "blocked_by_cycles_or_missing_metadata",
-                "dual_role_candidates", "manual_review"):
+                "dual_role_candidates"):
         if graph[key]:
             raise ValueError(f"Requires manual review: {key}: {graph[key]}")
     if set(graph["host_tool_candidates"]) - set(allow_host):
         raise ValueError("Unapproved host build tools")
     formulas = {name_of(f): f for f in data["formulae"]}
+    review = graph["manual_review"]
+    approved = lock.get("reviewed_system_build_tools", {})
+    if approved.keys() != review.keys():
+        raise ValueError(f"Requires manual review: {review}")
+    # The only currently supported exception is a reviewed, unbounded, build-only
+    # Apple-system m4 on a named formula at this pinned core revision. No runtime,
+    # optional, version-qualified, or miscellaneous requirements are inferred.
+    for name, tools in approved.items():
+        specials = review[name]
+        if (tools != ["m4"] or specials != {"uses_from_macos": [{"m4": "build"}]} or
+            formulas[name].get("uses_from_macos_bounds") not in (None, [], [{}]) or
+            "m4" not in allow_host):
+            raise ValueError(f"Unapproved or changed build-only system requirement: {name}: {specials}")
     staged = {}
     for source in lock["sources"]:
         for name, item in source["bottles"].items():
@@ -101,7 +114,7 @@ def classify(data, graph, lock, revision, allow_build, allow_host):
             "roots": graph["roots"], "host_tools": graph["host_tool_candidates"], "jobs": jobs,
             "counts": {action: sum(j["action"] == action for j in jobs)
                        for action in ("staged", "official", "build")},
-            "status": "pilot-plan-only"}
+            "reviewed_system_build_tools": approved, "status": "pilot-plan-only"}
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()

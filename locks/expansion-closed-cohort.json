@@ -4,5 +4,13 @@
   "target": "arm64_monterey",
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": [],
-  "official_dependencies": {}
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {
+    "gmp": [
+      "m4"
+    ],
+    "nettle": [
+      "m4"
+    ]
+  }
 }

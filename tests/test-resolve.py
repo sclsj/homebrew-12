@@ -76,5 +76,26 @@ class ResolveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.result()
 
+    def test_reviewed_system_m4_is_build_only_and_pinned(self):
+        self.data["formulae"][2]["uses_from_macos"] = [{"m4": "build"}]
+        self.data["formulae"][2]["uses_from_macos_bounds"] = [{}]
+        with self.assertRaisesRegex(ValueError, "manual review"):
+            self.result(allow_host=("cmake","m4"))
+        self.lock["reviewed_system_build_tools"] = {"app":["m4"]}
+        result = self.result(allow_host=("cmake","m4"))
+        self.assertEqual(result["reviewed_system_build_tools"], {"app":["m4"]})
+        self.assertNotIn("m4", result["jobs"][-1]["dependencies"])
+
+    def test_review_never_includes_runtime_or_version_bounds(self):
+        self.lock["reviewed_system_build_tools"] = {"app":["m4"]}
+        f = self.data["formulae"][2]
+        f["uses_from_macos"] = ["m4"]
+        with self.assertRaisesRegex(ValueError, "Unapproved"):
+            self.result(allow_host=("cmake","m4"))
+        f["uses_from_macos"] = [{"m4":"build"}]
+        f["uses_from_macos_bounds"] = [{"since":"ventura"}]
+        with self.assertRaisesRegex(ValueError, "Unapproved"):
+            self.result(allow_host=("cmake","m4"))
+
 if __name__ == "__main__":
     unittest.main()

@@ -62,13 +62,21 @@ jobs:
         run: |
           set -Eeuo pipefail
           trap 'printf "::error title=Cohort resolution::Line %s failed\n" "$LINENO" >&2' ERR
-          /usr/bin/python3 scripts/resolve-batch.py --lock locks/expansion-closed-cohort.json \
+          if ! /usr/bin/python3 scripts/resolve-batch.py --lock locks/expansion-closed-cohort.json \
             --core-revision "$CORE_SHA" --metadata-out results/target-metadata.json \
             --allow-build nettle --allow-build gmp --allow-build libtasn1 \
             --allow-build libunistring --allow-build expat \
             --allow-host autoconf --allow-host automake --allow-host libtool --allow-host m4 \
             --allow-host docbook2x --allow-host cmake --allow-host pkgconf \
-            nettle libtasn1 libunistring expat > results/plan.json
+            nettle libtasn1 libunistring expat > results/plan.json 2> results/resolve-errors.log; then
+            tail -15 results/resolve-errors.log
+            /usr/bin/python3 - <<'PYLOG'
+          from pathlib import Path
+          msg="\n".join(Path("results/resolve-errors.log").read_text(errors="replace").splitlines()[-12:])
+          print("::error title=Cohort resolver::" + msg[-3500:].replace("%","%25").replace("\n","%0A"))
+          PYLOG
+            exit 1
+          fi
           if ! jq -e '.counts == {build:5, official:0, staged:0} and
                       ([.jobs[].name] | sort) == ["expat","gmp","libtasn1","libunistring","nettle"] and
                       any(.jobs[]; .name == "nettle" and (.dependencies | index("gmp") != null))' results/plan.json; then
@@ -80,9 +88,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if jq -e '.reviewed_system_build_tools | length > 0' results/plan.json >/dev/null; then
+            /usr/bin/m4 --version | sed -n '1p' > results/system-m4.txt
+            shasum -a 256 /usr/bin/m4 >> results/system-m4.txt
+          fi
           jq -r '.host_tools[]' results/plan.json > results/host-tools.txt
           while IFS= read -r n; do
-            case "$n" in autoconf|automake|libtool|m4|docbook2x|cmake|pkgconf) ;;
+            case "$n" in m4) test -x /usr/bin/m4; continue ;;
+              autoconf|automake|libtool|docbook2x|cmake|pkgconf) ;;
               *) exit 1;;
             esac
             if ! brew list --versions "$n" | grep -q "^$n "; then
