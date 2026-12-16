@@ -36,8 +36,8 @@ jobs:
           trap 'printf "::error title=Fixed ncurses artifact review::phase=%s line=%s exit=%s\n" "$phase" "$LINENO" "$?" >&2' ERR
           test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
           test -n "$GH_TOKEN"
-          mkdir evidence
-          : > evidence/transport.txt
+          mkdir artifact-review-evidence
+          : > artifact-review-evidence/transport.txt
           announce() {
             local m="$1"
             m="$(printf '%s' "$m" | tr -d '\r\n' | sed 's/%/%25/g' | cut -c1-1000)"
@@ -52,19 +52,19 @@ jobs:
               --max-filesize 8388608 --header "Authorization: Bearer $GH_TOKEN" \
               --header 'Accept: application/vnd.github+json' --output "$out" --write-out '%{http_code}' \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/$suffix")" || rc=$?
-            printf '%s HTTP=%s curl-exit=%s\n' "$phase" "$code" "$rc" | tee -a evidence/transport.txt
+            printf '%s HTTP=%s curl-exit=%s\n' "$phase" "$code" "$rc" | tee -a artifact-review-evidence/transport.txt
             announce "HTTP=$code curl-exit=$rc"
             test "$rc" = 0 && test "$code" = 200
           }
           phase=selector-http
-          get "actions/runs/$SELECTOR_RUN" evidence/selector.json
+          get "actions/runs/$SELECTOR_RUN" artifact-review-evidence/selector.json
           phase=selector-fields
-          observed="$(jq -c '{id,status,conclusion,head_sha,path,repo:.repository.full_name}' evidence/selector.json)"
+          observed="$(jq -c '{id,status,conclusion,head_sha,path,repo:.repository.full_name}' artifact-review-evidence/selector.json)"
           announce "$observed"
           jq -e --arg head "$ORIGINAL_HEAD" --argjson id "$SELECTOR_RUN" --arg repo "$GITHUB_REPOSITORY" '
             .id == $id and .status == "completed" and .conclusion == "success" and .head_sha == $head and
             .path == ".github/workflows/monterey-fixed-cellar-selector.yml" and
-            .repository.full_name == $repo and .head_repository.full_name == $repo' evidence/selector.json
+            .repository.full_name == $repo and .head_repository.full_name == $repo' artifact-review-evidence/selector.json
           phase=original-run-http
           get "actions/runs/$ORIGINAL_RUN" run.json
           phase=original-run-fields
@@ -88,7 +88,7 @@ jobs:
           phase=original-zip-bytes
           actual="$(sha256sum original.zip | awk '{print $1}')"
           bytes="$(stat -c %s original.zip)"
-          printf 'ZIP bytes=%s sha256=%s expected_sha256=%s\n' "$bytes" "$actual" "$ORIGINAL_SHA" | tee -a evidence/transport.txt
+          printf 'ZIP bytes=%s sha256=%s expected_sha256=%s\n' "$bytes" "$actual" "$ORIGINAL_SHA" | tee -a artifact-review-evidence/transport.txt
           announce "ZIP bytes=$bytes sha256=$actual expected_sha256=$ORIGINAL_SHA"
           test "$bytes" = 2743224 && test "$actual" = "$ORIGINAL_SHA"
       - name: Independently hash the archive and raw Brew metadata
@@ -121,7 +121,7 @@ jobs:
               archive_sha256=archive_sha, metadata_sha256=meta_sha)
           f.verified_review(review, f.public.parse(Path('run.json').read_bytes()),
                                    f.public.parse(Path('artifact.json').read_bytes()))
-          Path('evidence/review.json').write_text(json.dumps(review, sort_keys=True, indent=2)+'\n')
+          Path('artifact-review-evidence/review.json').write_text(json.dumps(review, sort_keys=True, indent=2)+'\n')
           print(json.dumps(review, sort_keys=True))
           with open(env['GITHUB_OUTPUT'], 'a') as outputs:
               print(f'archive={archive_sha}', f'metadata={meta_sha}', sep='\n', file=outputs)
@@ -130,7 +130,7 @@ jobs:
         if: always()
         with:
           name: fixed-ncurses-original-hash-review-NO-BOTTLES
-          path: evidence/
+          path: artifact-review-evidence/
           if-no-files-found: error
   proof:
     if: github.repository == 'sclsj/homebrew-12'
@@ -296,5 +296,4 @@ jobs:
           name: fixed-ncurses-hosted-legacy-proof-NOT-PUBLISHABLE
           path: proof-evidence/
           if-no-files-found: warn
-
 
