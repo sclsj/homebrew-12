@@ -4,13 +4,19 @@ require "json"
 require "keg"
 require "pathname"
 
-abort "Disposable hosted CI only" unless ENV["GITHUB_ACTIONS"] == "true" &&
-  ENV["RUNNER_ENVIRONMENT"] == "github-hosted" &&
-  HOMEBREW_PREFIX.to_s == "/opt/homebrew" &&
-  HOMEBREW_CELLAR.to_s == "/opt/homebrew/Cellar" &&
-  ENV["HOMEBREW_FAKE_MACOS"] == "12.0"
+# Brew 4.4.17 filters the environment before starting Ruby. The workflow
+# separately checks RUNNER_ENVIRONMENT in the shell before changing kegs.
+checks = {
+  "GitHub Actions" => ENV["GITHUB_ACTIONS"] == "true",
+  "Brew hosted-runner marker" => ENV["HOMEBREW_GITHUB_HOSTED_RUNNER"] == "1",
+  "prefix" => HOMEBREW_PREFIX.to_s == "/opt/homebrew",
+  "Cellar" => HOMEBREW_CELLAR.to_s == "/opt/homebrew/Cellar",
+  "Monterey target" => ENV["HOMEBREW_FAKE_MACOS"] == "12.0",
+}
+failed = checks.reject { |_name, valid| valid }.keys
+abort "Disposable hosted CI only: failed #{failed.join(", ")}" unless failed.empty?
 
-phase = ENV.fetch("PILOT_SWITCH")
+phase = ENV["HOMEBREW_MONTEREY_PILOT_SWITCH"]
 abort "Unsupported phase" unless ["rollback", "restore"].include?(phase)
 old = JSON.parse(File.read("baseline/expected.json"))
 new = JSON.parse(File.read("overlay/expected.json"))

@@ -2,7 +2,7 @@ name: Historical-to-current legacy upgrade
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, dot/monterey-rollback]
     paths:
       - '.github/workflows/pilot-upgrade.yml'
       - 'scripts/prepare-upgrade-baseline.py'
@@ -34,6 +34,14 @@ jobs:
       LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
       LEGACY_BREW: '4.4.17'
     steps:
+      - name: Require a disposable GitHub-hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hosted ]]; then
+            echo 'This workflow requires a disposable GitHub-hosted runner.' >&2
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -183,7 +191,7 @@ jobs:
             name="$(basename "$recipe" .rb)"
             cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
           done
-          PILOT_SWITCH=rollback HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
+          HOMEBREW_MONTEREY_PILOT_SWITCH=rollback HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
           /usr/bin/python3 scripts/check-upgrade-kegs.py rollback
           test "$(overlay/consumer)" = 'XZ 5.6.2; Zstd 1.5.6'
           smoke
@@ -191,7 +199,7 @@ jobs:
             name="$(basename "$recipe" .rb)"
             cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
           done
-          PILOT_SWITCH=restore HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
+          HOMEBREW_MONTEREY_PILOT_SWITCH=restore HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
           /usr/bin/python3 scripts/check-upgrade-kegs.py restore
           test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.6.0'
           test "$(shasum -a 256 overlay/consumer | cut -d' ' -f1)" = "$consumer_sha"
