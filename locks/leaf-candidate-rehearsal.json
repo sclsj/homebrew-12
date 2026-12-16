@@ -1,22 +1,38 @@
 {
   "schema": 1,
-  "run_id": 49918637156,
+  "run_id": 49918250308,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": {
-    "geographiclib": {
-      "recipe": "Formula/g/geographiclib.rb",
-      "version": "2.7",
-      "url": "https://github.com/geographiclib/geographiclib/archive/refs/tags/r2.7.tar.gz",
-      "sha256": "5aaca14cd75f13aa2690273d76e88e8ddf4aeb267d6be2c3e0ba948deb9ceea5",
+    "libstatgrab": {
+      "recipe": "Formula/lib/libstatgrab.rb",
+      "version": "0.92.2",
+      "url": "https://github.com/libstatgrab/libstatgrab/releases/download/LIBSTATGRAB_0_92_2/libstatgrab-0.92.2.tar.gz",
+      "sha256": "ff559fcd4da75a4023af986c02c52ad51d4b68ae83fc0c8c461026126a8ebefa",
       "source_extension": "tar.gz",
       "notices": {
-        "geographiclib-LICENSE.txt": "geographiclib-r2.7/LICENSE.txt"
+        "libstatgrab-COPYING.txt": "libstatgrab-0.92.2/COPYING",
+        "libstatgrab-COPYING-LGPL.txt": "libstatgrab-0.92.2/COPYING.LGPL",
+        "libstatgrab-AUTHORS.txt": "libstatgrab-0.92.2/AUTHORS",
+        "libstatgrab-cli-notice-source.txt": "libstatgrab-0.92.2/src/statgrab/statgrab.c",
+        "libstatgrab-library-notice-source.txt": "libstatgrab-0.92.2/src/libstatgrab/user_stats.c"
+      }
+    },
+    "b43-fwcutter": {
+      "recipe": "Formula/b/b43-fwcutter.rb",
+      "version": "021",
+      "url": "https://bues.ch/b43/fwcutter/b43-fwcutter-021.tar.xz",
+      "sha256": "c21e0ccf0d15e668ade31fe4d4c424ef6be006b85f63603b6f965f4c5a6f3121",
+      "source_extension": "tar.xz",
+      "notices": {
+        "b43-fwcutter-COPYING.txt": "b43-fwcutter-021/COPYING",
+        "b43-fwcutter-contributor-notice-source.txt": "b43-fwcutter-021/fwcutter.c",
+        "b43-fwcutter-md5-notice-source.txt": "b43-fwcutter-021/md5.c"
       }
     }
   },
   "ci_artifact": {
-    "id": 17053523318,
-    "sha256": "a1bc8a7194d5f921fa9feea49fd87abecf432cd418e9cfc5c266e2aa3bbca3bf",
+    "id": 17053798441,
+    "sha256": "97c599c48f6b1404cc433ac7f0902cf6fd3e6b5e65da7f62f0c87f93a3512e31",
     "name": "monterey-closed-cohort-evidence",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   }
