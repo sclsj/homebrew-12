@@ -1,0 +1,260 @@
+name: Read exact uthash CI seal pins (no release)
+on:
+  push:
+    branches: [dot/uthash-reviewed-seal-pins]
+    paths:
+      - '.github/workflows/monterey-uthash-reviewed-seal-pins.yml'
+permissions:
+  actions: read
+jobs:
+  read-uthash-ci-seal:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/uthash-reviewed-seal-pins'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify the one pinned completed producer and proof ZIP
+        id: pins
+        env:
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          root=https://api.github.com/repos/sclsj/homebrew-12
+          fetch() {
+            local endpoint="$1" name="$2"
+            if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+                --max-time 20 --max-filesize 400000 --header "Authorization: Bearer $READ_TOKEN" \
+                --header "X-GitHub-Api-Version: 2022-11-28" --header "Accept: application/vnd.github+json" \
+                "$root/$endpoint" --output "$work/$name"; then
+              printf '%s\n' 'Pinned verification input could not be read; no digest pins emitted.' >&2
+              exit 1
+            fi
+          }
+          fetch actions/runs/49847374051 run.json
+          fetch actions/artifacts/17022787068 artifact.json
+          fetch actions/artifacts/17022787068/zip proof.zip
+          unset READ_TOKEN
+          UTHASH_SEAL_INPUT="$work" /usr/bin/python3 - <<'PIN_READER'
+          import hashlib
+          import io
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import zipfile
+
+          REPO = "sclsj/homebrew-12"
+          REPO_ID = 1496035881
+          RUN = 49847374051
+          ARTIFACT = 17022787068
+          ARTIFACT_NAME = "uthash-header-only-seal-rehearsal-NOT-PUBLISHABLE"
+          HEAD = "ca5f5b3a9eb9738932185643d053dc16c56bc5d6"
+          BRANCH = "dot/uthash-header-seal-rehearsal"
+          WORKFLOW = ".github/workflows/monterey-uthash-header-seal-rehearsal.yml"
+          ZIP_SIZE = 19083
+          ZIP_SHA = "d9c890d8061dd9a4b52b38f7b3aeeda666b5924f4acac90ee05a732ef9d4f5ec"
+          BASE = {"id": 49837559519, "attempt": 1, "head": "17a8a4df1fbdf69db59b2e7e8190c7b248c7bb43",
+                  "artifact_id": 17019610164, "artifact_size": 15963,
+                  "artifact_sha256": "d92cde97d98ae19ede3b43b6927ea38db0a81614b5a00857ced443be5f058b01"}
+          CORE = "885d32ab960dcf1c09ebfef14d3d0b149bb2b8f6"
+          BREW = "b8443ca5951c6e793802490f83ebfab3c45aa338"
+          ORIGINAL_RECIPE = "9e35523977d47775cfd3ca422eaa361f3f9c4a7d9c2289a03134bcd2d486dbd0"
+          EMBEDDED_RECIPE = "13f7ab1372c57880b6f0dc88cde975651295bd911fdd6009fa70232dacd806b0"
+          SOURCE_SHA = "e10382ab75518bad8319eb922ad04f907cb20cccb451a3aa980c9d005e661acc"
+          SOURCE_COMMIT = "e493aa90a2833b4655927598f169c31cfcdf7861"
+          SOURCE_URL = "https://github.com/troydhanson/uthash/archive/refs/tags/v2.3.0.tar.gz"
+          CONSUMER_SOURCE_SHA = "4822e34bcdbbed329b493d8a51af9af0cbde9025bcd3439e1f705b745a793d22"
+          PUBLIC_PAYLOAD = {
+              "LICENSE": ("LICENSE", "e9b9aac8421b6d29176c6f23f6f7a907194245e35ef99ace10839734961cfaa2"),
+              "README.md": ("README.md", "f3352796bd1dffa8a66f48bac30a8b0ae5d5e5acf67f6e9604fc024c120a0f2d"),
+              "include/utarray.h": ("src/utarray.h", "d186b8af1ce440eb7d086d575a3a753e653d7827a1f4b563115fc3f1dd5f4f12"),
+              "include/uthash.h": ("src/uthash.h", "344175d0ae3d0d7651887f932fc224f6d133559f0fc83ee73fe641697d77211a"),
+              "include/utlist.h": ("src/utlist.h", "2f505d4ade3183bc04bb625aed2835360f769e76ede8aa1d0f48ed31a5b2d5b9"),
+              "include/utringbuffer.h": ("src/utringbuffer.h", "179582b10f14f6a45627a26e3072e771122329f0b20c619f0dce82862690ab5f"),
+              "include/utstack.h": ("src/utstack.h", "3de6efad81b265e590937ca224b0c38f3d4131a3a210f96ecff13d42463554ee"),
+              "include/utstring.h": ("src/utstring.h", "75c3ee1d120981db80e687241a96361c28912c7e2f92af44c0b91d0de9da7b89"),
+          }
+          LOGS = {
+              "source.json", "source-install-files.json", "bottle-files.json", "poured-install-files.json",
+              "poured-after-tests-files.json", "original-metadata.json", "result.json", "formula-info.json",
+              "consumer-source-sha256.txt", "consumer-binary-sha256.txt", "consumer-run.txt",
+              "consumer-build-version.txt", "consumer-linked-libraries.txt", "consumer-homebrew-headers.txt",
+              "compiler.txt", "host.txt", "sdk-version.txt", "formula-test-source.log", "formula-test-poured.log", "pour.log",
+          }
+          SEAL_FILE = "header-only-candidate-seal.json"
+          SEAL_SUM = "header-only-candidate-seal.sha256"
+          HEX = re.compile("[0-9a-f]{64}")
+
+          def need(ok):
+              if not ok:
+                  raise ValueError("refused")
+
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def document(data):
+              def unique(pairs):
+                  result = {}
+                  for key,value in pairs:
+                      need(key not in result)
+                      result[key] = value
+                  return result
+              obj = json.loads(data, object_pairs_hook=unique)
+              need(isinstance(obj, dict))
+              return obj
+
+          def identity(run, artifact):
+              need(all(run.get(k) == v for k,v in {
+                  "id": RUN, "run_attempt": 1, "head_sha": HEAD, "head_branch": BRANCH, "path": WORKFLOW,
+                  "event": "push", "status": "completed", "conclusion": "success",
+              }.items()))
+              for key in ("repository", "head_repository"):
+                  need(run[key]["id"] == REPO_ID and run[key]["full_name"] == REPO)
+              need(all(artifact.get(k) == v for k,v in {
+                  "id": ARTIFACT, "name": ARTIFACT_NAME, "size_in_bytes": ZIP_SIZE,
+                  "digest": "sha256:" + ZIP_SHA,
+              }.items()) and artifact.get("expired") is False)
+              need(all(artifact["workflow_run"].get(k) == v for k,v in {
+                  "id": RUN, "repository_id": REPO_ID, "head_repository_id": REPO_ID,
+                  "head_branch": BRANCH, "head_sha": HEAD,
+              }.items()))
+
+          def archive(raw):
+              need(len(raw) == ZIP_SIZE and sha(raw) == ZIP_SHA)
+              docs, seen = {}, set()
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  need(0 < len(z.infolist()) <= 48)
+                  for m in z.infolist():
+                      if m.filename == "uthash-proof-evidence/" and m.is_dir():
+                          continue
+                      name = m.filename.removeprefix("uthash-proof-evidence/")
+                      need(re.fullmatch("[A-Za-z0-9_.-]+", name) and name not in seen and not m.is_dir()
+                           and stat.S_IFMT(m.external_attr >> 16) in (0, stat.S_IFREG)
+                           and 0 <= m.file_size <= 400000)
+                      # No raw source, bottle, consumer executable, Apple asset, or other opaque archives.
+                      need(name.endswith((".txt", ".json", ".log", ".d", ".sha256")))
+                      seen.add(name)
+                      if name in LOGS | {SEAL_FILE, SEAL_SUM}:
+                          docs[name] = z.read(m)
+              need(set(docs) == LOGS | {SEAL_FILE, SEAL_SUM})
+              return docs
+
+          def checked_source(obj):
+              need(all(obj.get(k) == v for k,v in {
+                  "formula": "homebrew/core/uthash", "version": "2.3.0", "tap_git_revision": CORE,
+                  "brew_git_revision": BREW, "recipe_sha256": ORIGINAL_RECIPE, "embedded_recipe_sha256": EMBEDDED_RECIPE,
+                  "license": "BSD-1-Clause", "source_url": SOURCE_URL, "source_commit": SOURCE_COMMIT,
+                  "source_sha256": SOURCE_SHA, "source_size": 191291,
+              }.items()))
+              items = obj["source_members"]
+              need(set(items) == {"uthash-2.3.0/" + member for member,_ in PUBLIC_PAYLOAD.values()})
+              for _, (member, digest) in PUBLIC_PAYLOAD.items():
+                  row = items["uthash-2.3.0/" + member]
+                  need(set(row) == {"sha256", "size"} and row["sha256"] == digest
+                       and type(row["size"]) is int and 0 < row["size"] <= 400000)
+              need(items["uthash-2.3.0/LICENSE"]["size"] == 1141)
+
+          def checked_payload(rows, bottle):
+              expected_brew = {".brew/uthash.rb", "INSTALL_RECEIPT.json"}
+              if bottle:
+                  expected_brew.add("sbom.spdx.json")
+              paths = [r["path"] for r in rows]
+              need(len(paths) == len(set(paths)) and set(paths) == set(PUBLIC_PAYLOAD) | expected_brew)
+              for row in rows:
+                  p = row["path"]
+                  need(set(row) == {"path", "mode", "size", "sha256", "kind"} and HEX.fullmatch(row["sha256"])
+                       and re.fullmatch("0[0-7]{3}", row["mode"]) and int(row["mode"],8) & 0o111 == 0
+                       and type(row["size"]) is int and 0 < row["size"] <= 400000)
+                  if p in PUBLIC_PAYLOAD:
+                      need(row["sha256"] == PUBLIC_PAYLOAD[p][1] and row["kind"] == "payload")
+                  else:
+                      need(row["kind"] == "brew-metadata")
+                      if p == ".brew/uthash.rb":
+                          need(row["sha256"] == EMBEDDED_RECIPE)
+
+          def line_hash(raw):
+              m = re.fullmatch(rb"([0-9a-f]{64})  [^\r\n]+\r?\n", raw)
+              need(m is not None)
+              return m[1].decode("ascii")
+
+          def check(docs):
+              seal = document(docs[SEAL_FILE])
+              canonical = (json.dumps(seal, indent=2, sort_keys=True) + "\n").encode()
+              seal_sha = sha(canonical)
+              need(canonical == docs[SEAL_FILE] and docs[SEAL_SUM] == f"{seal_sha}  {SEAL_FILE}\n".encode())
+              need(seal.get("schema") == 1 and seal["kind"] == "uthash-private-candidate-seal-v1")
+              need(seal["producer"] == {"repo": REPO, "id": RUN, "attempt": 1, "head": HEAD,
+                                       "branch": BRANCH, "workflow": WORKFLOW}
+                   and seal["prior_success"] == BASE and HEX.fullmatch(seal["prior_proof_archive_sha256"]))
+              need(all(seal.get(k) is False for k in ("native_monterey_verified", "full_monterey_abi_verified", "publication_admitted"))
+                   and seal["verified_sdk_scope"] == "hosted-macos-15-apple-sdk")
+              need(seal["current_evidence_sha256"] == {k: sha(docs[k]) for k in LOGS})
+              need(seal["source_archive_sha256"] == SOURCE_SHA and seal["license_member_sha256"] == PUBLIC_PAYLOAD["LICENSE"][1]
+                   and seal["original_recipe_sha256"] == ORIGINAL_RECIPE and seal["embedded_recipe_sha256"] == EMBEDDED_RECIPE)
+              source = document(docs["source.json"])
+              checked_source(source)
+              original = document(docs["source-install-files.json"])
+              poured = document(docs["poured-install-files.json"])
+              bottle = document(docs["bottle-files.json"])
+              need(original["poured_from_bottle"] is False and poured["poured_from_bottle"] is True
+                   and poured == document(docs["poured-after-tests-files.json"]))
+              checked_payload(original["files"], False)
+              checked_payload(poured["files"], True)
+              checked_payload(bottle["files"], True)
+              need(bottle["files"] == seal["fresh_package_payload"] and bottle["tag"] == "arm64_monterey"
+                   and bottle["reported_cellar"] in ("any_skip_relocation", ":any_skip_relocation")
+                   and type(bottle["archive_size"]) is int and 0 < bottle["archive_size"] <= 400000)
+              need(seal["fresh_archive_sha256"] == bottle["archive_sha256"]
+                   and seal["fresh_metadata_sha256"] == bottle["metadata_sha256"] == sha(docs["original-metadata.json"]))
+              brew_meta = document(docs["original-metadata.json"])
+              need(set(brew_meta) in ({"uthash"}, {"homebrew/core/uthash"}))
+              package = next(iter(brew_meta.values()))
+              need(package["formula"]["pkg_version"] == "2.3.0" and package["formula"]["tap_git_revision"] == CORE)
+              tags = package["bottle"]["tags"]
+              need(set(tags) == {"arm64_monterey"} and tags["arm64_monterey"]["sha256"] == bottle["archive_sha256"]
+                   and tags["arm64_monterey"]["local_filename"] == "uthash--2.3.0.arm64_monterey.bottle.tar.gz"
+                   and tags["arm64_monterey"]["tab"]["runtime_dependencies"] == []
+                   and tags["arm64_monterey"]["path_exec_files"] == [])
+              result = document(docs["result.json"])
+              need(result == {"status": "hosted-header-only-consumer-proof", "source": source, "source_install": original,
+                              "bottle": bottle, "poured_install": poured, "publication_admitted": False,
+                              "monterey_abi_admitted": False, "monterey_native_admitted": False})
+              need(seal["consumer_source_sha256"] == line_hash(docs["consumer-source-sha256.txt"]) == CONSUMER_SOURCE_SHA
+                   and seal["consumer_binary_sha256"] == line_hash(docs["consumer-binary-sha256.txt"])
+                   and docs["consumer-run.txt"].strip() == b"uthash arm64 macOS 12.0 target, hosted consumer passed")
+              pins = {"seal_sha256": seal_sha, "bottle_sha256": seal["fresh_archive_sha256"],
+                      "original_metadata_sha256": seal["fresh_metadata_sha256"], "consumer_sha256": seal["consumer_binary_sha256"]}
+              need(len(pins) == 4 and all(HEX.fullmatch(v) for v in pins.values()))
+              return pins
+
+          def main():
+              work = Path(os.environ["UTHASH_SEAL_INPUT"])
+              try:
+                  identity(document((work/"run.json").read_bytes()), document((work/"artifact.json").read_bytes()))
+                  pins = check(archive((work/"proof.zip").read_bytes()))
+              except (OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError, zipfile.BadZipFile):
+                  raise SystemExit("Pinned uthash evidence refused; no digest pins emitted.") from None
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as f:
+                  for k,v in pins.items():
+                      f.write(k + "=" + v + "\n")
+              print("Exact hosted evidence accepted as CI-only pins. The four fixed Jobs step names are the only output.")
+
+          if __name__ == "__main__":
+              main()
+          PIN_READER
+      - name: "Reviewed seal SHA-256 ${{ steps.pins.outputs.seal_sha256 }}"
+        if: steps.pins.outcome == 'success' && steps.pins.outputs.seal_sha256 != ''
+        run: 'true'
+      - name: "Open-source bottle SHA-256 ${{ steps.pins.outputs.bottle_sha256 }}"
+        if: steps.pins.outcome == 'success' && steps.pins.outputs.bottle_sha256 != ''
+        run: 'true'
+      - name: "Original Brew metadata SHA-256 ${{ steps.pins.outputs.original_metadata_sha256 }}"
+        if: steps.pins.outcome == 'success' && steps.pins.outputs.original_metadata_sha256 != ''
+        run: 'true'
+      - name: "Hosted consumer binary SHA-256 ${{ steps.pins.outputs.consumer_sha256 }}"
+        if: steps.pins.outcome == 'success' && steps.pins.outputs.consumer_sha256 != ''
+        run: 'true'
