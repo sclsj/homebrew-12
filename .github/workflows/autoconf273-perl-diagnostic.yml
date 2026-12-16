@@ -1,0 +1,68 @@
+name: Diagnose exact Autoconf system Perl predicate without building
+on:
+  push:
+    branches: [dot/autoconf273-prerequisites-proof]
+    paths:
+      - '.github/workflows/autoconf273-perl-diagnostic.yml'
+      - 'scripts/diagnose-autoconf273-system-perl.py'
+      - 'tests/test-diagnose-autoconf273-system-perl.py'
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/autoconf273-prerequisites-proof'
+    runs-on: macos-15
+    timeout-minutes: 5
+    outputs:
+      status: ${{ steps.probe.outputs.status }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check fixed refusal cases
+        run: /usr/bin/python3 -I -S -B tests/test-diagnose-autoconf273-system-perl.py
+      - id: probe
+        name: Observe only the original Perl predicates
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS:$RUNNER_ENVIRONMENT:$GITHUB_REPOSITORY:$GITHUB_REF" = 'true:github-hosted:sclsj/homebrew-12:refs/heads/dot/autoconf273-prerequisites-proof'
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$(/usr/bin/mktemp -d "$RUNNER_TEMP/autoconf-perl-diag.XXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          trap '/bin/rm -rf -- "$work"' EXIT
+          mkdir "$work/brew" "$work/m4-cache" "$work/home" "$work/tmp" "$work/logs"
+          clean=(/usr/bin/env -i "HOME=$work/home" "USER=$(/usr/bin/id -un)" "LOGNAME=$(/usr/bin/id -un)"
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin" LC_ALL=C "TMPDIR=$work/tmp" "RUNNER_TEMP=$RUNNER_TEMP"
+            GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted GIT_TERMINAL_PROMPT=0
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+            HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GIT_PATH=/usr/bin/git
+            HOMEBREW_CURL_PATH=/usr/bin/curl HOMEBREW_FORMULA_BUILD_NETWORK=deny
+            HOMEBREW_FORMULA_POSTINSTALL_NETWORK=deny HOMEBREW_FORMULA_TEST_NETWORK=deny
+            "HOMEBREW_LOGS=$work/logs/formulas")
+          rc=0
+          "${clean[@]}" /usr/bin/python3 scripts/diagnose-autoconf273-system-perl.py "$work" "$work/brew" "$work/m4-cache" \
+            >"$work/result" 2>"$work/private.stderr" || rc=$?
+          test "$(/usr/bin/wc -c < "$work/result")" -le 64
+          status="$(<"$work/result")"
+          case "$status" in
+            exact-perl-predicates-observed) test "$rc" = 0 ;;
+            host-or-work-refused|verifier-source-not-exact|entry-raw-path|entry-lstat|entry-resolved-path|entry-root-owner|entry-readonly-volume|entry-writable|entry-file-read|entry-file-permissions|entry-apple-signature|entry-arm-architecture|arm-perl-command|arm-perl-output-shape|effective-raw-path|effective-lstat|effective-resolved-path|effective-root-owner|effective-readonly-volume|effective-writable|effective-file-read|effective-file-permissions|effective-apple-signature|effective-arm-architecture|entry-repeat-refused|entry-identity-drift|original-perl-cross-check-refused|unclassified-refusal)
+              test "$rc" = 2 ;;
+            *) exit 1 ;;
+          esac
+          printf 'status=%s\n' "$status" >> "$GITHUB_OUTPUT"
+          test "$rc" = 0
+  report:
+    needs: probe
+    if: always() && needs.probe.outputs.status != ''
+    name: Autoconf system Perl ${{ needs.probe.outputs.status }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Check fixed shape only
+        shell: bash
+        env:
+          RESULT: ${{ needs.probe.outputs.status }}
+        run: '[[ "$RESULT" =~ ^[a-z-]{5,60}$ ]]'
