@@ -2,7 +2,7 @@ name: Prove the exact chibi-scheme 0.12 standard fixed Cellar bottle
 on:
   push:
     branches: [dot/monterey-fixed-chibi-scheme-proof]
-    paths: ['locks/chibi-scheme-fixed-proof-reviewed.json', 'scripts/record-chibi-scheme-cellar.py', '.github/workflows/monterey-fixed-chibi-scheme-proof.yml']
+    paths: ['locks/chibi-scheme-fixed-proof-reviewed.json', 'scripts/record-chibi-scheme-cellar.py', '.github/workflows/monterey-fixed-chibi-scheme-proof.yml', 'tests/fixed-chibi-legacy-selector.rb']
 permissions:
   actions: read
   contents: read
@@ -133,7 +133,8 @@ jobs:
              "selector-location": rb"Wrong actual Brew prefix or Cellar", "selector-override": rb"Unapproved environment override"}
           m=[k for k,v in p.items() if re.search(v,s,re.I)]
           code=m[0] if len(m)==1 else ("unclassified" if s else "empty-stderr")
-          print("::error title=Chibi exact Ruby selector::"+code)
+          phase = re.findall(rb"(?m)^CHIBI_SELECTOR_PHASE=(load-ruby|check-location|target-tag|formulary|select-bottle|pin-bottle|installer|eligibility|proof-json)\r?$", s)
+          print("::error title=Chibi exact Ruby selector::"+(phase[-1].decode() if phase else "before-phase-marker")+"/"+code)
           CHIBI_SAFE_ENUM
               rm -- "proof-evidence/$role-selector.private.stderr"
               exit 1
