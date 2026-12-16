@@ -1,0 +1,212 @@
+name: Prove original ncurses in the legacy fixed Cellar
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths: ['.github/workflows/monterey-fixed-ncurses-proof.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  ORIGINAL_RUN: '49821129554'
+  ORIGINAL_HEAD: f297c3905d4fcf01b1802bbbcb87a51cd3d4484f
+  ORIGINAL_ID: '17010229813'
+  ORIGINAL_SHA: 3c7c2fec30e8f9d296311ecb57978cd2755565ba92d016607b56d943c9c47b27
+  SELECTOR_RUN: '49821129190'
+  CORE_SHA: a3533922a798949706845bbaf0a03f642ef1f7da
+  BREW_SHA: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+jobs:
+  review:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      archive: ${{ steps.hash.outputs.archive }}
+      metadata: ${{ steps.hash.outputs.metadata }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obtain the exact original and completed selector record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          mkdir evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SELECTOR_RUN" > evidence/selector.json
+          jq -e --arg head "$ORIGINAL_HEAD" '.status == "completed" and .conclusion == "success" and .head_sha == $head and .path == ".github/workflows/monterey-fixed-cellar-selector.yml"' evidence/selector.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" > run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID" > artifact.json
+          jq -e --arg sha "$ORIGINAL_SHA" '.expired == false and .digest == ("sha256:" + $sha)' artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID/zip" > original.zip
+          printf '%s  original.zip\n' "$ORIGINAL_SHA" | sha256sum -c -
+      - name: Independently hash the archive and raw Brew metadata
+        id: hash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import hashlib, importlib.util, json, os, zipfile
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('fixed', 'scripts/fixed-cellar-lane.py')
+          f = importlib.util.module_from_spec(spec); spec.loader.exec_module(f)
+          env = os.environ
+          with zipfile.ZipFile('original.zip') as z:
+              files = f.stage.checked_members(z)
+              stem = 'results/' + f.STEM
+              raw = f.stage.read_small(z, files, stem + '.json')
+              bottle = files[stem + '.tar.gz']
+              f.require(not bottle.is_dir() and 0 < bottle.file_size <= f.public.MAX_BLOB, 'Bad archive size')
+              with z.open(bottle) as src:
+                  archive_sha = hashlib.file_digest(src, 'sha256').hexdigest()
+              read = lambda name: f.public.parse(f.stage.read_small(z, files, 'results/' + name))
+              f.original_metadata(raw, archive_sha)
+              f.verify_plan_records(read('plan.json'), read('execution.json'),
+                  [read(f'ncurses-{p}-audit.json') for p in ('source','poured')], archive_sha)
+          meta_sha = f.public.digest(raw)
+          review = dict(schema=1, policy='ncurses-6.6-fixed-cellar-proof-v1', formula=f.NAME, version=f.VERSION,
+              target=f.TARGET, core_revision=f.CORE, prefix=f.PREFIX, cellar=f.CELLAR,
+              run_id=int(env['ORIGINAL_RUN']), workflow_head=env['ORIGINAL_HEAD'],
+              artifact_id=int(env['ORIGINAL_ID']), artifact_sha256=env['ORIGINAL_SHA'],
+              archive_sha256=archive_sha, metadata_sha256=meta_sha)
+          f.verified_review(review, f.public.parse(Path('run.json').read_bytes()),
+                                   f.public.parse(Path('artifact.json').read_bytes()))
+          Path('evidence/review.json').write_text(json.dumps(review, sort_keys=True, indent=2)+'\n')
+          print(json.dumps(review, sort_keys=True))
+          with open(env['GITHUB_OUTPUT'], 'a') as outputs:
+              print(f'archive={archive_sha}', f'metadata={meta_sha}', sep='\n', file=outputs)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixed-ncurses-original-hash-review-NO-BOTTLES
+          path: evidence/
+          if-no-files-found: error
+  proof:
+    if: github.repository == 'sclsj/homebrew-12'
+    needs: review
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      EXPECT_ARCHIVE: ${{ needs.review.outputs.archive }}
+      EXPECT_METADATA: ${{ needs.review.outputs.metadata }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: fixed-ncurses-original-hash-review-NO-BOTTLES
+          path: review
+      - name: Re-obtain the exact same original for independent rendering
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" > run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID" > artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID/zip" > original.zip
+          jq -e --arg a "$EXPECT_ARCHIVE" --arg m "$EXPECT_METADATA" --arg h "$ORIGINAL_HEAD" --arg s "$ORIGINAL_SHA" --argjson r "$ORIGINAL_RUN" --argjson i "$ORIGINAL_ID" '.workflow_head == $h and .artifact_sha256 == $s and .run_id == $r and .artifact_id == $i and .archive_sha256 == $a and .metadata_sha256 == $m' review/review.json
+      - name: Render the pinned recipe, verify source and COPYING, and prepare legacy Brew
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_DOMAIN DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          brew=/opt/homebrew/bin/brew
+          /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$("$brew" --prefix)" "$("$brew" --cellar)"
+          mkdir proof-evidence
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          /usr/bin/git -C "$core" init -q
+          remote=https://github.com/sclsj/homebrew-core.git
+          if /usr/bin/git -C "$core" remote get-url origin >/dev/null 2>&1; then /usr/bin/git -C "$core" remote set-url origin "$remote"; else /usr/bin/git -C "$core" remote add origin "$remote"; fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$CORE_SHA"
+          test "$(/usr/bin/git -C "$core" rev-parse FETCH_HEAD)" = "$CORE_SHA"
+          /usr/bin/git -C "$core" checkout --detach "$CORE_SHA"
+          "$brew" trust homebrew/core
+          recipe="$core/Formula/n/ncurses.rb"
+          /usr/bin/python3 scripts/fixed-cellar-lane.py render --archive original.zip --review review/review.json --run-record run.json --artifact-record artifact.json --recipe "$recipe" --output layout | tee proof-evidence/render.json
+          src="$RUNNER_TEMP/ncurses-source.tar.gz"
+          /usr/bin/curl -fsSL --retry 2 --max-time 95 --proto '=https' --proto-redir '=https' https://invisible-mirror.net/archives/ncurses/ncurses-6.6.tar.gz -o "$src"
+          printf '%s  %s\n' 355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11 "$src" | shasum -a 256 -c - | tee proof-evidence/source.txt
+          /usr/bin/python3 - "$src" > proof-evidence/copying-identity.json <<'PY'
+          import hashlib, json, sys, tarfile
+          with tarfile.open(sys.argv[1], 'r:gz') as tar:
+              matches = [m for m in tar.getmembers() if m.name == 'ncurses-6.6/COPYING']
+              if len(matches) != 1 or not matches[0].isfile() or not 0 < matches[0].size < 64*1024:
+                  raise SystemExit('Expected one bounded regular COPYING member')
+              content = tar.extractfile(matches[0]).read()
+              if len(content) != matches[0].size or b'Permission is hereby granted' not in content:
+                  raise SystemExit('Expected permission notice in pinned ncurses COPYING')
+              print(json.dumps(dict(member=matches[0].name, bytes=len(content), sha256=hashlib.sha256(content).hexdigest())))
+          PY
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          if test -d /opt/homebrew/Cellar/ncurses; then "$brew" uninstall --ignore-dependencies --force ncurses; fi
+          test ! -e /opt/homebrew/Cellar/ncurses
+          cp layout/ncurses.rb "$recipe"
+          /usr/bin/git -C /opt/homebrew checkout --detach "$BREW_SHA"
+      - name: Ordinary selection, bottle pour, test and exact dependency evidence
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        run: |
+          set -Eeuo pipefail
+          phase=prepare
+          trap 'printf "::error title=Fixed ncurses hosted proof::%s line %s\n" "$phase" "$LINENO" >&2' ERR
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_DOMAIN HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          export HOMEBREW_CACHE="$RUNNER_TEMP/fixed-ncurses-proof-cache"
+          test ! -e "$HOMEBREW_CACHE"
+          brew=/opt/homebrew/bin/brew
+          /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$("$brew" --prefix)" "$("$brew" --cellar)"
+          "$brew" config > proof-evidence/brew-config.txt
+          "$brew" info --json=v2 ncurses > proof-evidence/info.json
+          jq -e --arg sha "$EXPECT_ARCHIVE" '.formulae|length == 1 and .[0].name == "ncurses" and .[0].versions.stable == "6.6" and ((.[0].dependencies // []) + (.[0].recommended_dependencies // []) | length == 0) and .[0].bottle.stable.root_url == "http://127.0.0.1:8765" and .[0].bottle.stable.files.arm64_monterey.sha256 == $sha and .[0].bottle.stable.files.arm64_monterey.cellar == "/opt/homebrew/Cellar"' proof-evidence/info.json
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory layout/assets > proof-evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..20}; do /usr/bin/curl -fsS http://127.0.0.1:8765/ >/dev/null 2>&1 && break; sleep 1; done
+          /usr/bin/curl -fsS http://127.0.0.1:8765/ >/dev/null
+          phase=normal-install
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+          export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+          "$brew" install ncurses 2>&1 | tee proof-evidence/install.log
+          phase=exact-pour
+          keg=/opt/homebrew/Cellar/ncurses/6.6
+          jq -e '.poured_from_bottle == true and .runtime_dependencies == []' "$keg/INSTALL_RECEIPT.json"
+          cp "$keg/INSTALL_RECEIPT.json" proof-evidence/receipt.json
+          grep -F '"GET /ncurses-6.6.arm64_monterey.bottle.tar.gz HTTP/1.1" 200' proof-evidence/http.log
+          /usr/bin/python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          cache=Path(os.environ['HOMEBREW_CACHE'])
+          paths=[p for p in cache.rglob('*') if p.is_file() and p.name.endswith(('ncurses-6.6.arm64_monterey.bottle.tar.gz','ncurses--6.6.arm64_monterey.bottle.tar.gz'))]
+          if not paths or any(hashlib.sha256(p.read_bytes()).hexdigest()!=os.environ['EXPECT_ARCHIVE'] for p in paths):
+              raise SystemExit('Missing or wrong cached loopback bottle bytes')
+          PY
+          phase=runtime
+          "$brew" test ncurses 2>&1 | tee proof-evidence/formula-test.log
+          "$brew" linkage --test ncurses | tee proof-evidence/linkage.log
+          /usr/bin/python3 scripts/inspect-keg.py "$keg" --formula ncurses > proof-evidence/macho.json
+          DYLD_PRINT_LIBRARIES=1 "$keg/bin/tput" -T xterm colors > proof-evidence/tput.txt 2> proof-evidence/dyld.log
+          grep -qE '^[0-9]+$' proof-evidence/tput.txt
+          grep -E '/opt/homebrew/(Cellar/ncurses/6\.6|opt/ncurses)/lib/libncursesw\.6' proof-evidence/dyld.log
+          jq -n --arg a "$EXPECT_ARCHIVE" --arg m "$EXPECT_METADATA" '{status:"hosted-fixed-cellar-legacy-pour",bottle_sha256:$a,original_metadata_sha256:$m,publication_admitted:false,monterey_abi_or_native_admitted:false}' > proof-evidence/result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fixed-ncurses-hosted-legacy-proof-NOT-PUBLISHABLE
+          path: proof-evidence/
+          if-no-files-found: warn
+

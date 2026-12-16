@@ -1,0 +1,171 @@
+name: Rehearse the exact mixed-release MPFR candidate on legacy Brew
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-mpfr-release-rehearsal.yml'
+      - 'scripts/rehearse-mpfr-release.py'
+      - 'tests/test-rehearse-mpfr-release.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rehearsal:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 22
+    env:
+      BASE: 90ef0dc3d608c29183d6d2b764e5f58f3d45290e
+      PINNED_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      LEGACY_BREW: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+      CORE: /opt/homebrew/Library/Taps/homebrew/homebrew-core
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate and independently retrieve public GMP and corresponding MPFR source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          /usr/bin/python3 tests/test-rehearse-mpfr-release.py -v
+          mkdir inputs rehearsal-evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49821633325" > inputs/run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17011876417" > inputs/artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17011876417/zip" > inputs/candidate.zip
+          /usr/bin/python3 scripts/cache-public-bottles.py evidence/monterey-compatibility.json \
+            closed-cohort-49803756297 public-proof gmp > rehearsal-evidence/gmp-public-proof.json
+          /usr/bin/curl --disable -fsSL --retry 2 --proto '=https' --proto-redir '=https' \
+            https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz -o inputs/mpfr-source.tar.xz
+          export HOMEBREW_CACHE="$RUNNER_TEMP/monterey-cross-release-rehearsal"
+          test ! -e "$HOMEBREW_CACHE"
+          printf 'HOMEBREW_CACHE=%s\n' "$HOMEBREW_CACHE" >> "$GITHUB_ENV"
+      - name: Prepare a disposable tap, preserving the exact published GMP recipe
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$CORE"
+          if [ ! -e "$CORE/.git" ]; then git -C "$CORE" init; fi
+          if git -C "$CORE" remote get-url origin >/dev/null 2>&1; then
+            git -C "$CORE" remote set-url origin https://github.com/sclsj/homebrew-core.git
+          else
+            git -C "$CORE" remote add origin https://github.com/sclsj/homebrew-core.git
+          fi
+          git -C "$CORE" fetch --depth=1 origin "$PINNED_CORE"
+          test "$(git -C "$CORE" rev-parse FETCH_HEAD)" = "$PINNED_CORE"
+          git -C "$CORE" checkout --detach "$PINNED_CORE"
+          git --no-replace-objects -C "$CORE" show "$PINNED_CORE:Formula/m/mpfr.rb" > inputs/mpfr-original.rb
+          brew trust homebrew/core
+          for n in mpfr gmp; do
+            if [ -d "/opt/homebrew/Cellar/$n" ]; then
+              brew uninstall --ignore-dependencies --force "$n"
+            fi
+            test ! -e "/opt/homebrew/Cellar/$n"
+            test ! -e "/opt/homebrew/opt/$n"
+          done
+          git -C "$CORE" fetch --depth=1 origin "$BASE"
+          test "$(git -C "$CORE" rev-parse FETCH_HEAD)" = "$BASE"
+          git -C "$CORE" checkout --detach "$BASE"
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$LEGACY_BREW"
+          git -C /opt/homebrew checkout --detach "$LEGACY_BREW"
+          proof=rehearsal-evidence/gmp-public-proof.json
+          /usr/bin/python3 scripts/rehearse-mpfr-release.py prepare --core "$CORE" --payload rehearsal-payload \
+            --run inputs/run.json --artifact inputs/artifact.json --zip inputs/candidate.zip \
+            --recipe inputs/mpfr-original.rb --source inputs/mpfr-source.tar.xz \
+            --evidence evidence/monterey-compatibility.json \
+            --gmp-manifest "public-proof/manifests/$(jq -er .release_manifest_sha256 "$proof").json" \
+            --gmp-archive "public-proof/$(jq -er .bottles.gmp.blob "$proof")"
+      - name: Request only MPFR, prove GMP's official HTTPS download and test both exact pours
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        run: |
+          set -Eeuo pipefail
+          phase=setup
+          trap 'printf "::error title=MPFR cross-release rehearsal::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test ! -d "$HOMEBREW_CACHE/downloads"
+          for n in HOMEBREW_FORCE_BOTTLE HOMEBREW_BUILD_FROM_SOURCE HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN; do
+            test -z "${!n:-}"
+          done
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory rehearsal-payload/bottles \
+            > rehearsal-evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..20}; do
+            if /usr/bin/curl --disable -fsS http://127.0.0.1:8765/ >/dev/null; then break; fi
+            sleep 1
+          done
+          /usr/bin/curl --disable -fsS http://127.0.0.1:8765/ >/dev/null
+          exec_args=(--core "$CORE" --brew /opt/homebrew --cellar /opt/homebrew/Cellar
+                     --cache "$HOMEBREW_CACHE" --payload rehearsal-payload --logs rehearsal-evidence)
+          phase=metadata
+          brew config > rehearsal-evidence/brew-config.txt
+          brew info --json=v2 mpfr gmp > rehearsal-evidence/metadata.json
+          /usr/bin/python3 scripts/rehearse-mpfr-release.py metadata "${exec_args[@]}"
+          test ! -d "$HOMEBREW_CACHE/downloads"
+          /usr/bin/python3 scripts/rehearse-mpfr-release.py snapshot "${exec_args[@]}"
+          phase=install
+          brew install mpfr 2>&1 | tee rehearsal-evidence/install.log
+          phase=formula-tests
+          brew test mpfr gmp 2>&1 | tee rehearsal-evidence/formula-tests.log
+          printf '%s\n' '{"gmp":"passed","mpfr":"passed"}' > rehearsal-evidence/formula-tests.json
+          phase=link-and-load
+          mpfr=/opt/homebrew/Cellar/mpfr/4.2.2
+          gmp=/opt/homebrew/Cellar/gmp/6.3.0
+          otool -L "$mpfr/lib/libmpfr.6.dylib" | tee rehearsal-evidence/otool.log
+          cat > "$RUNNER_TEMP/mpfr-gmp-rehearsal.c" <<'C'
+          #include <gmp.h>
+          #include <mpfr.h>
+          #include <stdio.h>
+          #include <string.h>
+          int main(void) {
+            mpfr_t n;
+            mpfr_init2(n, 256);
+            mpfr_set_ui(n, 81, MPFR_RNDN);
+            mpfr_sqrt(n, n, MPFR_RNDN);
+            int valid = mpfr_cmp_ui(n, 9) == 0
+                        && strcmp(mpfr_get_version(), "4.2.2") == 0
+                        && strcmp(gmp_version, "6.3.0") == 0;
+            mpfr_clear(n);
+            if (!valid) return 1;
+            printf("MPFR %s; GMP %s\n", mpfr_get_version(), gmp_version);
+            return 0;
+          }
+          C
+          xcrun clang -mmacosx-version-min=12.0 "$RUNNER_TEMP/mpfr-gmp-rehearsal.c" \
+            -I"$mpfr/include" -I"$gmp/include" -L"$mpfr/lib" -L"$gmp/lib" -lmpfr -lgmp \
+            -o "$RUNNER_TEMP/mpfr-gmp-rehearsal"
+          env DYLD_PRINT_LIBRARIES=1 "$RUNNER_TEMP/mpfr-gmp-rehearsal" \
+            > rehearsal-evidence/smoke.log 2> rehearsal-evidence/dyld.log
+          phase=handoff
+          /usr/bin/python3 scripts/rehearse-mpfr-release.py finalize "${exec_args[@]}" --output reviewed-handoff
+          (cd reviewed-handoff && shasum -a 256 -c SHA256SUMS)
+          test ! -e reviewed-handoff/manifest.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: MPFR-hosted-rehearsal-passed-review-before-publication
+          path: reviewed-handoff/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MPFR-cross-release-rehearsal-logs-not-release-assets
+          path: rehearsal-evidence/
+          if-no-files-found: warn
