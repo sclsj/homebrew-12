@@ -61,12 +61,12 @@ jobs:
           brew=/opt/homebrew/bin/brew
           /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$("$brew" --prefix)" "$("$brew" --cellar)"
           lock=locks/fixed-ncurses-public-preview.json
-          mkdir evidence
+          mkdir fixed-ncurses-public-preview-evidence
           /usr/bin/python3 scripts/check-fixed-ncurses-public-preview.py preflight --lock "$lock" | /usr/bin/grep -Fx ready
           phase=manifest
           tag="$(jq -er .release_tag "$lock")"
           /usr/bin/curl --disable -fsSL --max-time 60 --max-filesize 1048576 --retry 2 --proto '=https' --proto-redir '=https' \
-            "https://github.com/sclsj/homebrew-12/releases/download/$tag/manifest.json" > evidence/manifest.json
+            "https://github.com/sclsj/homebrew-12/releases/download/$tag/manifest.json" > fixed-ncurses-public-preview-evidence/manifest.json
           phase=core-candidate
           core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
           mkdir -p "$core"
@@ -83,7 +83,7 @@ jobs:
           /usr/bin/git -C "$core" fetch --depth=2 origin "refs/heads/$ref"
           test "$(/usr/bin/git -C "$core" rev-parse FETCH_HEAD)" = "$rev"
           /usr/bin/git -C "$core" checkout --detach "$rev"
-          /usr/bin/python3 scripts/check-fixed-ncurses-public-preview.py recipes --lock "$lock" --manifest evidence/manifest.json \
+          /usr/bin/python3 scripts/check-fixed-ncurses-public-preview.py recipes --lock "$lock" --manifest fixed-ncurses-public-preview-evidence/manifest.json \
             --core "$core" --prefix "$("$brew" --prefix)" --cellar "$("$brew" --cellar)"
           phase=runner-cleanup
           cleanup_core=a3533922a798949706845bbaf0a03f642ef1f7da
@@ -101,7 +101,7 @@ jobs:
           bootstrap_cache="$RUNNER_TEMP/fixed-ncurses-public-test-bootstrap"
           test ! -e "$bootstrap_cache"
           HOMEBREW_CACHE="$bootstrap_cache" "$brew" ruby -e 'require "utils/gems"; Homebrew.install_bundler_gems!(groups: ["formula_test"], setup_path: false)' \
-            > evidence/legacy-test-bootstrap.log 2>&1
+            > fixed-ncurses-public-preview-evidence/legacy-test-bootstrap.log 2>&1
       - name: Normal Brew HTTPS selection, receipt, cache and fixed Cellar verification
         env:
           HOMEBREW_FAKE_MACOS: '12.0'
@@ -119,35 +119,35 @@ jobs:
           prefix="$("$brew" --prefix)"
           cellar="$("$brew" --cellar)"
           check=(/usr/bin/python3 scripts/check-fixed-ncurses-public-preview.py --lock locks/fixed-ncurses-public-preview.json \
-                 --manifest evidence/manifest.json --core "$core" --prefix "$prefix" --cellar "$cellar")
-          "$brew" config > evidence/brew-config.txt
-          "$brew" info --json=v2 ncurses > evidence/info.json
-          "${check[@]}" metadata --metadata evidence/info.json
+                 --manifest fixed-ncurses-public-preview-evidence/manifest.json --core "$core" --prefix "$prefix" --cellar "$cellar")
+          "$brew" config > fixed-ncurses-public-preview-evidence/brew-config.txt
+          "$brew" info --json=v2 ncurses > fixed-ncurses-public-preview-evidence/info.json
+          "${check[@]}" metadata --metadata fixed-ncurses-public-preview-evidence/info.json
           test ! -d "$HOMEBREW_CACHE/downloads"
-          "$brew" list --formula --versions | sed -E '/^ncurses( |$)/d' | LC_ALL=C sort > evidence/collateral-before.txt
+          "$brew" list --formula --versions | sed -E '/^ncurses( |$)/d' | LC_ALL=C sort > fixed-ncurses-public-preview-evidence/collateral-before.txt
           phase=public-https-pour
-          "$brew" install ncurses 2>&1 | tee evidence/install.log
-          "${check[@]}" pours --metadata evidence/info.json --cache "$HOMEBREW_CACHE" \
-             --install-log evidence/install.log | tee evidence/public-pour.json
-          cp /opt/homebrew/Cellar/ncurses/6.6/INSTALL_RECEIPT.json evidence/receipt.json
+          "$brew" install ncurses 2>&1 | tee fixed-ncurses-public-preview-evidence/install.log
+          "${check[@]}" pours --metadata fixed-ncurses-public-preview-evidence/info.json --cache "$HOMEBREW_CACHE" \
+             --install-log fixed-ncurses-public-preview-evidence/install.log | tee fixed-ncurses-public-preview-evidence/public-pour.json
+          cp /opt/homebrew/Cellar/ncurses/6.6/INSTALL_RECEIPT.json fixed-ncurses-public-preview-evidence/receipt.json
           phase=network-denied-formula-test
           test -x /usr/bin/sandbox-exec
           /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
           export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
           export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
           export HOMEBREW_FORMULA_TEST_NETWORK=deny
-          "$brew" test ncurses 2>&1 | tee evidence/formula-test.log
-          "$brew" linkage --test ncurses | tee evidence/linkage.log
-          /usr/bin/python3 scripts/inspect-keg.py /opt/homebrew/Cellar/ncurses/6.6 --formula ncurses > evidence/macho.json
-          DYLD_PRINT_LIBRARIES=1 /opt/homebrew/Cellar/ncurses/6.6/bin/tput -T xterm colors > evidence/tput.txt 2> evidence/dyld.log
-          grep -qE '^[0-9]+$' evidence/tput.txt
-          grep -E '/opt/homebrew/(Cellar/ncurses/6\.6|opt/ncurses)/lib/libncursesw\.6' evidence/dyld.log
-          "$brew" list --formula --versions | sed -E '/^ncurses( |$)/d' | LC_ALL=C sort > evidence/collateral-after.txt
-          diff -u evidence/collateral-before.txt evidence/collateral-after.txt
-          printf '%s\n' 'Hosted CI on macOS 15, not Monterey ABI or native runtime verification.' > evidence/scope.txt
+          "$brew" test ncurses 2>&1 | tee fixed-ncurses-public-preview-evidence/formula-test.log
+          "$brew" linkage --test ncurses | tee fixed-ncurses-public-preview-evidence/linkage.log
+          /usr/bin/python3 scripts/inspect-keg.py /opt/homebrew/Cellar/ncurses/6.6 --formula ncurses > fixed-ncurses-public-preview-evidence/macho.json
+          DYLD_PRINT_LIBRARIES=1 /opt/homebrew/Cellar/ncurses/6.6/bin/tput -T xterm colors > fixed-ncurses-public-preview-evidence/tput.txt 2> fixed-ncurses-public-preview-evidence/dyld.log
+          grep -qE '^[0-9]+$' fixed-ncurses-public-preview-evidence/tput.txt
+          grep -E '/opt/homebrew/(Cellar/ncurses/6\.6|opt/ncurses)/lib/libncursesw\.6' fixed-ncurses-public-preview-evidence/dyld.log
+          "$brew" list --formula --versions | sed -E '/^ncurses( |$)/d' | LC_ALL=C sort > fixed-ncurses-public-preview-evidence/collateral-after.txt
+          diff -u fixed-ncurses-public-preview-evidence/collateral-before.txt fixed-ncurses-public-preview-evidence/collateral-after.txt
+          printf '%s\n' 'Hosted CI on macOS 15, not Monterey ABI or native runtime verification.' > fixed-ncurses-public-preview-evidence/scope.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: fixed-ncurses-public-https-ci-evidence-NO-BOTTLES
-          path: evidence/
+          path: fixed-ncurses-public-preview-evidence/
           if-no-files-found: warn
