@@ -1,0 +1,29 @@
+name: Publish the reviewed CI-only MPFR package
+on:
+  push:
+    branches: [dot/publish-monterey-mpfr-49819503678]
+    paths: ['.github/workflows/publish-monterey-mpfr-49819503678.yml']
+permissions: {}
+concurrency:
+  group: publish-reviewed-monterey-mpfr-49819503678
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/publish-monterey-mpfr-49819503678'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 16
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 78b7bd9fa1d5ef22be01c02b98ca1f1442ca381e
+          persist-credentials: false
+      - name: Publish only the two independently approved exact package hashes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/publish-reviewed-mpfr-template.sh --authorized-prerelease '52e42c5bf72995182db73f017ba4e14b2a99909857dddc83145249e445f5d8d1' '6791562cd9a05faa24fb9c494ec433abb048cf412145ae5966b1fd7284efffa0' "$RUNNER_TEMP/mpfr-verified-publish"
