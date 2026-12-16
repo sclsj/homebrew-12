@@ -2,18 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49860257960",
-  "core_sha": "c140174d61eab12fd5ead380cbed14953ee47df0",
-  "baseline": "b2a80a6241d08e4e04e5de03721e51bb4c4fc65c",
+  "core_ref": "monterey-arm64-ci-preview-49861419920",
+  "core_sha": "705d59252a715f186ca8356d851814170bf9b322",
+  "baseline": "c140174d61eab12fd5ead380cbed14953ee47df0",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49860257960",
-      "manifest_sha256": "9de609f984d69e763c345e0ab4a65c8e72c32ca17e72337da4a81304f77cbfcb",
+      "tag": "monterey-arm64-batch-49861419920",
+      "manifest_sha256": "f9eb853750c7d3e6c6786cf2f059d0fcd1fbf5d797f63dc4d9bb308c19d4f0c9",
       "recipes": {
-        "gravity": "Formula/g/gravity.rb",
-        "hyx": "Formula/h/hyx.rb",
-        "krep": "Formula/k/krep.rb"
+        "snowball": "Formula/s/snowball.rb",
+        "timelimit": "Formula/t/timelimit.rb"
       }
     }
   ]
