@@ -6,45 +6,33 @@
   "official_dependencies": {},
   "reviewed_system_build_tools": {},
   "roots": [
-    "bzip2",
-    "dos2unix",
-    "gnu-which",
-    "gperf",
-    "hello"
+    "asyncplusplus",
+    "oatpp",
+    "snooze"
   ],
   "formulas": {
-    "bzip2": {
-      "path": "Formula/b/bzip2.rb",
-      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
-      "version": "1.0.8",
+    "asyncplusplus": {
+      "path": "Formula/a/asyncplusplus.rb",
+      "sha256": "40e3542c3e1d567a95fa3fe186cb32f48abe1c841829aa59dfc2a3f43b322fbd",
+      "version": "1.2",
       "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     },
-    "dos2unix": {
-      "path": "Formula/d/dos2unix.rb",
-      "sha256": "12c704bb9ff3ac332e8a042b94f5a18c3a49ecc39c7a23181e73592157a91fe1",
-      "version": "7.5.8",
+    "oatpp": {
+      "path": "Formula/o/oatpp.rb",
+      "sha256": "c039b96fbe177388436d62e9502d0890c9bf05dd50c0a2f558c4597a1cad96de",
+      "version": "1.3.1",
       "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     },
-    "gnu-which": {
-      "path": "Formula/g/gnu-which.rb",
-      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
-      "version": "2.26",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "gperf": {
-      "path": "Formula/g/gperf.rb",
-      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
-      "version": "3.3",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "hello": {
-      "path": "Formula/h/hello.rb",
-      "sha256": "2a003a319028369ab54ff7c974885c149a40346a28d01d60084e446826c42167",
-      "version": "2.12.3",
+    "snooze": {
+      "path": "Formula/s/snooze.rb",
+      "sha256": "8e5a40abe9a7b96b6c2727a887d6b30126cd88f7961b796a3771888893c837ab",
+      "version": "0.6",
       "dependencies": [],
       "host_tools": []
     }
