@@ -246,7 +246,24 @@ jobs:
           phase=ordinary-legacy-formula-test
           /usr/bin/sandbox-exec -p "$sandbox" /usr/bin/true
           export HOMEBREW_FORMULA_TEST_NETWORK=deny
-          /usr/bin/sandbox-exec -p "$sandbox" "$brew" test entr > "$private/legacy-test.log" 2>&1
+          if ! /usr/bin/sandbox-exec -p "$sandbox" "$brew" test entr > "$private/legacy-test.log" 2>&1; then
+            label=legacy-test-unclassified
+            if grep -Eiq 'sandbox_init|sandbox-exec:|sandbox:.*failed|failed to apply sandbox' "$private/legacy-test.log"; then
+              label=legacy-test-sandbox-launch
+            elif grep -Eiq 'operation not permitted|permission denied|sandbox.*denied' "$private/legacy-test.log"; then
+              label=legacy-test-permission
+            elif grep -Eiq 'expected:|actual:|Assertion' "$private/legacy-test.log"; then
+              label=legacy-test-assertion
+            elif grep -Eiq 'kqueue|kevent|failed to get events|events not supported' "$private/legacy-test.log"; then
+              label=legacy-test-filesystem-events
+            elif grep -Eiq 'undefined method|cannot load such file|LoadError|NoMethodError|Bundler' "$private/legacy-test.log"; then
+              label=legacy-test-brew-tooling
+            elif grep -Eiq 'timeout|timed out' "$private/legacy-test.log"; then
+              label=legacy-test-timeout
+            fi
+            printf '::error title=entr ordinary legacy test::%s\n' "$label"
+            exit 1
+          fi
           /usr/bin/sandbox-exec -p "$sandbox" "$brew" linkage --test entr > "$private/legacy-linkage.log" 2>&1
           test "$(/usr/bin/git -C /opt/homebrew rev-parse HEAD)" = "$legacy"
 
