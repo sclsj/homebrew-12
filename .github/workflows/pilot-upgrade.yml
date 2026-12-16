@@ -7,6 +7,7 @@ on:
       - '.github/workflows/pilot-upgrade.yml'
       - 'scripts/prepare-upgrade-baseline.py'
       - 'scripts/check-upgrade-kegs.py'
+      - 'scripts/pilot-switch-kegs.rb'
 permissions:
   contents: read
   actions: read
@@ -176,6 +177,25 @@ jobs:
               for version in {old[name]["version"], new[name]["version"]}:
                   assert f"GET /{name}-{version}.arm64_monterey.bottle.tar.gz HTTP/1.1\" 200" in log, (name, version)
           PY
+          # Roll back to exact historical kegs without uninstalling the new ones.
+          # This is an experimental relink test, not a production rollback tool.
+          for recipe in baseline/recipes/*.rb; do
+            name="$(basename "$recipe" .rb)"
+            cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
+          done
+          PILOT_SWITCH=rollback HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
+          /usr/bin/python3 scripts/check-upgrade-kegs.py rollback
+          test "$(overlay/consumer)" = 'XZ 5.6.2; Zstd 1.5.6'
+          smoke
+          for recipe in overlay/recipes/*.rb; do
+            name="$(basename "$recipe" .rb)"
+            cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
+          done
+          PILOT_SWITCH=restore HOMEBREW_DEVELOPER=1 brew ruby scripts/pilot-switch-kegs.rb
+          /usr/bin/python3 scripts/check-upgrade-kegs.py restore
+          test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.6.0'
+          test "$(shasum -a 256 overlay/consumer | cut -d' ' -f1)" = "$consumer_sha"
+          smoke
           brew list --versions squashfs jq brotli zstd oniguruma lzo lz4 xz
       - name: Upload scoped upgrade evidence
         if: always()
