@@ -73,7 +73,15 @@ jobs:
           /usr/bin/python3 scripts/check-public-preview.py names --lock "$lock" \
             --manifests preview-proof/manifests > preview-proof/formulas.txt
           brew trust homebrew/core
-          phase=legacy-client
+          # The runner's modern Brew cannot parse some historical core recipes
+          # while enumerating installed dependents, even for a selected keg.
+          # Use the same pinned modern core as the passing release rehearsal
+          # for disposable runner cleanup, then restore the verified candidate.
+          phase=runner-cleanup
+          cleanup_core=a3533922a798949706845bbaf0a03f642ef1f7da
+          git -C "$core" fetch --depth=1 origin "$cleanup_core"
+          test "$(git -C "$core" rev-parse FETCH_HEAD)" = "$cleanup_core"
+          git -C "$core" checkout --detach "$cleanup_core"
           git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
           test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$(jq -er .brew_sha "$lock")"
           while IFS= read -r n; do
@@ -83,6 +91,9 @@ jobs:
             fi
             test ! -d "/opt/homebrew/Cellar/$n"
           done < preview-proof/formulas.txt
+          phase=legacy-client
+          git -C "$core" checkout --detach "$rev"
+          test "$(git -C "$core" rev-parse HEAD)" = "$rev"
           git -C /opt/homebrew checkout --detach "$(jq -er .brew_sha "$lock")"
       - name: Prove ordinary Brew selection, download hashes and receipts
         shell: bash
