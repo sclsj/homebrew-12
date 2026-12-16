@@ -96,6 +96,50 @@ def members(data):
             continue
         yield safe_display(raw),payload
 
+
+FAT32_MAGIC=b"\xca\xfe\xba\xbe"
+FAT64_MAGIC=b"\xca\xfe\xba\xbf"
+FAT_BIG=(FAT32_MAGIC,FAT64_MAGIC)
+FAT_SWAPPED=(b"\xbe\xba\xfe\xca",b"\xbf\xba\xfe\xca")
+FAT_ANY=FAT_BIG+FAT_SWAPPED
+MAX_SLICES=128
+
+def fat_slices(data):
+    """Decode an ordinary big-endian Apple universal container, no extraction."""
+    mv=memoryview(data)
+    magic=bytes(mv[:4])
+    if magic in FAT_SWAPPED:
+        raise Unsupported("noncanonical byte-swapped universal wrapper")
+    require(magic in FAT_BIG,"invalid universal wrapper magic")
+    n,=read(">I",mv,4)
+    require(n>0,"universal wrapper has no slices")
+    if n>MAX_SLICES:
+        raise Unsupported("universal wrapper arch count exceeds budget")
+    wide=magic==FAT64_MAGIC
+    stride=32 if wide else 20
+    end=8+n*stride
+    view(mv,8,n*stride)
+    records=[]
+    keys=set()
+    for i in range(n):
+        p=8+i*stride
+        if wide:
+            cpu,sub,offset,size,align,reserved=read(">IIQQII",mv,p)
+            require(reserved==0,"universal fat_arch_64 reserved field must be zero")
+        else:
+            cpu,sub,offset,size,align=read(">5I",mv,p)
+        require(cpu!=0 and (cpu,sub) not in keys,"zero or duplicate universal architecture entry")
+        keys.add((cpu,sub))
+        require(offset>=end and size>0,"universal slice overlaps tables or has zero size")
+        require(align<=63 and offset%(1<<align)==0,"invalid universal slice alignment")
+        payload=view(mv,offset,size)
+        records.append(({"slice_index":i,"cputype":cpu,"cpusubtype":sub,
+                         "offset":offset,"size":size,"align_exponent":align},payload))
+    ranges=sorted((m["offset"],m["offset"]+m["size"]) for m,_ in records)
+    require(all(a[1]<=b[0] for a,b in zip(ranges,ranges[1:])),"overlapping universal slices")
+    return ("FAT64" if wide else "FAT32"),records
+
+
 def symbol(data,start):
     require(0<start<len(data),"invalid undefined-symbol string index")
     # Bound each lookup so an unterminated string does not scan the whole table.
@@ -106,9 +150,10 @@ def symbol(data,start):
 def object_screen(data):
     if bytes(data[:4]) in (b"BC\xc0\xde",b"\xde\xc0\x17\x0b"):
         raise Unsupported("LLVM bitcode has no final Mach-O deployment target or provider")
+    if bytes(data[:4]) in FAT_ANY:
+        fat_slices(data)  # Validate outer extents; never recurse into object members.
+        raise Unsupported("nested universal object member not traversed")
     magic,=read("<I",data)
-    if magic in (0xcafebabe,0xbebafeca,0xcafebabf,0xbfbafeca):
-        raise Unsupported("universal/fat object member not screened")
     if magic==0xfeedface or magic==0xcefaedfe:
         raise ValueError("32-bit Mach-O object is incompatible with ARM64")
     if magic!=0xfeedfacf:
@@ -174,28 +219,91 @@ def object_screen(data):
             "weak_undefined":sorted(x for x,w in undefined.items() if w),
             "unverified_reasons":reasons}
 
+
 def audit(data):
     screened,failures,unverified=[],[],[]
-    try:
-        for index,(name,content) in enumerate(members(data)):
-            info={"member":name,"index":index}
-            try:
-                screened.append({**info,**object_screen(content)})
-            except Unsupported as exc:
-                unverified.append({**info,"reason":str(exc)})
-            except ValueError as exc:
-                failures.append({**info,"reason":str(exc)})
-    except Unsupported as exc:
-        unverified.append({"reason":str(exc)})
-    except ValueError as exc:
-        failures.append({"reason":str(exc)})
+    slices=[]
+    flavor="thin-ar"
+    checked=0
+
+    def scan(payload,scope):
+        nonlocal checked
+        initial=len(screened),len(failures),len(unverified)
+        try:
+            for index,(name,content) in enumerate(members(payload)):
+                checked+=1
+                if checked>MAX_MEMBERS:
+                    raise Unsupported("aggregate archive member audit budget exceeded")
+                info={**scope,"member":name,"index":index}
+                try:
+                    screened.append({**info,**object_screen(content)})
+                except Unsupported as exc:
+                    unverified.append({**info,"reason":str(exc)})
+                except ValueError as exc:
+                    failures.append({**info,"reason":str(exc)})
+        except Unsupported as exc:
+            unverified.append({**scope,"reason":str(exc)})
+        except ValueError as exc:
+            failures.append({**scope,"reason":str(exc)})
+        s,f,u=initial
+        if len(failures)>f:
+            return "incompatible"
+        if len(unverified)>u or len(screened)==s or any(x["unverified_reasons"] for x in screened[s:]):
+            return "partial"
+        return "passed"
+
+    magic=bytes(data[:4])
+    if magic in FAT_ANY:
+        flavor="universal"
+        try:
+            flavor,records=fat_slices(data)
+            target_count=0
+            for meta,payload in records:
+                scope={"slice_index":meta["slice_index"]}
+                if meta["cputype"]!=ARM64 or (meta["cpusubtype"]&0xffffff) not in (0,1):
+                    # Every sibling's extent was validated above. Do not inspect
+                    # its object metadata or let it stand in for ARM64 objects.
+                    slices.append({**meta,"member_screen":"outside ordinary ARM64 scope"})
+                    continue
+                target_count+=1
+                prefix=bytes(payload[:4])
+                if prefix in FAT_ANY:
+                    try:
+                        fat_slices(payload)
+                    except Unsupported as exc:
+                        unverified.append({**scope,"reason":str(exc)})
+                        status="partial"
+                    except ValueError as exc:
+                        failures.append({**scope,"reason":str(exc)})
+                        status="incompatible"
+                    else:
+                        unverified.append({**scope,"reason":"nested universal slice not traversed"})
+                        status="partial"
+                elif prefix in (b"\xcf\xfa\xed\xfe",b"\xfe\xed\xfa\xcf",b"\xce\xfa\xed\xfe",b"\xfe\xed\xfa\xce"):
+                    unverified.append({**scope,"reason":"universal slice is a Mach-O image, not a static ar archive"})
+                    status="partial"
+                else:
+                    status=scan(payload,scope)
+                slices.append({**meta,"member_screen":status})
+            if not target_count:
+                unverified.append({"reason":"no ordinary ARM64 static archive slice"})
+            elif target_count>1:
+                unverified.append({"reason":"multiple ordinary ARM64 slices: each screened, actual loader selection not inferred"})
+        except Unsupported as exc:
+            unverified.append({"reason":str(exc)})
+        except ValueError as exc:
+            failures.append({"reason":str(exc)})
+    else:
+        scan(data,{})
     return {"status":"fail" if failures else "unverified",
+            "archive_container":flavor,"slices":slices,
             "member_screen":"incompatible" if failures else
                             ("partial" if unverified or not screened or any(
                                 x["unverified_reasons"] for x in screened) else "passed"),
             "screened":screened,"failures":failures,"unscreened":unverified,
-            "limitation":"Static objects do not identify final dylib providers. "
-                         "Link context and resulting Mach-O imports must still be verified."}
+            "limitation":"Only ordinary ARM64 objects are screened. Static objects do not identify "
+                         "final dylib providers; the resulting Mach-O imports still need verification."}
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

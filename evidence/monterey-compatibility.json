@@ -182,6 +182,30 @@
         "version": "8.0.1"
       }
     },
+    "closed-cohort-49832539072": {
+      "libffi": {
+        "dependencies": {},
+        "sha256": "6cbe078669bc1587cae26786681f8ec518fb37da3be42531f1e0d3315dd8877b",
+        "version": "3.8.3"
+      },
+      "libyaml": {
+        "dependencies": {},
+        "sha256": "1ac9c5a1d600c271861119b2889992099b4e8fbcf611a5882c650f5ad45a3ba2",
+        "version": "0.2.7"
+      }
+    },
+    "closed-cohort-49832552627": {
+      "cpio": {
+        "dependencies": {},
+        "sha256": "65ccf51cb2345e8707b30fdb30c6e0c431bf28cc8e28e13fa259c27eed270814",
+        "version": "2.15"
+      },
+      "libidn": {
+        "dependencies": {},
+        "sha256": "2822fa30e868bcd16b58100dbbb0d96425f7ba78297cd6952a886a6d20160ad5",
+        "version": "1.44"
+      }
+    },
     "leaf-batch-49789011838": {
       "tree": {
         "dependencies": {},
@@ -477,6 +501,34 @@
       "release_manifest_sha256": "6c9ac6abeaee41c854e37623613f5134dc1b5de718d96fbc84e631ae50909aa7",
       "scope": "Fresh complete source build independent of the LuaJIT failure, normal Brew pours/tests, matching sources and licenses, and independent SHA verification of all eleven HTTPS assets. No full Monterey ABI or native runtime claim.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49832187124",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49832539072",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "libffi",
+        "libyaml"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49832539072",
+      "release_manifest_sha256": "29927e7d698a73dd9ed6df8d359b4ab2ceb2f126f494fd6cce759bc2009c9a82",
+      "scope": "Fresh isolated source build, ordinary legacy Brew pours and original formula tests, exact source and notices, independent verification of every HTTPS asset. Not native or full Monterey ABI verification.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49833452570",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49832552627",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "cpio",
+        "libidn"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49832552627",
+      "release_manifest_sha256": "bab55dfbd082855a31fc0fde23c0b651089277e8ce41552520175da0fd4a0b2a",
+      "scope": "Fresh isolated source build, ordinary legacy Brew pours and original formula tests, exact source and notices, independent verification of every HTTPS asset. Not native or full Monterey ABI verification.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49833489935",
       "target": "arm64_monterey"
     }
   ],

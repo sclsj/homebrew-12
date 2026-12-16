@@ -78,5 +78,109 @@ class ArchiveTest(unittest.TestCase):
         struct.pack_into("<I",b,12,6)
         self.assertEqual(audit(AR+ar_member(b"lib.dylib/",b))["status"],"fail")
 
+
+FAT32_MAGIC=b"\xca\xfe\xba\xbe"
+FAT64_MAGIC=b"\xca\xfe\xba\xbf"
+X64=0x01000007
+def universal(pairs,wide=False):
+    stride=32 if wide else 20
+    blob=bytearray((FAT64_MAGIC if wide else FAT32_MAGIC)+struct.pack(">I",len(pairs))+b"\0"*(stride*len(pairs)))
+    for i,(cpu,sub,payload) in enumerate(pairs):
+        while len(blob)%8:
+            blob.append(0)
+        offset=len(blob)
+        fields=[cpu,sub,offset,len(payload),3]
+        if wide:
+            fields.append(0)
+        struct.pack_into(">IIQQII" if wide else ">5I",blob,8+stride*i,*fields)
+        blob.extend(payload)
+    return bytes(blob)
+
+def arm_ar(**options):
+    return AR+ar_member(b"part.o/",macho(**options))
+
+class UniversalArchiveTest(unittest.TestCase):
+    def test_fat32_and_fat64_arm64_archive_preserve_metadata_with_x86_sibling(self):
+        for wide in (False,True):
+            blob=universal([(X64,3,arm_ar(cpu=X64)),(ARM64,0,arm_ar())],wide=wide)
+            r=audit(blob)
+            self.assertEqual((r["status"],r["member_screen"]),("unverified","passed"))
+            self.assertEqual(r["archive_container"],"FAT64" if wide else "FAT32")
+            self.assertEqual(r["screened"][0]["slice_index"],1)
+            self.assertEqual(r["screened"][0]["declared_target"],MIN_12)
+            self.assertEqual(r["screened"][0]["mandatory_undefined"],["_required"])
+            self.assertIn("outside ordinary ARM64",r["slices"][0]["member_screen"])
+
+    def test_fat_target_too_new_or_wrong_cpu_fails(self):
+        for bad in (arm_ar(minimum=0xd0000),arm_ar(cpu=X64),arm_ar(platform=2)):
+            blob=universal([(X64,3,arm_ar(cpu=X64)),(ARM64,0,bad)])
+            r=audit(blob)
+            self.assertEqual(r["status"],"fail")
+            self.assertEqual(r["failures"][0]["slice_index"],1)
+
+    def test_missing_arm64_or_arm64e_only_stays_unverified(self):
+        for cpu,sub in ((X64,3),(ARM64,2)):
+            r=audit(universal([(cpu,sub,arm_ar(cpu=cpu))]))
+            self.assertEqual((r["status"],r["member_screen"]),("unverified","partial"))
+            self.assertIn("no ordinary ARM64",r["unscreened"][0]["reason"])
+
+    def test_overlap_or_truncated_sibling_is_not_ignored(self):
+        blob=bytearray(universal([(ARM64,0,arm_ar()),(X64,3,arm_ar(cpu=X64))]))
+        first,=struct.unpack_from(">I",blob,16)
+        truncated=audit(bytes(blob[:-1]))
+        self.assertEqual(truncated["status"],"fail")
+        struct.pack_into(">I",blob,36,first)
+        r=audit(blob)
+        self.assertIn("overlapping universal slices",r["failures"][0]["reason"])
+
+    def test_arch_table_align_padding_and_reserved_errors(self):
+        good=universal([(ARM64,0,arm_ar())])
+        for bad,msg in (
+            (good[:10],"truncated"),
+            (good[:24]+struct.pack(">I",64)+good[28:],"alignment"),
+            (good[:16]+struct.pack(">I",16)+good[20:],"overlaps tables"),
+        ):
+            self.assertIn(msg,audit(bad)["failures"][0]["reason"])
+        wide=bytearray(universal([(ARM64,0,arm_ar())],wide=True))
+        struct.pack_into(">I",wide,36,1)
+        self.assertIn("reserved",audit(wide)["failures"][0]["reason"])
+
+    def test_duplicate_headers_are_rejected(self):
+        r=audit(universal([(ARM64,0,arm_ar()),(ARM64,0,arm_ar())]))
+        self.assertIn("duplicate universal architecture",r["failures"][0]["reason"])
+
+    def test_nested_fat_slice_and_fat_member_keep_coverage_partial(self):
+        inner=universal([(ARM64,0,arm_ar())])
+        outer=universal([(ARM64,0,inner)])
+        self.assertIn("nested universal slice",audit(outer)["unscreened"][0]["reason"])
+        ar=AR+ar_member(b"embedded.o/",inner)
+        self.assertIn("nested universal object",audit(ar)["unscreened"][0]["reason"])
+        corrupt=universal([(ARM64,0,inner[:-1])])
+        self.assertEqual(audit(corrupt)["status"],"fail")
+
+    def test_swapped_wrapper_and_mixed_arm_subtypes_never_guess(self):
+        good=universal([(ARM64,0,arm_ar()),(ARM64,1,arm_ar())])
+        r=audit(good)
+        self.assertEqual(len(r["screened"]),2)
+        self.assertIn("loader selection",r["unscreened"][0]["reason"])
+        swapped=b"\xbe\xba\xfe\xca"+good[4:]
+        self.assertEqual(audit(swapped)["status"],"unverified")
+
+
+
+    def test_cli_does_not_claim_full_abi_for_a_good_universal_archive(self):
+        from contextlib import redirect_stdout
+        from io import BytesIO, StringIO
+        from unittest.mock import patch
+        import sys
+        run_main=_module["main"]
+        input=universal([(ARM64,0,arm_ar())])
+        out=StringIO()
+        with patch.object(sys,"argv",["check-monterey-archive.py","fixture.a"]), \
+             patch.object(Path,"open",return_value=BytesIO(input)),redirect_stdout(out):
+            self.assertEqual(run_main(),2)
+        self.assertIn('"status": "unverified"',out.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()
