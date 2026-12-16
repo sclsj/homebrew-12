@@ -1,33 +1,43 @@
 {
   "schema": 1,
-  "run_id": 49818143832,
+  "run_id": 49820016837,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17010645832,
+    "id": 17011570649,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "0c427f5c1e093dada4849fb3edcbedfd02e7c7468503ab9a1e53ff25252b0bd5",
+    "sha256": "b7e7cf10a480d925b3e60cb86c48ce176b179b3a3c66a16ff1b729474991f647",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "gsl": {
-      "version": "2.9",
-      "url": "https://ftpmirror.gnu.org/gsl/gsl-2.9.tar.gz",
-      "sha256": "9af74cd9f2dde82f36eb9bab12b6c56e408f2f635f56e0b117cb29ba6dd1b31e",
-      "recipe": "Formula/g/gsl.rb",
+    "jansson": {
+      "version": "2.15.1",
+      "url": "https://github.com/akheron/jansson/releases/download/v2.15.1/jansson-2.15.1.tar.gz",
+      "sha256": "0c7114dc0b2d22a670724a1f95922029d7077c19dbf79a584cb8084d2f267f2f",
+      "recipe": "Formula/j/jansson.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "gsl-COPYING.txt": "gsl-2.9/COPYING"
+        "jansson-LICENSE.txt": "jansson-2.15.1/LICENSE"
       }
     },
-    "mpdecimal": {
-      "version": "4.0.1",
-      "url": "https://www.bytereef.org/software/mpdecimal/releases/mpdecimal-4.0.1.tar.gz",
-      "sha256": "96d33abb4bb0070c7be0fed4246cd38416188325f820468214471938545b1ac8",
-      "recipe": "Formula/m/mpdecimal.rb",
+    "libgrapheme": {
+      "version": "3.0.0",
+      "url": "https://dl.suckless.org/libgrapheme/libgrapheme-3.0.0.tar.gz",
+      "sha256": "32585af73dda62fbcc0fed14f199aa1bc988ad01dad0bfbd06cf175d9cf3d68c",
+      "recipe": "Formula/lib/libgrapheme.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "mpdecimal-COPYRIGHT.txt": "mpdecimal-4.0.1/COPYRIGHT.txt",
-        "mpdecimal-doc-COPYRIGHT.txt": "mpdecimal-4.0.1/doc/COPYRIGHT.txt"
+        "libgrapheme-LICENSE.txt": "libgrapheme-3.0.0/LICENSE",
+        "libgrapheme-data-LICENSE.txt": "libgrapheme-3.0.0/data/LICENSE"
+      }
+    },
+    "popt": {
+      "version": "1.19",
+      "url": "https://ftp.osuosl.org/pub/rpm/popt/releases/popt-1.x/popt-1.19.tar.gz",
+      "sha256": "c25a4838fc8e4c1c8aacb8bd620edb3084a3d63bf8987fdad3ca2758c63240f9",
+      "recipe": "Formula/p/popt.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "popt-COPYING.txt": "popt-1.19/COPYING"
       }
     }
   }
