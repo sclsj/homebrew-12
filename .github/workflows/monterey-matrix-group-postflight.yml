@@ -2,7 +2,7 @@ name: Export one reviewed and sealed Monterey matrix group as a candidate
 on:
   push:
     branches: [dot/monterey-rollback, "dot/monterey-postflight-*"]
-    paths: ['locks/monterey-matrix-postflight-reviewed.json', '.github/workflows/monterey-matrix-group-postflight.yml', 'tests/test-export-matrix-group.py']
+    paths: ['locks/monterey-matrix-postflight-reviewed.json', '.github/workflows/monterey-matrix-group-postflight.yml']
   workflow_dispatch:
 permissions:
   actions: read
@@ -12,6 +12,8 @@ jobs:
     if: github.repository == 'sclsj/homebrew-12' && (github.ref == 'refs/heads/dot/monterey-rollback' || startsWith(github.ref, 'refs/heads/dot/monterey-postflight-'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
+    outputs:
+      candidate_manifest_sha256: ${{ steps.postflight-pins.outputs.candidate_manifest_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,11 +64,16 @@ jobs:
           test "$(git -C inputs/core rev-parse FETCH_HEAD)" = a3533922a798949706845bbaf0a03f642ef1f7da
           git -C inputs/core checkout --detach a3533922a798949706845bbaf0a03f642ef1f7da
       - name: Replay and revalidate the exact sealed build without executing Brew
+        id: postflight-pins
         shell: bash
         run: |
           set -Eeuo pipefail
           python3 scripts/export-matrix-group.py --review locks/monterey-matrix-postflight-reviewed.json             --run inputs/original-run.json --artifact inputs/original-artifact.json --archive inputs/original.zip             --build-checkout inputs/build-checkout --core inputs/core --run-id "$GITHUB_RUN_ID" --output reviewed-postflight
           (cd reviewed-postflight/release-layout/assets && sha256sum -c SHA256SUMS)
+          actual="$(sha256sum reviewed-postflight/release-layout/assets/manifest.json | cut -d' ' -f1)"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
+          test "$actual" = "$(jq -er .candidate_manifest_sha256 reviewed-postflight/matrix-postflight-provenance.json)"
+          printf 'candidate_manifest_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: success()
         with:
@@ -74,3 +81,18 @@ jobs:
           path: reviewed-postflight/
           if-no-files-found: error
           retention-days: 14
+  public-postflight-digest:
+    needs: postflight
+    if: needs.postflight.result == 'success'
+    name: "Postflight candidate manifest ${{ needs.postflight.outputs.candidate_manifest_sha256 }}"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check exact successful candidate manifest digest
+        shell: bash
+        env:
+          MANIFEST_SHA: ${{ needs.postflight.outputs.candidate_manifest_sha256 }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]

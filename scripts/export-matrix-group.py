@@ -31,7 +31,7 @@ SEALED = "matrix-verified-evidence.json"
 PASSED = "isolated-source-cohort-build-and-export-checks-passed-not-publishable"
 REPORTS = {"plan.json", "execution.json", IDENTITY, SEALED, "target-metadata.json"}
 LOGS = {"ambient-gettext.txt", "execute.log", "matrix-export-check.log", "resolve-errors.log",
-        "host-config.txt", "host-tool-versions.txt", "system-m4.txt"}
+        "host-config.txt", "host-tools.txt", "host-tool-versions.txt", "system-m4.txt"}
 
 
 def read(path):
