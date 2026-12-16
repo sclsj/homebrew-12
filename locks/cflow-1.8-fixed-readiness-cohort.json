@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": ["cflow"],
+  "formulas": {
+    "cflow": {
+      "path": "Formula/c/cflow.rb",
+      "sha256": "6e5cb2b64b6c95b082d253e5e4c753c68052243ed5bd456ae280ea2c8c484104",
+      "version": "1.8",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}

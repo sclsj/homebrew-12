@@ -1,0 +1,20 @@
+name: Review fresh Cflow 1.8 fixed Cellar readiness only
+on:
+  push:
+    branches: [dot/monterey-fixed-cflow-readiness]
+    paths: [locks/cflow-fixed-readiness.active]
+permissions:
+  contents: read
+jobs:
+  readiness:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-cflow-readiness'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate exact activation and run original stock gates
+        shell: bash
+        run: /usr/bin/python3 -I -B scripts/cflow-readiness-telemetry.py
