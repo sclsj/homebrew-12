@@ -58,6 +58,7 @@ jobs:
     timeout-minutes: 35
     outputs:
       final-refusal: ${{ steps.final-refusal.outputs.code }}
+      test-format: ${{ steps.final-refusal.outputs.test-format }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -311,6 +312,13 @@ jobs:
               *) code=final-helper-unclassified ;;
             esac
             printf '%s\n' "$code" > "$RUNNER_TEMP/entr-final-refusal-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            if [[ "$code" == original-test-marker-absent ]]; then
+              format="$(sed -n 's/^entr-test-format=//p' "$private/final-retain.stderr")"
+              if [[ "$format" =~ ^(unavailable|empty|oversize):unassessed:unassessed$ ||
+                    "$format" =~ ^bounded:(exact|ansi-wrapped|ansi-interleaved|space-variant|prefixed|suffix-variant|multiple|other-testing|opaque-control|blank|no-match):(lf|crlf|cr|mixed|unterminated)(-partial)?$ ]]; then
+                printf '%s\n' "$format" > "$RUNNER_TEMP/entr-final-format-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+              fi
+            fi
             printf '::error title=entr final retention refused::%s\n' "$code" >&2
             exit 1
           fi
@@ -333,6 +341,13 @@ jobs:
             *) exit 1 ;;
           esac
           printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
+          sidecar="$RUNNER_TEMP/entr-final-format-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [[ "$code" == original-test-marker-absent && -f "$sidecar" && ! -L "$sidecar" ]]; then
+            format="$(cat "$sidecar")"
+            [[ "$format" =~ ^(unavailable|empty|oversize):unassessed:unassessed$ ||
+               "$format" =~ ^bounded:(exact|ansi-wrapped|ansi-interleaved|space-variant|prefixed|suffix-variant|multiple|other-testing|opaque-control|blank|no-match):(lf|crlf|cr|mixed|unterminated)(-partial)?$ ]]
+            printf 'test-format=%s\n' "$format" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Retain only the exact four reviewed public candidate files; no release
         id: candidate
@@ -388,7 +403,7 @@ jobs:
   entr-final-refusal:
     needs: entr-macos-hosted-candidate
     if: always() && needs.entr-macos-hosted-candidate.result == 'failure' && needs.entr-macos-hosted-candidate.outputs.final-refusal != ''
-    name: Entr final candidate refused ${{ needs.entr-macos-hosted-candidate.outputs.final-refusal }}
+    name: Entr final candidate refused ${{ needs.entr-macos-hosted-candidate.outputs.final-refusal }} ${{ needs.entr-macos-hosted-candidate.outputs.test-format }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}

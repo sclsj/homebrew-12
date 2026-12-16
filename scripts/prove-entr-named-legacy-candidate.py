@@ -222,6 +222,49 @@ def verify_native_test_proof(log, prepared):
 
 
 
+# Diagnostic only. Do not normalize the bytes used by verify_named().
+STYLE = re.compile(rb"\x1b\[[0-9;]{0,24}m")
+EXACT_LINE = re.compile(rb"(?:==> )?Testing (?:homebrew/core/)?entr")
+SPACE_LINE = re.compile(rb"(?:==>[ 	]+)?Testing[ 	]+(?:homebrew/core/)?entr")
+TITLE = re.compile(rb"Testing[ 	]+(?:homebrew/core/)?entr(?=$|[ 	])")
+ENDS = {b"\r\n":"crlf", b"\r":"cr", b"\n":"lf"}
+
+
+def test_marker_format(raw):
+    if not isinstance(raw,bytes):
+        return "unavailable:unassessed:unassessed"
+    if not raw:
+        return "empty:unassessed:unassessed"
+    if len(raw)>1_000_000:
+        return "oversize:unassessed:unassessed"
+    boundaries=re.findall(rb"\r\n|[\r\n]",raw)
+    endings={ENDS[x] for x in boundaries}
+    line_end=("mixed" if len(endings)>1 else next(iter(endings)) if endings else "unterminated")
+    if endings and not raw.endswith((b"\r",b"\n")):
+        line_end += "-partial"
+    shapes=set()
+    other=False
+    for line in re.split(rb"\r\n|[\r\n]",raw):
+        visible=STYLE.sub(b"",line)
+        if EXACT_LINE.fullmatch(line):
+            shapes.add("exact")
+        elif EXACT_LINE.fullmatch(visible):
+            shapes.add("ansi-wrapped" if b"Testing " in line else "ansi-interleaved")
+        elif SPACE_LINE.fullmatch(visible.strip(b" 	")):
+            shapes.add("space-variant")
+        elif TITLE.search(visible):
+            if re.search(rb"Testing[ 	]+(?:homebrew/core/)?entr[ 	]*$",visible):
+                shapes.add("prefixed")
+            else:
+                shapes.add("suffix-variant")
+        elif re.search(rb"\bTesting[ 	]",visible):
+            other=True
+    shape="multiple" if len(shapes)>1 else next(iter(shapes)) if shapes else (
+          "other-testing" if other else "opaque-control" if b"\x1b" in STYLE.sub(b"",raw) or b"\x00" in raw
+          else "blank" if not raw.strip() else "no-match")
+    return f"bounded:{shape}:{line_end}"
+
+
 def checked_named_inputs(a):
     prepared=obj(raw(a.prepared))
     st=obj(raw(a.result))
@@ -246,7 +289,7 @@ def pretest(a):
             "loopback_recipe_sha256":prepared["loopback_recipe_sha256"]}
 
 
-def complete(a, stage=lambda _name: None):
+def complete(a, stage=lambda _name: None, test_log_observed=lambda _raw: None):
     stage("candidate-inputs")
     data,digest,prepared,inputs=checked_named_inputs(a)
     stage("native-log")
@@ -255,6 +298,7 @@ def complete(a, stage=lambda _name: None):
     verify_native_test_proof(native,prepared)
     stage("formula-log")
     test_log=raw(a.test_log)
+    test_log_observed(test_log)
     stage("named-proof")
     verify_named(inputs|{"test_log":test_log},prepared)
     stage("retain-output")
@@ -308,15 +352,23 @@ def main():
     a=cli.parse_args()
     if a.action=="complete":
         current="start"
+        test_log=None
+        def observed(data):
+            nonlocal test_log
+            test_log=data
         def stage(name):
             nonlocal current
             current=name
         try:
-            print(json.dumps(complete(a,stage=stage),sort_keys=True))
+            print(json.dumps(complete(a,stage=stage,test_log_observed=observed),sort_keys=True))
         except Exception as e:
             # This command boundary only changes the failure text. Never print
             # source/log contents or a traceback, and never turn failure green.
-            cli.exit(1,"entr-final-refusal="+final_refusal(current,e)+"\n")
+            code=final_refusal(current,e)
+            detail=""
+            if code=="original-test-marker-absent":
+                detail="entr-test-format="+test_marker_format(test_log)+"\n"
+            cli.exit(1,"entr-final-refusal="+code+"\n"+detail)
         return
     try:
         fn={"prepare":prepare,"pretest":pretest}[a.action]

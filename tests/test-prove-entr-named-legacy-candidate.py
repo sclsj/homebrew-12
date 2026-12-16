@@ -138,7 +138,7 @@ class EntrNamed(unittest.TestCase):
         for n in ("layout","result","prepared","cache","info","receipt","loopback-recipe","served",
                   "legacy-binary","http-log","test-log","native-network-proof","retain"):
             args+=["--"+n,"/synthetic-fixture"]
-        def refuse(_args,stage):
+        def refuse(_args,stage,test_log_observed=None):
             stage("formula-log")
             raise OSError("secret actual location or raw contents")
         stderr,stdout=io.StringIO(),io.StringIO()
@@ -147,6 +147,45 @@ class EntrNamed(unittest.TestCase):
                 g.main()
         self.assertEqual(denied.exception.code,1)
         self.assertEqual(stderr.getvalue(),"entr-final-refusal=original-formula-log-unavailable\n")
+        self.assertEqual(stdout.getvalue(),"")
+
+    def test_log_format_labels_remain_only_diagnostic(self):
+        raw=b"\x1b[32m==>\x1b[0m \x1b[1mTesting entr\x1b[0m\n"
+        import re
+        self.assertIsNone(re.search(rb"\bTesting (?:homebrew/core/)?entr\b",raw))
+        for evidence, label in (
+            (raw,"bounded:ansi-wrapped:lf"),
+            (b"==> Testing homebrew/core/entr\r\n","bounded:exact:crlf"),
+            (b"==> Tes\x1b[1mting entr\r","bounded:ansi-interleaved:cr"),
+            (b"[notice] ==> Testing entr","bounded:prefixed:unterminated"),
+            (b"==> Testing\tentr\n","bounded:space-variant:lf"),
+            (b"private path /Users/foo\r\n==> Testing entr","bounded:exact:crlf-partial"),
+            (b"Testing entropic\r", "bounded:other-testing:cr"),
+            (b"none now\r\nprivate later\n","bounded:no-match:mixed"),
+            (b"\x1b[?25l","bounded:opaque-control:unterminated"),
+            (b"\x00","bounded:opaque-control:unterminated"),
+            (b"", "empty:unassessed:unassessed"),
+            (b"x"*1000001,"oversize:unassessed:unassessed"),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(g.test_marker_format(evidence),label)
+
+    def test_exact_refusal_only_emits_the_fixed_shape_of_the_observed_bytes(self):
+        args=["gate","complete","--run-id","99"]
+        for n in ("layout","result","prepared","cache","info","receipt","loopback-recipe","served",
+                  "legacy-binary","http-log","test-log","native-network-proof","retain"):
+            args+=["--"+n,"/synthetic-fixture"]
+        def refuse(_args,stage,test_log_observed):
+            stage("formula-log")
+            test_log_observed(b"private /hidden/path\n==> \x1b[1mTesting entr\x1b[0m\n")
+            stage("named-proof")
+            raise ValueError("ordinary-original-legacy-test-not-observed")
+        stderr,stdout=io.StringIO(),io.StringIO()
+        with patch("sys.argv",args),patch.object(g,"complete",side_effect=refuse),redirect_stderr(stderr),redirect_stdout(stdout):
+            with self.assertRaises(SystemExit) as denied:
+                g.main()
+        self.assertEqual(denied.exception.code,1)
+        self.assertEqual(stderr.getvalue(),"entr-final-refusal=original-test-marker-absent\nentr-test-format=bounded:ansi-wrapped:lf\n")
         self.assertEqual(stdout.getvalue(),"")
 
 if __name__=="__main__":
