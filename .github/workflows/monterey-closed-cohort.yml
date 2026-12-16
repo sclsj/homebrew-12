@@ -93,6 +93,24 @@ jobs:
             fi
             brew list --versions "$n"
           done < results/host-tools.txt | tee results/host-tool-versions.txt
+      - name: Hide ambient gettext from source configure probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(brew --prefix)" = /opt/homebrew
+          # The reviewed graph does not admit a gettext runtime or build tool.
+          # Keep the preinstalled keg intact, but hide its global header/library
+          # symlinks so configure sees only the reviewed build environment.
+          jq -e 'all(.jobs[]; .name != "gettext" and
+            ((.dependencies + .host_tools) | index("gettext") == null))' results/plan.json
+          if test -d /opt/homebrew/Cellar/gettext; then
+            brew unlink gettext | tee results/ambient-gettext.txt
+          fi
+          for path in /opt/homebrew/include/libintl.h /opt/homebrew/lib/libintl*.dylib; do
+            test ! -e "$path"
+          done
       - name: Build and repour the exact dependency-first cohort
         shell: bash
         env:
