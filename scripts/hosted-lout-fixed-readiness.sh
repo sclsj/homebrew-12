@@ -140,6 +140,11 @@ if [[ "${1:-readiness}" == inventory ]]; then
   counts="$(jq -er '.counts|[."core-bin",."brew-record",."upstream-top",.library,.documentation,.manual,.unclassified]|join("-")' "$work/inventory.json")"
   [[ "$counts" =~ ^[0-9]{1,4}(-[0-9]{1,4}){6}$ ]]
   printf 'inventory=%s\nlayout=%s\ncounts=%s\n' "$shape" "$pin" "$counts" >> "$GITHUB_OUTPUT"
+  subtypes="$(jq -er '.unknown_subtype_counts|[."upstream-helper-arm64",."named-helper-bad-header",."flat-primary-man-exact",."flat-helper-man-exact",."flat-named-man-different",."other-unclassified"]|join("-")' "$work/inventory.json")"
+  relation="$(jq -er .prior_layout_relation "$work/inventory.json")"
+  [[ "$subtypes" =~ ^[0-9]{1,4}(-[0-9]{1,4}){5}$ ]]
+  [[ "$relation" =~ ^(same-observed-layout|fresh-layout-different)$ ]]
+  printf 'subtypes=%s\nrelation=%s\n' "$subtypes" "$relation" >> "$GITHUB_OUTPUT"
   printf '\n### Fresh fixed Lout archive inventory only\n\n' >> "$GITHUB_STEP_SUMMARY"
   cat "$work/inventory.json" >> "$GITHUB_STEP_SUMMARY"
 fi

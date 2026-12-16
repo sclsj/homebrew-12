@@ -53,6 +53,31 @@ class Inventory(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"test-resource"):
             m.archive_inventory(pack([(n,b+b"x" if n==K+"lib/include/doc" else b) for n,b in BASE]),ARGS)
 
+    def test_expected_three_subtypes_do_not_leave_unclassified(self):
+        primary=b"synthetic exact rendered Lout manual"
+        helper=b"synthetic exact untouched helper manual"
+        docs={"primary":m.digest(primary),"helper":m.digest(helper)}
+        unclassified=[(K+"bin/prg2lout",m.ARM64_HEADER+b"synthetic helper"),
+                      (K+"share/man/lout.1",primary),
+                      (K+"share/man/prg2lout.1.gz",gzip.compress(helper))]
+        out=m.archive_inventory(pack(BASE+unclassified),ARGS,docs)
+        self.assertEqual(out["state"],"unclassified-family-review-required")
+        self.assertEqual(out["counts"]["unclassified"],3)
+        self.assertEqual(tuple(out["unknown_subtype_counts"][k] for k in m.SUBTYPES),(1,0,1,1,0,0))
+        self.assertFalse(out["selector_or_legacy_pour_verified"])
+        self.assertFalse(out["publication_admitted"])
+        self.assertNotIn("prg2lout",json.dumps(out))
+
+    def test_same_names_with_nonexact_content_never_claim_source_subtype(self):
+        docs={"primary":m.digest(b"exact"),"helper":m.digest(b"exact")}
+        names=[(K+"bin/prg2lout",b"unrecognized binary header"),
+               (K+"share/man/lout.1.gz",b"malformed gzip"),
+               (K+"share/man/prg2lout.1",b"different manual text"),
+               (K+"unrelated/generated.file",b"recognized by no exact hypothesis")]
+        out=m.archive_inventory(pack(BASE+names),ARGS,docs)
+        self.assertEqual(out["counts"]["unclassified"],4)
+        self.assertEqual(tuple(out["unknown_subtype_counts"][k] for k in m.SUBTYPES),(0,1,0,0,2,1))
+
     def test_rejects_credential_special_escaping_duplicate_and_wrong_prefix(self):
         for row,error in (((K+"token",b"-----BEGIN PRIVATE KEY-----"),"credential"),
                           ((K+"unsafe",None),"file-type"),

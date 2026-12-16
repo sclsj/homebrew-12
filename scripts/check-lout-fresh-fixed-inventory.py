@@ -26,6 +26,14 @@ FAMILIES=("core-bin","brew-record","upstream-top","library","documentation","man
 TOKENS=re.compile(rb"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|(?:gh[pousr]_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{30,})|Authorization:[ \t]*Bearer[ \t]+[A-Za-z0-9._/+=-]{16,}",re.I)
 PART=re.compile(r"[A-Za-z0-9._+@ -]{1,128}")
 
+# Exact previous private inventory shape only, never an archive intake pin.
+PRIOR_LAYOUT="2ecbcf70c7b34631c501a6673c3caeb3ccca5930ac48524f0282fe181753bda3"
+SUBTYPES=("upstream-helper-arm64","named-helper-bad-header","flat-primary-man-exact",
+          "flat-helper-man-exact","flat-named-man-different","other-unclassified")
+MAN_PLAIN_LIMIT=128*1024
+MAN_PATHS={"share/man/lout.1":"primary","share/man/prg2lout.1":"helper"}
+ARM64_HEADER=b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
+
 
 def need(ok,label):
     if not ok:
@@ -91,12 +99,54 @@ def from_source(rel,cls,pin,upstream):
     return False
 
 
-def archive_inventory(raw, upstream):
+def reviewed_manuals(archive):
+    # Reproduce just the exact pinned Makefile sed expansion and copy.
+    # Values reflect the pinned recipe setting MANDIR=#{man}, not man1.
+    paths={"<BINDIR>":"/opt/homebrew/Cellar/lout/3.43.5/bin",
+           "<LIBDIR>":"/opt/homebrew/Cellar/lout/3.43.5/lib",
+           "<LOUTDOCDIR>":"/opt/homebrew/Cellar/lout/3.43.5/share/doc/lout",
+           "<MANDIR>":"/opt/homebrew/Cellar/lout/3.43.5/share/man"}
+    known={}
+    with tarfile.open(fileobj=io.BytesIO(unpack_bytes(archive,source.RAW_TAR_LIMIT)),mode="r:") as z:
+        for key,file in (("primary","man/lout.1"),("helper","man/prg2lout.1")):
+            m=z.getmember(source.TREE+"/"+file)
+            need(m.isfile() and 0<m.size<=MAN_PLAIN_LIMIT,"unbounded-reviewed-upstream-manual")
+            with z.extractfile(m) as f:
+                b=f.read(m.size+1)
+            need(len(b)==m.size,"incomplete-reviewed-upstream-manual")
+            if key=="primary":
+                for before,after in paths.items():
+                    b=b.replace(before.encode(),after.encode())
+            known[key]=digest(b)
+    return known
+
+
+def unknown_subtype(rel,body,manuals):
+    # Only called *after* family() declares unclassified. This function
+    # never changes inventory admission or canonical identity.
+    if rel=="bin/prg2lout":
+        return "upstream-helper-arm64" if body.startswith(ARM64_HEADER) else "named-helper-bad-header"
+    plain=rel.removesuffix(".gz")
+    if plain not in MAN_PATHS:
+        return "other-unclassified"
+    if rel!=plain:
+        try:
+            body=unpack_bytes(body,MAN_PLAIN_LIMIT)
+        except (OSError,EOFError,ValueError):
+            return "flat-named-man-different"
+    if len(body)>MAN_PLAIN_LIMIT or digest(body)!=manuals.get(MAN_PATHS[plain]):
+        return "flat-named-man-different"
+    return "flat-"+MAN_PATHS[plain]+"-man-exact"
+
+
+def archive_inventory(raw, upstream, manuals=None):
+    manuals=manuals if manuals is not None else {}
     data=unpack_bytes(raw,MAX_EXPANDED)
     shape={}
     regular=set()
     categories=Counter({k:0 for k in FAMILIES})
     matched=0
+    unknown=Counter({k:0 for k in SUBTYPES})
     with tarfile.open(fileobj=io.BytesIO(data),mode="r:") as z:
         for entry in z:
             path=PurePosixPath(entry.name)
@@ -118,6 +168,8 @@ def archive_inventory(raw, upstream):
                 body=stream.read(entry.size+1)
             need(len(body)==entry.size and not TOKENS.search(body),"unexpected-bottle-content-or-credential-pattern")
             regular.add(rel)
+            if cls=="unclassified":
+                unknown[unknown_subtype(rel,body,manuals)]+=1
             if cls=="core-bin":
                 need(body.startswith(b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"),"unexpected-original-arm64-executable")
             elif cls=="brew-record" and rel=="INSTALL_RECEIPT.json":
@@ -140,6 +192,8 @@ def archive_inventory(raw, upstream):
                                 separators=(",",":")).encode())
     return {"state":"measured-family-review-required" if categories["unclassified"]==0 else "unclassified-family-review-required",
             "path_type_mode_sha256":paths_sha,"counts":dict(categories),
+            "unknown_subtype_counts":dict(unknown),
+            "prior_layout_relation":"same-observed-layout" if paths_sha==PRIOR_LAYOUT else "fresh-layout-different",
             "regular_files_matching_official_source_mapping":matched,
             "entry_count":len(shape),"selector_or_legacy_pour_verified":False,
             "archive_retention_admitted":False,"publication_admitted":False}
@@ -151,7 +205,7 @@ def same_run(args):
          env.get("GITHUB_REPOSITORY")=="sclsj/homebrew-12" and env.get("GITHUB_REF")==BRANCH and
          env.get("GITHUB_WORKFLOW_REF")==WORKFLOW and env.get("GITHUB_WORKFLOW_SHA")==env.get("GITHUB_SHA") and
          bool(re.fullmatch(r"[a-f0-9]{40}",env.get("GITHUB_SHA",""))) and
-         int(env["GITHUB_RUN_ID"])>49867113275 and int(env["GITHUB_RUN_ATTEMPT"])>0,
+         int(env["GITHUB_RUN_ID"])>49868723729 and int(env["GITHUB_RUN_ATTEMPT"])>0,
          "not-the-review-scoped-fresh-hosted-run")
     temp=Path(env["RUNNER_TEMP"]).resolve()
     work=temp/f"lout-fixed-readiness-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
@@ -182,7 +236,7 @@ def main():
         meta=exact_bytes(results/(readiness.STEM+".json"),fresh["metadata_sha256"],2*1024**2)
         need(readiness.label(readiness.parse(meta),fresh["archive_sha256"])=="fixed-standard",
              "fresh-original-fixed-cellar-drift")
-        out=archive_inventory(archive,source_files(raw_source))
+        out=archive_inventory(archive,source_files(raw_source),reviewed_manuals(raw_source))
         print(json.dumps({"schema":1,"scope":"fresh-fixed-lout-archive-inventory-only","run":run,
                           "archive_sha256":fresh["archive_sha256"],"metadata_sha256":fresh["metadata_sha256"],
                           "source_sha256":source.SOURCE_SHA,"recipe_sha256":source.RECIPE_SHA,

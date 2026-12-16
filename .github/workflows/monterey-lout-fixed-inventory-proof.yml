@@ -15,6 +15,8 @@ jobs:
       state: ${{ steps.measure.outputs.inventory }}
       layout: ${{ steps.measure.outputs.layout }}
       counts: ${{ steps.measure.outputs.counts }}
+      subtypes: ${{ steps.measure.outputs.subtypes }}
+      relation: ${{ steps.measure.outputs.relation }}
       archive: ${{ steps.measure.outputs.archive }}
       metadata: ${{ steps.measure.outputs.metadata }}
     steps:
@@ -57,3 +59,17 @@ jobs:
           ARCHIVE: ${{ needs.inventory.outputs.archive }}
           META: ${{ needs.inventory.outputs.metadata }}
         run: '[[ "$ARCHIVE" =~ ^[0-9a-f]{64}$ && "$META" =~ ^[0-9a-f]{64}$ ]]'
+  unknown-subtypes:
+    needs: inventory
+    if: needs.inventory.result == 'success'
+    name: Lout still unclassified subtypes ${{ needs.inventory.outputs.subtypes }} ${{ needs.inventory.outputs.relation }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Validate finite diagnostic counts and unchanged classification
+        shell: bash
+        env:
+          SUBTYPES: ${{ needs.inventory.outputs.subtypes }}
+          RELATION: ${{ needs.inventory.outputs.relation }}
+        run: '[[ "$SUBTYPES" =~ ^[0-9]{1,4}(-[0-9]{1,4}){5}$ && "$RELATION" =~ ^(same-observed-layout|fresh-layout-different)$ ]]'
