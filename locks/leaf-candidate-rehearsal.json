@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "run_id": 49916555175,
+  "run_id": 49918637156,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": {
     "geographiclib": {
@@ -12,21 +12,11 @@
       "notices": {
         "geographiclib-LICENSE.txt": "geographiclib-r2.7/LICENSE.txt"
       }
-    },
-    "sexpect": {
-      "recipe": "Formula/s/sexpect.rb",
-      "version": "2.4.0",
-      "url": "https://github.com/clarkwang/sexpect/archive/refs/tags/v2.4.0.tar.gz",
-      "sha256": "8f7a989ecf67f4ff6eb167d29a8e2e54db85143ebf3e8f904ea16ee5576a4b0d",
-      "source_extension": "tar.gz",
-      "notices": {
-        "sexpect-LICENSE.txt": "sexpect-2.4.0/LICENSE"
-      }
     }
   },
   "ci_artifact": {
-    "id": 17054435738,
-    "sha256": "857779b956ddf5205b1dfc6bc270ac69abd28e63c688dfc982b60d3fed5d1fed",
+    "id": 17053523318,
+    "sha256": "a1bc8a7194d5f921fa9feea49fd87abecf432cd418e9cfc5c266e2aa3bbca3bf",
     "name": "monterey-closed-cohort-evidence",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   }
