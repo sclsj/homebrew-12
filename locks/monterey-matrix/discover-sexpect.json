@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "sexpect"
+  ],
+  "formulas": {
+    "sexpect": {
+      "path": "Formula/s/sexpect.rb",
+      "sha256": "bbcde72ccec185e34e5e418f87d8a59bfefa57c7e95d0091f20c90a4d8faf6a4",
+      "version": "2.4.0",
+      "dependencies": [],
+      "host_tools": [
+        "cmake"
+      ]
+    }
+  }
+}

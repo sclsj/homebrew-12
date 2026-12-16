@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "mode": "reviewed-source-cohort-matrix-v1",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+  "groups": [
+    {
+      "id": "discover-asyncplusplus",
+      "lock": "locks/monterey-matrix/discover-asyncplusplus.json",
+      "sha256": "250eaea5305562acf29f682511080a5fd6ac50dacd4047ccabe9db7750097dfb"
+    },
+    {
+      "id": "discover-sexpect",
+      "lock": "locks/monterey-matrix/discover-sexpect.json",
+      "sha256": "5b95fb1843fd68510d446ac32fb78de058cd2b28d56bf5254f3f3adb81299402"
+    }
+  ]
+}
