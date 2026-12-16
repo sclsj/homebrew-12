@@ -2,9 +2,10 @@ name: Eight-package legacy core overlay
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, dot/monterey-rollback]
     paths:
       - '.github/workflows/pilot-legacy.yml'
+      - 'scripts/export-pilot-release.py'
       - 'scripts/prepare-pilot-overlay.py'
       - 'locks/pilot-legacy.json'
 permissions:
@@ -33,6 +34,12 @@ jobs:
       LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
       LEGACY_BREW: '4.4.17'
     steps:
+      - name: Require a disposable GitHub-hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -107,7 +114,11 @@ jobs:
               assert deps == set(expected["dependencies"]), (name, deps, expected)
               assert f["bottle"]["stable"]["files"]["arm64_monterey"]["sha256"] == expected["sha256"]
           PY
-          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory overlay/serve > overlay/http.log 2>&1 &
+          /usr/bin/python3 scripts/export-pilot-release.py --overlay overlay \
+            --lock locks/pilot-legacy.json --output release-layout \
+            --root-url https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-pilot-49701705724
+          (cd release-layout/assets && shasum -a 256 -c SHA256SUMS)
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory release-layout/assets > overlay/http.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" || true' EXIT
           for i in {1..20}; do
@@ -155,6 +166,13 @@ jobs:
           done
           rm -rf "$tmp"
           brew list --versions squashfs jq brotli zstd oniguruma lzo lz4 xz
+      - name: Retain the tested release-format files without publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: monterey-pilot-release-layout
+          path: release-layout/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload legacy overlay test evidence
         if: always()
         uses: actions/upload-artifact@v4
