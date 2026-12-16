@@ -1,0 +1,33 @@
+# Test-only version switching using the exact legacy Homebrew Keg API.
+# No --overwrite, no deletion of kegs; never run on a personal installation.
+require "json"
+require "keg"
+require "pathname"
+
+abort "Disposable hosted CI only" unless ENV["GITHUB_ACTIONS"] == "true" &&
+  ENV["RUNNER_ENVIRONMENT"] == "github-hosted" &&
+  HOMEBREW_PREFIX.to_s == "/opt/homebrew" &&
+  HOMEBREW_CELLAR.to_s == "/opt/homebrew/Cellar" &&
+  ENV["HOMEBREW_FAKE_MACOS"] == "12.0"
+
+phase = ENV.fetch("PILOT_SWITCH")
+abort "Unsupported phase" unless ["rollback", "restore"].include?(phase)
+old = JSON.parse(File.read("baseline/expected.json"))
+new = JSON.parse(File.read("overlay/expected.json"))
+order = %w[xz lz4 oniguruma zstd squashfs jq brotli]
+order.reverse! if phase == "rollback"
+# Validate all seven version transitions before changing anything.
+switches = order.map do |name|
+  from, to = phase == "rollback" ? [new, old] : [old, new]
+  source = Keg.new(HOMEBREW_CELLAR/name/from.fetch(name).fetch("version"))
+  target = Keg.new(HOMEBREW_CELLAR/name/to.fetch(name).fetch("version"))
+  abort "Unexpected active keg #{name}" unless source.optlinked? && source.linked?
+  abort "Target unexpectedly linked #{name}" if target.optlinked? || target.linked?
+  [name, source, target]
+end
+switches.each do |name, source, target|
+  source.lock { source.unlink }
+  target.lock { target.link }
+  abort "Link switch failed #{name}" unless target.optlinked? && target.linked?
+  puts "#{phase}: #{name} -> #{target.path}"
+end
