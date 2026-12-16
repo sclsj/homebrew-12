@@ -1,43 +1,43 @@
 {
   "schema": 1,
-  "run_id": 49820016837,
+  "run_id": 49823120324,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17011570649,
+    "id": 17011997403,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "b7e7cf10a480d925b3e60cb86c48ce176b179b3a3c66a16ff1b729474991f647",
+    "sha256": "dea4c2866e24e3ceec8982e7fd8ae3f813a9708783e7672c2e7eabca810c4126",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "jansson": {
-      "version": "2.15.1",
-      "url": "https://github.com/akheron/jansson/releases/download/v2.15.1/jansson-2.15.1.tar.gz",
-      "sha256": "0c7114dc0b2d22a670724a1f95922029d7077c19dbf79a584cb8084d2f267f2f",
-      "recipe": "Formula/j/jansson.rb",
-      "source_extension": "tar.gz",
+    "duktape": {
+      "version": "2.7.0",
+      "url": "https://github.com/svaarala/duktape/releases/download/v2.7.0/duktape-2.7.0.tar.xz",
+      "sha256": "90f8d2fa8b5567c6899830ddef2c03f3c27960b11aca222fa17aa7ac613c2890",
+      "recipe": "Formula/d/duktape.rb",
+      "source_extension": "tar.xz",
       "notices": {
-        "jansson-LICENSE.txt": "jansson-2.15.1/LICENSE"
+        "duktape-1-LICENSE.txt": "duktape-2.7.0/LICENSE.txt"
       }
     },
-    "libgrapheme": {
-      "version": "3.0.0",
-      "url": "https://dl.suckless.org/libgrapheme/libgrapheme-3.0.0.tar.gz",
-      "sha256": "32585af73dda62fbcc0fed14f199aa1bc988ad01dad0bfbd06cf175d9cf3d68c",
-      "recipe": "Formula/lib/libgrapheme.rb",
+    "libfastjson": {
+      "version": "1.2609.0",
+      "url": "https://download.rsyslog.com/libfastjson/libfastjson-1.2609.0.tar.gz",
+      "sha256": "7cd6f78c1c07f4140f6976a9a0e0048bcaa7292329c6ac2c0e070383d83d8edd",
+      "recipe": "Formula/lib/libfastjson.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libgrapheme-LICENSE.txt": "libgrapheme-3.0.0/LICENSE",
-        "libgrapheme-data-LICENSE.txt": "libgrapheme-3.0.0/data/LICENSE"
+        "libfastjson-1-LICENSE.txt": "libfastjson-1.2609.0/COPYING"
       }
     },
-    "popt": {
-      "version": "1.19",
-      "url": "https://ftp.osuosl.org/pub/rpm/popt/releases/popt-1.x/popt-1.19.tar.gz",
-      "sha256": "c25a4838fc8e4c1c8aacb8bd620edb3084a3d63bf8987fdad3ca2758c63240f9",
-      "recipe": "Formula/p/popt.rb",
+    "tree-sitter": {
+      "version": "0.27.3",
+      "url": "https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.27.3.tar.gz",
+      "sha256": "4aa0c32f52ea3088a26e96caded6c663ff8f10069a0e11011f15f320c0e0e0d7",
+      "recipe": "Formula/t/tree-sitter.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "popt-COPYING.txt": "popt-1.19/COPYING"
+        "tree-sitter-1-LICENSE.txt": "tree-sitter-0.27.3/LICENSE",
+        "tree-sitter-2-LICENSE.txt": "tree-sitter-0.27.3/lib/LICENSE"
       }
     }
   }
