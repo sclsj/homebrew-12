@@ -286,6 +286,8 @@ def macho_load_metadata(data):
     for _ in range(n):
         cmd,size=pack("<II",p,end)
         need(size>=8 and size%8==0 and p+size<=end,"invalid Mach-O command size")
+        if kind==2 and cmd==0x27:  # LC_DYLD_ENVIRONMENT
+            raise Unsupported("LC_DYLD_ENVIRONMENT executable path overrides not verified")
         if cmd in commands or cmd in (0xd,0x8000001c):
             off,=pack("<I",p+8,p+size)
             minimum=12 if cmd==0x8000001c else 24

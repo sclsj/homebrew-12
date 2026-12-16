@@ -236,6 +236,8 @@ def parse(data):
         require(length>=8 and length%8==0,"invalid load command size")
         b=take(block,p,length)
         p+=length
+        if filetype==2 and cmd==0x27:  # LC_DYLD_ENVIRONMENT
+            raise Unsupported("LC_DYLD_ENVIRONMENT executable path overrides not verified")
         if cmd in LD:
             pos,=fields("<I",b,8)
             require(pos>=24,"invalid dylib name offset")

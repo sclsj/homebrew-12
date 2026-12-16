@@ -21,13 +21,15 @@ def loadcmd(op,string,base):
     size=(base+len(s)+7)&~7
     return struct.pack("<III",op,size,base)+b"\0"*(base-12)+s.ljust(size-base,b"\0")
 
-def root_fixture(search):
+def root_fixture(search,dyld_environment=None):
     cmds=loadcmd(0xc,LOAD,24)
     for folder in search:
         cmds+=loadcmd(0x8000001c,folder,12)
     cmds+=struct.pack("<6I",0x32,24,1,0xc0000,0xf0000,0)
     bind=b"\x11\x40_need\0\x51\x71\0\x90\0"
-    return classic_image(cmds,2+len(search),bind)
+    if dyld_environment is not None:
+        cmds+=loadcmd(0x27,dyld_environment,12)
+    return classic_image(cmds,2+len(search)+int(dyld_environment is not None),bind)
 
 def declare(root,search,first=True):
     image=root_fixture(search)
@@ -48,6 +50,27 @@ def declare(root,search,first=True):
     return image,inv,db
 
 class BoundImportTest(unittest.TestCase):
+    def test_executable_embedded_path_override_is_not_a_bound_ordinal_proof(self):
+        search=["/second","/first"]
+        ordinary,inv,db=declare("/B/bin/app",search,False)
+        control=bound_audit(ordinary,inv,db)
+        self.assertEqual(control["status"],"pass_bound_import_slice")
+        self.assertEqual(control["verified_imports"][0]["selected_provider"],SECOND)
+        # Actual LC_DYLD_ENVIRONMENT layout (lc_str offset 12) and an
+        # otherwise identical executable. Re-pin actual bytes, not a hash
+        # mismatch; the modeled @rpath and dependent ordinal are unchanged.
+        embedded="DYLD_LIBRARY_PATH=/first"
+        modified=root_fixture(search,embedded)
+        digest=hashlib.sha256(modified).hexdigest()
+        inv["expected_root_sha256"]=digest
+        inv["images"][inv["root"]]["sha256"]=digest
+        msg="LC_DYLD_ENVIRONMENT executable path overrides not verified"
+        for audit,image_db in ((bound_audit,(inv,db)),(_b["macho"].audit,(db,))):
+            with self.subTest(audit=audit.__name__):
+                with self.assertRaisesRegex(ValueError,msg) as failure:
+                    audit(modified,*image_db)
+                self.assertNotIn(embedded,str(failure.exception))
+
     def test_unbound_audit_refuses_relative_name_even_if_present_in_database(self):
         data=root_fixture(["/first","/second"])
         report=_b["macho"].audit(data,{"schema":1,"providers":{
