@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "mode": "reviewed-primary-source-lock-fragment-v1",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "packages": {
+    "libidn": {
+      "version": "1.44",
+      "recipe": "Formula/lib/libidn.rb",
+      "recipe_sha256": "77e45f266724239f0ed6c43319c241debbf7b95c6c2a05abc55e28819616c1f9",
+      "url": "https://ftpmirror.gnu.org/libidn/libidn-1.44.tar.gz",
+      "sha256": "499608bab3a65650a0ea52888c13a8deebe3f71408e319acd9ec52e02eb13959",
+      "source_extension": "tar.gz",
+      "notices": {
+        "libidn-GPL.txt": "libidn-1.44/COPYING",
+        "libidn-LGPL2.txt": "libidn-1.44/COPYING.LESSERv2",
+        "libidn-LGPL3.txt": "libidn-1.44/COPYING.LESSERv3",
+        "libidn-GPL2.txt": "libidn-1.44/COPYINGv2",
+        "libidn-UCD.txt": "libidn-1.44/doc/specifications/COPYING.UCD",
+        "libidn-Apache2.txt": "libidn-1.44/java/LICENSE-2.0.txt"
+      }
+    },
+    "libffi": {
+      "version": "3.8.3",
+      "recipe": "Formula/lib/libffi.rb",
+      "recipe_sha256": "645bf13302eada9c46a0979e5234b8b3a47ad550bb951df08662094c9794f302",
+      "url": "https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz",
+      "sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+      "source_extension": "tar.gz",
+      "notices": {
+        "libffi-LICENSE.txt": "libffi-3.8.3/LICENSE",
+        "libffi-LICENSE-BUILDTOOLS.txt": "libffi-3.8.3/LICENSE-BUILDTOOLS"
+      }
+    },
+    "libyaml": {
+      "version": "0.2.7",
+      "recipe": "Formula/lib/libyaml.rb",
+      "recipe_sha256": "093c8db2cdf52afd2c0cce20d882348a36a0a18fbb377797237549a87b158bbe",
+      "url": "https://github.com/yaml/libyaml/archive/refs/tags/0.2.7.tar.gz",
+      "sha256": "7f76964485c67dc4e1537fdfd4ad5c8772bcef501c5451b617e43f831034994e",
+      "source_extension": "tar.gz",
+      "notices": {
+        "libyaml-LICENSE.txt": "libyaml-0.2.7/License"
+      }
+    }
+  },
+  "candidate_manifest_sha256": null
+}
