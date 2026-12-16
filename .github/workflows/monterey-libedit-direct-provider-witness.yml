@@ -1,0 +1,88 @@
+name: No-build libedit Apple provider preflight in the pinned direct process
+on:
+  push:
+    branches: [dot/monterey-libedit-direct-provider-witness]
+    paths:
+      - '.github/workflows/monterey-libedit-direct-provider-witness.yml'
+      - 'scripts/probe-libedit-direct-provider-witness.py'
+      - 'tests/test-probe-libedit-direct-provider-witness.py'
+permissions:
+  contents: read
+jobs:
+  direct-preflight:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-direct-provider-witness'
+    runs-on: macos-15
+    timeout-minutes: 6
+    outputs:
+      status: ${{ steps.proof.outputs.status }}
+      digest: ${{ steps.proof.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check fixture refusals without loading a test library
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-probe-libedit-direct-provider-witness.py
+      - id: proof
+        name: Verify the exact direct Python process and fixed Apple curses provider without a build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-provider-preflight.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          compgen -e | /usr/bin/python3 -I -S -B scripts/probe-libedit-direct-provider-witness.py \
+            > "$work/result.json" 2> "$work/private.stderr" || rc=$?
+          /usr/bin/python3 -I -S -B - "$work/result.json" "$rc" <<'PY'
+          import hashlib, json, os, re, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          if not 0 < p.stat().st_size < 2000 or p.is_symlink():
+              raise SystemExit("direct Apple provider preflight report unavailable")
+          raw=p.read_bytes()
+          r=json.loads(raw)
+          status=r["status"]
+          accepted="fixed-apple-provider-direct-same-process-no-build"
+          if status == accepted:
+              fields={"status","scope","direct_mask","toolchain_exact","python_sha256","python_framework_sha256",
+                      "clang_sha256","sdk_settings_sha256_not_full_sdk","libedit_built_or_loaded","monterey_abi_verified",
+                      "native_monterey_verified","publication_admitted"}
+              assert sys.argv[2]=="0" and set(r)==fields and r["direct_mask"]=="0000000" and r["toolchain_exact"] is True
+              assert r["scope"]=="hosted-macos15-launcher-and-system-apple-curses-provider-only"
+              assert all(re.fullmatch(r"[a-f0-9]{64}",r[k]) for k in fields if k.endswith("sha256") or k=="sdk_settings_sha256_not_full_sdk")
+              assert all(r[k] is False for k in ("libedit_built_or_loaded","monterey_abi_verified","native_monterey_verified","publication_admitted"))
+              digest=hashlib.sha256(raw).hexdigest()
+          else:
+              assert sys.argv[2]!="0" and set(r)=={"status"} and status in {
+                  "host-wrong","outer-environment-refused","reviewed-helper-mismatch","apple-toolchain-not-exact",
+                  "clean-direct-child-not-proven","provider-preflight-refused","provider-image-unavailable"}
+              digest="none"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("status="+status,file=out)
+              print("digest="+digest,file=out)
+          PY
+          test "$rc" = 0
+  observation:
+    needs: direct-preflight
+    if: always() && needs.direct-preflight.outputs.status != ''
+    name: libedit preflight ${{ needs.direct-preflight.outputs.status }} digest ${{ needs.direct-preflight.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check safe fixed result fields without accessing a runner image
+        shell: bash
+        env:
+          RESULT: ${{ needs.direct-preflight.outputs.status }}
+          DIGEST: ${{ needs.direct-preflight.outputs.digest }}
+        run: |
+          [[ "$RESULT" =~ ^[a-z-]{8,55}$ ]]
+          if [[ "$RESULT" == fixed-apple-provider-direct-same-process-no-build ]]; then
+            [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          else
+            [[ "$DIGEST" == none ]]
+          fi
