@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "mode": "bounded-reviewed-hosted-brew-catalog-v1",
+  "core_repo": "https://github.com/sclsj/homebrew-core.git",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+  "brew_version": "7.0.19",
+  "roots": [
+    "libgpg-error",
+    "libgcrypt",
+    "gettext",
+    "libunistring",
+    "libiconv",
+    "json-c",
+    "autoconf",
+    "automake"
+  ],
+  "recipes": {
+    "libgpg-error": {
+      "path": "Formula/lib/libgpg-error.rb",
+      "sha256": "1da2b24e8c0914081bf072e3bca6573046e9b64a63e2d3f3390cad052b195b50"
+    },
+    "libgcrypt": {
+      "path": "Formula/lib/libgcrypt.rb",
+      "sha256": "bcaf1d57a93423ab37372e8f71e46918f57f8520db5fe86aac7c8b8ed49a47cb"
+    },
+    "gettext": {
+      "path": "Formula/g/gettext.rb",
+      "sha256": "986b3428f770ba24979581b182aa391504faa86ac8830317fb725faef6b1a05a"
+    },
+    "libunistring": {
+      "path": "Formula/lib/libunistring.rb",
+      "sha256": "25282125c2d26985c8021a48b44710911842fc5084e521a303c84126750324a6"
+    },
+    "libiconv": {
+      "path": "Formula/lib/libiconv.rb",
+      "sha256": "77f1060dbdee27001ffc5f069e5c9ad4d50964399a0c250e6765c1b8dea17306"
+    },
+    "json-c": {
+      "path": "Formula/j/json-c.rb",
+      "sha256": "0b850ed0a766db0f46fbadcd3c74c62446244437a876436c98ec132ff7178d80"
+    },
+    "autoconf": {
+      "path": "Formula/a/autoconf.rb",
+      "sha256": "d9a29d7a033dc46e643a383e1bff8ec5444101ca162d5b51974a1c10c72a4df7"
+    },
+    "automake": {
+      "path": "Formula/a/automake.rb",
+      "sha256": "e64976a6492552fc62bbf1038b50a6ee570c98f62cc37c306976612839e75849"
+    }
+  }
+}

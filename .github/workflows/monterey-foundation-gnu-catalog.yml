@@ -1,0 +1,74 @@
+name: Measure exact GNU foundation metadata for Monterey without building
+on:
+  push:
+    branches: [dot/monterey-foundation-gnu-catalog]
+    paths:
+      - '.github/workflows/monterey-foundation-gnu-catalog.yml'
+      - 'locks/monterey-foundation-gnu-catalog.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalog:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-foundation-gnu-catalog'
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      CORE: /opt/homebrew/Library/Taps/homebrew/homebrew-core
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check catalog guards and pin disposable hosted Brew/core checkouts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          /usr/bin/python3 tests/test-collect-hosted-brew-catalog.py -v
+          lock=locks/monterey-foundation-gnu-catalog.json
+          sha="$(jq -er .core_revision "$lock")"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          test "$(jq -er .core_repo "$lock")" = "$CORE_REMOTE"
+          mkdir -p "$CORE"
+          if [ ! -e "$CORE/.git" ]; then git -C "$CORE" init; fi
+          if git -C "$CORE" remote get-url origin >/dev/null 2>&1; then
+            git -C "$CORE" remote set-url origin "$CORE_REMOTE"
+          else
+            git -C "$CORE" remote add origin "$CORE_REMOTE"
+          fi
+          git -C "$CORE" fetch --depth=1 origin "$sha"
+          test "$(git -C "$CORE" rev-parse FETCH_HEAD)" = "$sha"
+          git -C "$CORE" checkout --detach "$sha"
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19:refs/tags/7.0.19
+          brew_sha="$(jq -er .brew_sha "$lock")"
+          test "$(git -C /opt/homebrew rev-parse 'refs/tags/7.0.19^{commit}')" = "$brew_sha"
+          git -C /opt/homebrew checkout --detach "$brew_sha"
+          /opt/homebrew/bin/brew trust homebrew/core
+      - name: Capture only exact reviewed Brew info rows under explicit Monterey target
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          /usr/bin/python3 scripts/collect-hosted-brew-catalog.py --lock locks/monterey-foundation-gnu-catalog.json \
+            --brew /opt/homebrew --core "$CORE" --evidence evidence/monterey-compatibility.json \
+            --quarantine evidence/monterey-quarantine.json --output measured-brew-catalog
+          jq -c '.outcomes' measured-brew-catalog/catalog.json
+          jq -c . measured-brew-catalog/input-sha256.json
+          jq -rc '.formulae[] | {name, version: .versions.stable, dependency: .dependencies, build: .build_dependencies, test: .test_dependencies, system: .uses_from_macos}' measured-brew-catalog/catalog.json |
+            while IFS= read -r row; do
+              printf '::notice title=GNU foundation metadata only::%s\n' "$row"
+            done
