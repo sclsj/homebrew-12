@@ -1,0 +1,140 @@
+name: Diagnose only fresh chibi-scheme 0.12 Cellar eligibility
+on:
+  push:
+    branches: [dot/monterey-fixed-chibi-scheme-diagnostic]
+    paths: ['locks/fixed-chibi-scheme-review.json']
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-chibi-scheme-diagnostic'
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      label: ${{ steps.classification.outputs.label }}
+      archive: ${{ steps.classification.outputs.archive }}
+      metadata: ${{ steps.classification.outputs.metadata }}
+    env:
+      CORE: /opt/homebrew/Library/Taps/homebrew/homebrew-core
+      CORE_SHA: a3533922a798949706845bbaf0a03f642ef1f7da
+      BREW_SHA: b8443ca5951c6e793802490f83ebfab3c45aa338
+      BREW: /opt/homebrew/bin/brew
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test producer and pin exact hosted standard prefix and core
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$("$BREW" --prefix)" = /opt/homebrew
+          test "$("$BREW" --cellar)" = /opt/homebrew/Cellar
+          /usr/bin/python3 tests/test-record-chibi-scheme-cellar.py -v
+          test "$GITHUB_RUN_ID" -gt 49844683156
+          for key in HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_FORCE_BOTTLE HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN; do
+            if /usr/bin/printenv "$key" >/dev/null; then
+              printf '::error title=Chibi Cellar setup::Unexpected %s override\n' "$key"
+              exit 1
+            fi
+          done
+          fresh="$RUNNER_TEMP/chibi-scheme-cellar-fresh-cache"
+          test ! -e "$fresh"
+          printf 'HOMEBREW_CACHE=%s\n' "$fresh" >> "$GITHUB_ENV"
+          mkdir results
+          mkdir -p "$CORE"
+          if [ ! -e "$CORE/.git" ]; then git -C "$CORE" init; fi
+          if git -C "$CORE" remote get-url origin >/dev/null 2>&1; then
+            git -C "$CORE" remote set-url origin https://github.com/sclsj/homebrew-core.git
+          else
+            git -C "$CORE" remote add origin https://github.com/sclsj/homebrew-core.git
+          fi
+          git -C "$CORE" fetch --depth=1 origin "$CORE_SHA"
+          test "$(git -C "$CORE" rev-parse FETCH_HEAD)" = "$CORE_SHA"
+          git -C "$CORE" checkout --detach "$CORE_SHA"
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          "$BREW" trust homebrew/core
+          "$BREW" config > results/host-config.txt
+      - name: Resolve and compile the existing exact source leaf, then test and repour
+        shell: bash
+        id: classification
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          phase=resolve
+          trap 'printf "::error title=Chibi Cellar diagnosis::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          lock=locks/fixed-chibi-scheme-review.json
+          /usr/bin/python3 scripts/resolve-reviewed-cohort.py --lock "$lock" --core "$CORE"             --core-revision "$CORE_SHA" --metadata-out results/target-metadata.json > results/plan.json
+          /usr/bin/python3 scripts/stage-bottles.py prepare "$lock" staging --sources .
+          phase=source
+          "$BREW" fetch --build-from-source homebrew/core/chibi-scheme
+          source="$("$BREW" --cache --build-from-source homebrew/core/chibi-scheme)"
+          test -n "$source"
+          phase=ambient-gettext
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$("$BREW" --prefix)" = /opt/homebrew
+          if [ -d /opt/homebrew/Cellar/gettext ]; then
+            "$BREW" unlink gettext | tee results/ambient-gettext.txt
+          fi
+          for f in /opt/homebrew/include/libintl.h /opt/homebrew/lib/libintl*.dylib; do
+            test ! -e "$f"
+          done
+          phase=before
+          probe=(--core "$CORE" --brew "$BREW" --source "$source" --before results/standard-host-before.json --results results)
+          /usr/bin/python3 scripts/record-chibi-scheme-cellar.py begin "${probe[@]}"
+          phase=build-audit-formula-tests-and-repour
+          /usr/bin/python3 scripts/execute-batch.py results/plan.json staging "$lock" results 2>&1 | tee results/execute.log
+          phase=after-and-original-metadata
+          /usr/bin/python3 scripts/record-chibi-scheme-cellar.py finish "${probe[@]}" > results/public-label-and-hashes.json
+          label="$(jq -er .label results/public-label-and-hashes.json)"
+          archive="$(jq -er .archive_sha256 results/public-label-and-hashes.json)"
+          metadata="$(jq -er .metadata_sha256 results/public-label-and-hashes.json)"
+          [[ "$label" =~ ^(fixed-standard|relocatable-any|relocatable-any-skip)$ ]]
+          [[ "$archive" =~ ^[0-9a-f]{64}$ && "$metadata" =~ ^[0-9a-f]{64}$ ]]
+          printf 'label=%s\narchive=%s\nmetadata=%s\n' "$label" "$archive" "$metadata" >> "$GITHUB_OUTPUT"
+          cp "$lock" fixed-review-provenance.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: monterey-fresh-fixed-chibi-scheme-originals-NOT-PUBLISHABLE
+          path: |
+            fixed-review-provenance.json
+            results/*.json
+            results/*.txt
+            results/*.log
+            results/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+  public-classification:
+    needs: diagnostic
+    if: needs.diagnostic.result == 'success'
+    name: "chibi-scheme 0.12 ${{ needs.diagnostic.outputs.label }} archive ${{ needs.diagnostic.outputs.archive }} metadata ${{ needs.diagnostic.outputs.metadata }}"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Expose only the verified label and exact SHA pins in Jobs API metadata
+        shell: bash
+        env:
+          LABEL: ${{ needs.diagnostic.outputs.label }}
+          ARCHIVE: ${{ needs.diagnostic.outputs.archive }}
+          METADATA: ${{ needs.diagnostic.outputs.metadata }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$LABEL" =~ ^(fixed-standard|relocatable-any|relocatable-any-skip)$ ]]
+          [[ "$ARCHIVE" =~ ^[0-9a-f]{64}$ && "$METADATA" =~ ^[0-9a-f]{64}$ ]]

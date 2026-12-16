@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": ["chibi-scheme"],
+  "formulas": {
+    "chibi-scheme": {
+      "path": "Formula/c/chibi-scheme.rb",
+      "sha256": "1582bf7cb5d88c999bb12bdbfaf78ed33ab6669238b9f834ac97bdc650eec184",
+      "version": "0.12",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}
