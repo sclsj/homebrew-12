@@ -70,7 +70,7 @@ class WeakReexportFixtureTests(unittest.TestCase):
             self.assertEqual(r["umbrella_ordinal"],1)
 
     def test_missing_actual_weak_bit_is_not_credited(self):
-        with self.assertRaisesRegex(ValueError,"weak-import rows"):
+        with self.assertRaisesRegex(ValueError,"required and weak rows on umbrella ordinal"):
             check.verify(macho,consumer_fixture(weak=False),*self.images(),U,L)
 
     def test_ordinary_load_does_not_fake_a_reexport(self):
