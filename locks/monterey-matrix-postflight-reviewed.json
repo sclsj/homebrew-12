@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "mode": "exact-successful-matrix-group-postflight-v1",
+  "group": "text-tools",
+  "matrix_run_id": 49837379459,
+  "run_attempt": 1,
+  "artifact_id": 17018651611,
+  "workflow_head": "923c8a11d5c8213cd6b4343dc19dd8d9c5ccd58f",
+  "matrix_sha256": "c27621a93484e323c355abca5ca66b911639d937d6d4f28d63367efefeb6446b",
+  "group_lock_sha256": "b3be10a51cddff2782d762bc956fab39e538f106afac1f91ee66d3d1b4056f9d",
+  "artifact_sha256": "6b989cf6a7187116ebcaf0e0f76ec402329257a510f6f62cff48fd1ab8fa06e7"
+}
