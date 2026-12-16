@@ -180,27 +180,35 @@ jobs:
           phase=one-reviewed-additive-ldflags-diff
           quiet guard_case patch
           checkout_state "$variant_recipe" "$formula"
-          phase=exact-local-derived-core-and-bottle-tooling
+          phase=derived-core-read-exact-recipe-files
           recipe="$core/$formula"
           /usr/bin/git -C "$core" show "$core_sha:$formula" >"$work/original.rb"
           /usr/bin/cp "$recipe" "$work/variant.rb"
+          phase=derived-core-stage-one-specified-recipe
           quiet "${clean[@]}" /usr/bin/git -C "$core" add -- "$formula"
+          phase=derived-core-make-local-detached-commit
           quiet "${clean[@]}" GIT_AUTHOR_NAME='Local proof only' GIT_COMMITTER_NAME='Local proof only' \
             GIT_AUTHOR_EMAIL=private-proof@example.invalid GIT_COMMITTER_EMAIL=private-proof@example.invalid \
             GIT_AUTHOR_DATE=2026-12-16T20:24:36Z GIT_COMMITTER_DATE=2026-12-16T20:24:36Z \
             /usr/bin/git -C "$core" -c commit.gpgSign=false -c core.hooksPath=/dev/null commit --no-verify \
             -m 'Local-only HTML/XML Utils 8.8 Apple iconv proof'
+          phase=derived-core-require-deterministic-commit-id
           derived="$(/usr/bin/git -C "$core" rev-parse HEAD)"
           test "$derived" = e87d250f17c4519097d50e569c94010664370b4f
           verify_derived() {
+            if [ "${1:-}" = prebuild ]; then phase=derived-core-check-brew-core-heads; fi
             test "$(/usr/bin/git -C "$prefix" rev-parse HEAD)" = "$original"
             test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$derived"
+            if [ "${1:-}" = prebuild ]; then phase=derived-core-check-parent-and-delta; fi
             test "$(/usr/bin/git -C "$core" rev-parse HEAD^)" = "$core_sha"
             test "$(/usr/bin/git -C "$core" diff --name-only "$core_sha" HEAD)" = "$formula"
+            if [ "${1:-}" = prebuild ]; then phase=derived-core-check-clean-worktree; fi
             test -z "$(/usr/bin/git -C "$core" status --porcelain --untracked-files=all)"
+            if [ "${1:-}" = prebuild ]; then phase=derived-core-check-executed-recipe-bytes; fi
             test "$(digest "$recipe")" = "$variant_recipe"
           }
-          verify_derived
+          verify_derived prebuild
+          phase=pinned-brew-bottle-bundler-tooling
           quiet "${clean[@]}" "HOMEBREW_CACHE=$area/boot" "$brew" install-bundler-gems --add-groups=formula_test,bottle
           phase=ordinary-additive-variant-build
           quiet compile install --build-bottle --verbose --keep-tmp "$name"
