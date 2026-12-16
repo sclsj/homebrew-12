@@ -41,13 +41,15 @@ root="$(jq -er .release_root_url "$lock")"
 test "$tag|$root" = "monterey-arm64-batch-49847607135|https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-49847607135"
 phase=public-anonymous-https-bytes
 get() {
-  /usr/bin/curl --disable -fsSL --max-redirs 4 --connect-timeout 10 --max-time 90 --retry 2 \
+  /usr/bin/curl --disable -fsSL --max-redirs 4 --connect-timeout 10 --max-time 45 --retry 2 --retry-all-errors --retry-max-time 120 \
     --proto '=https' --proto-redir '=https' --max-filesize 8388608 --output "$2" "$1"
 }
+phase=public-anonymous-https-release-registry
 get "https://api.github.com/repos/sclsj/homebrew-12/releases/tags/$tag" "$fresh/release-api.json"
 for file in chibi-scheme-0.12.arm64_monterey.bottle.tar.gz chibi-scheme-0.12-COPYING.txt chibi-scheme-0.12-build-recipe.rb.txt \
             chibi-scheme-0.12-hosted-proof.json chibi-scheme-0.12-hosted-tested-recipe.rb.txt chibi-scheme-0.12-release-recipe.rb.txt \
             chibi-scheme-0.12-source.tar.gz SHA256SUMS manifest.json source-manifest.json; do
+  phase="public-anonymous-https-$file"
   get "$root/$file" "$assets/$file"
 done
 phase=clean-standard-core-parent-and-legacy-brew

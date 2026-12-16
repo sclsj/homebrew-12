@@ -2,7 +2,7 @@ name: Verify Chibi Scheme fixed Cellar preview through anonymous HTTPS
 on:
   push:
     branches: [dot/monterey-fixed-chibi-scheme-public-preview]
-    paths: [locks/chibi-scheme-fixed-public-preview.json, scripts/check-fixed-chibi-scheme-public-preview.py]
+    paths: [locks/chibi-scheme-fixed-public-preview.json, scripts/check-fixed-chibi-scheme-public-preview.py, scripts/hosted-fixed-chibi-scheme-public-preview.sh]
   workflow_dispatch:
 permissions:
   contents: read
