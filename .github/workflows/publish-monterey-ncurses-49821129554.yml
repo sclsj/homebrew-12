@@ -1,0 +1,123 @@
+name: Publish exactly reviewed ncurses fixed-Cellar CI bottle
+on:
+  push:
+    branches: [dot/publish-monterey-ncurses-49821129554]
+    paths: ['.github/workflows/publish-monterey-ncurses-49821129554.yml']
+permissions: {}
+concurrency:
+  group: publish-reviewed-ncurses-49821129554
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/publish-monterey-ncurses-49821129554'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      REPO: sclsj/homebrew-12
+      TAG: monterey-arm64-batch-49821129554
+      TARGET: 9f7c22092e1b77de61862bedfd1ae79358c4a4d0
+      ARTIFACT: '17013427508'
+      ZIP_SHA: 66a1f65eb64777ba395275f6cc32206c61d1424f429d30bb10392fc8fb0739fd
+      MANIFEST_SHA: c131646a1721652f33d8a1abc1341fd6a9017d27aac1861cc108db0382ce5ccb
+      SUMS_SHA: 980163574a42c31a0097f8acc3ca6a399465c937a428f4f2018c276e499fda3e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9f7c22092e1b77de61862bedfd1ae79358c4a4d0
+          persist-credentials: false
+      - name: Verify original fresh proof package against all reviewed pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$REPO/actions/runs/49827047877" |
+            jq -e --arg head "$TARGET" '.status == "completed" and .conclusion == "success" and .head_sha == $head and .path == ".github/workflows/monterey-fixed-ncurses-release-package.yml"'
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT" |
+            jq -e --arg h "$TARGET" --arg sha "$ZIP_SHA" '.name == "ncurses-fixed-cellar-ci-only-release-package-NOT-PUBLISHABLE" and .expired == false and .digest == ("sha256:"+$sha) and .workflow_run.id == 49827047877 and .workflow_run.head_sha == $h'
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT/zip" > fixed.zip
+          printf '%s  fixed.zip\n' "$ZIP_SHA" | sha256sum --strict -c
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, stat
+          root=Path("release-assets")
+          root.mkdir()
+          names={"ncurses-6.6.arm64_monterey.bottle.tar.gz","ncurses-6.6.tar.gz","ncurses-6.6-build-recipe.rb.txt","ncurses-6.6-hosted-tested-recipe.rb.txt","ncurses-6.6-release-recipe.rb.txt","ncurses-6.6-COPYING.txt","ncurses-6.6-hosted-proof.json","manifest.json","source-manifest.json","SHA256SUMS"}
+          with zipfile.ZipFile("fixed.zip") as z:
+              files=[x for x in z.infolist() if not x.is_dir()]
+              actual={x.filename for x in files}
+              assert actual=={"assets/"+n for n in names}|{"core/Formula/n/ncurses.rb"} and len(files)==len(actual)
+              for name in names:
+                  m=z.getinfo("assets/"+name)
+                  assert stat.S_IFMT(m.external_attr >> 16) in (0,stat.S_IFREG) and 0<m.file_size<=8388608
+                  (root/name).write_bytes(z.read(m))
+              assert z.read("core/Formula/n/ncurses.rb")== (root/"ncurses-6.6-release-recipe.rb.txt").read_bytes()
+          PY
+          printf '%s  release-assets/manifest.json\n%s  release-assets/SHA256SUMS\n' "$MANIFEST_SHA" "$SUMS_SHA" | sha256sum --strict -c
+          (cd release-assets && sha256sum --strict -c SHA256SUMS)
+          python3 scripts/package-fixed-ncurses.py verify-preview --manifest release-assets/manifest.json \
+            --manifest-sha256 "$MANIFEST_SHA" --recipe release-assets/ncurses-6.6-release-recipe.rb.txt \
+            --prefix /opt/homebrew --cellar /opt/homebrew/Cellar
+      - name: Verify uploaded bytes before exposing the approved prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' > existing-tags; then
+            if grep -Fxq "$TAG" existing-tags; then
+              echo "Refusing to overwrite an existing release: $TAG" >&2
+              exit 1
+            fi
+          else
+            exit 1
+          fi
+          status="$(curl --disable --silent --show-error --max-time 20 --output ref.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/git/ref/tags/$TAG")"
+          test "$status" = 404
+          cat > notes.md <<'EOF'
+          Hosted CI-only ncurses 6.6 bottle for Apple Silicon and the exact standard Homebrew prefix /opt/homebrew and Cellar /opt/homebrew/Cellar. Not relocatable. Legacy Brew 4.4.17 selected and tested exact bytes on macOS 15 targeting Monterey. Not native Monterey or Monterey ABI certification.
+          Corresponding source, COPYING notice, the exact original and tested recipe variants, and hosted proof identity are included. No change to either repository main branch.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --target "$TARGET" --draft --prerelease \
+            --latest=false --title "Homebrew Monterey ARM64: ncurses 6.6 fixed-Cellar CI-only candidate" \
+            --notes-file notes.md
+          gh release view "$TAG" --repo "$REPO" --json databaseId,isDraft,isPrerelease,tagName,targetCommitish > draft.json
+          jq -e --arg tag "$TAG" --arg target "$TARGET" \
+            '.isDraft and .isPrerelease and .tagName == $tag and .targetCommitish == $target' draft.json >/dev/null
+          release_id="$(jq -er .databaseId draft.json)"
+          gh release upload "$TAG" release-assets/* --repo "$REPO"
+          gh api "repos/$REPO/releases/$release_id/assets?per_page=100" > uploaded.json
+          python3 - <<'PY'
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          remote = json.loads(Path("uploaded.json").read_text())
+          names = {item["name"]: item for item in remote}
+          files = list(Path("release-assets").iterdir())
+          if len(names) != len(remote) or names.keys() != {p.name for p in files}:
+              raise SystemExit("Unexpected uploaded asset names")
+          for file in files:
+              asset = names[file.name]
+              digest = "sha256:" + sha256(file.read_bytes()).hexdigest()
+              if (asset["state"], asset["digest"], asset["size"]) != ("uploaded", digest, file.stat().st_size):
+                  raise SystemExit(f"Uploaded asset verification failed: {file.name}")
+              print(f"{digest} {file.name}")
+          PY
+          gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false
+      - name: Verify every anonymous HTTPS release download
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir readback
+          for asset in release-assets/*; do
+            filename="$(basename "$asset")"
+            curl --disable -fsSL --retry 4 --retry-all-errors --max-time 60 \
+              --proto '=https' --proto-redir '=https' \
+              "https://github.com/$REPO/releases/download/$TAG/$filename" -o "readback/$filename"
+            cmp "$asset" "readback/$filename"
+          done
+          (cd readback && sha256sum --strict -c SHA256SUMS)
