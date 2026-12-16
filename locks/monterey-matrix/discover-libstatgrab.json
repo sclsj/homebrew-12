@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "libstatgrab"
+  ],
+  "formulas": {
+    "libstatgrab": {
+      "path": "Formula/lib/libstatgrab.rb",
+      "sha256": "902a142a72b2684b66817964fb366ed4f85535bf47a5146061f0114a4e34e27f",
+      "version": "0.92.2",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}
