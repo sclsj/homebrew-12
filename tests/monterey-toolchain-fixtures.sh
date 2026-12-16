@@ -42,3 +42,22 @@ else
 fi
 cat negative.json
 jq -e '.status == "fail" and .missing_mandatory == ["/usr/lib/libMontereyFixture.dylib: _pilot_new"]' negative.json
+
+# Real static library fixtures; a clean member screen cannot prove final imports.
+xcrun ar cr valid.a provider.o
+if python3 "$repo/scripts/check-monterey-archive.py" valid.a > valid-archive.json; then
+  printf 'Unexpected full-verification status for static archive\n' >&2
+  exit 1
+else
+  if [ "$?" -ne 2 ]; then cat valid-archive.json; exit 1; fi
+fi
+jq -e '.status == "unverified" and .member_screen == "passed" and (.screened | length) == 1' valid-archive.json
+xcrun clang -target x86_64-apple-macos12.0 -c provider.c -o wrong-arch.o
+xcrun ar cr incompatible.a provider.o wrong-arch.o
+if python3 "$repo/scripts/check-monterey-archive.py" incompatible.a > bad-archive.json; then
+  printf 'Mixed-architecture archive unexpectedly passed\n' >&2
+  exit 1
+else
+  if [ "$?" -ne 1 ]; then cat bad-archive.json; exit 1; fi
+fi
+jq -e '.status == "fail" and .member_screen == "incompatible" and (.failures | length) == 1' bad-archive.json
