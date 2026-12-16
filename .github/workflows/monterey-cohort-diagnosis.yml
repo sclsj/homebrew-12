@@ -1,0 +1,48 @@
+name: Diagnose the stopped foundation cohort
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths: [.github/workflows/monterey-cohort-diagnosis.yml]
+permissions:
+  actions: read
+jobs:
+  diagnose:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarize the exact stopped cohort
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          gh api "$base/actions/jobs/153430356673" |
+            jq -e '.run_id == 49800286938 and .name == "build" and .conclusion == "failure"' >/dev/null
+          gh api "$base/actions/artifacts/17001361827/zip" > cohort.zip
+          printf '%s  cohort.zip\n' 93ba7d552f628cdb23d482dcf7ed2ec87fdedb17cbd2ee4adec14776f41ec8d2 | sha256sum -c -
+          gh api "$base/actions/jobs/153430356673/logs" > job.log
+          python3 - <<'PY'
+          import json,re,zipfile
+          from pathlib import Path
+          with zipfile.ZipFile("cohort.zip") as z:
+              for p in z.namelist():
+                  if p.rsplit("/",1)[-1] in {"execution.json","plan.json"}:
+                      d=json.loads(z.read(p))
+                      if p.endswith("plan.json"):
+                          print("::notice title=Resolved formulas::"+json.dumps([(x["name"],x["dependencies"]) for x in d["jobs"]]))
+                      else:
+                          print("::notice title=Completed formulas::"+json.dumps(sorted(d)))
+          lines=Path("job.log").read_text(errors="replace").splitlines()
+          relevant=[]
+          for line in lines:
+              line=re.sub(r"\x1b\[[0-9;]*[mK]","",line)
+              line=re.sub(r"^2026-\S+\s+","",line)
+              if re.search(r"(fatal error:|error:|Error:|ValueError:|CalledProcessError:|failed|No such file|can.t (find|open)|not found|unexpected linkage|incompatib|^==> (Testing|Installing|Fetching)|^\+ brew (test|install|fetch|bottle)|inspection failed)",line,re.I):
+                  if re.search(r"(Authorization|Bearer|GH_TOKEN|password|token=)",line,re.I):
+                      continue
+                  relevant.append(line[:320])
+          msg="\n".join(relevant[-18:]).replace("%","%25").replace("\n","%0A").replace("\r","%0D")
+          print("::notice title=Cohort diagnosis::"+msg[:5500])
+          PY
