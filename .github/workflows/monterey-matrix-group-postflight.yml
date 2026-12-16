@@ -2,7 +2,7 @@ name: Export one reviewed and sealed Monterey matrix group as a candidate
 on:
   push:
     branches: [dot/monterey-rollback, "dot/monterey-postflight-*"]
-    paths: ['locks/monterey-matrix-postflight-reviewed.json']
+    paths: ['locks/monterey-matrix-postflight-reviewed.json', '.github/workflows/monterey-matrix-group-postflight.yml']
   workflow_dispatch:
 permissions:
   actions: read
@@ -16,13 +16,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test failure cases and read only the exact original Actions attempt
+      - name: Run matrix postflight regression fixtures
+        run: python3 tests/test-export-matrix-group.py -v
+      - name: Pin the exact original Actions attempt and artifact metadata
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          python3 tests/test-export-matrix-group.py -v
           lock=locks/monterey-matrix-postflight-reviewed.json
           mkdir inputs
           run="$(jq -er .matrix_run_id "$lock")"
@@ -33,7 +34,25 @@ jobs:
           [[ "$head" =~ ^[a-f0-9]{40}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt" > inputs/original-run.json
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" > inputs/original-artifact.json
+      - name: Download the exact original artifact without executing it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          lock=locks/monterey-matrix-postflight-reviewed.json
+          artifact="$(jq -er .artifact_id "$lock")"
+          [[ "$artifact" =~ ^[1-9][0-9]*$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > inputs/original.zip
+          checksum="$(jq -er .artifact_sha256 "$lock")"
+          [[ "$checksum" =~ ^[a-f0-9]{64}$ ]]
+          echo "$checksum  inputs/original.zip" | sha256sum -c
+      - name: Fetch the original pinned builder and core trees
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          head="$(jq -er .workflow_head locks/monterey-matrix-postflight-reviewed.json)"
+          [[ "$head" =~ ^[a-f0-9]{40}$ ]]
           git init -q inputs/build-checkout
           git -C inputs/build-checkout fetch --depth=1 "https://github.com/sclsj/homebrew-12.git" "$head"
           test "$(git -C inputs/build-checkout rev-parse FETCH_HEAD)" = "$head"
