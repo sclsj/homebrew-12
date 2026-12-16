@@ -1,0 +1,41 @@
+name: Package the exact successful MPFR rehearsal without publishing
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-mpfr-release-package.yml'
+      - 'scripts/package-mpfr-release.py'
+      - 'scripts/prepare-mpfr-release.sh'
+      - 'tests/test-package-mpfr-release.py'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise archive, source, and contract rejection fixtures
+        shell: bash
+        run: python3 tests/test-package-mpfr-release.py -v
+      - name: Validate exact successful review artifact and generate CI-only assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/prepare-mpfr-release.sh "$RUNNER_TEMP/mpfr-package-inputs" "$PWD/mpfr-package"
+          (cd mpfr-package/assets && sha256sum -c SHA256SUMS)
+          test "$(jq -er '.bottles | keys | @csv' mpfr-package/assets/manifest.json)" = '"mpfr"'
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: mpfr-ci-only-release-package-review-before-publishing
+          path: mpfr-package/
+          if-no-files-found: error
+          retention-days: 14
