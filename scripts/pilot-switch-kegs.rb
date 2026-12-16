@@ -38,5 +38,6 @@ switches.each do |name, source, target|
   source.lock { source.unlink }
   target.lock { target.link }
   abort "Link switch failed #{name}" unless target.optlinked? && target.linked?
-  puts "#{phase}: #{name} -> #{target.path}"
+  # Keg#path is protected in Brew 4.4.17; its public to_s returns the path.
+  puts "#{phase}: #{name} -> #{target}"
 end
