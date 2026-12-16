@@ -7,6 +7,8 @@ on:
       - 'scripts/hosted-mpg123-fixed-proof.sh'
       - 'scripts/check-mpg123-fixed-inventory.py'
       - 'tests/test-mpg123-fixed-inventory.py'
+      - 'scripts/diagnose-mpg123-original-archive.py'
+      - 'tests/test-diagnose-mpg123-original-archive.py'
       - 'tests/mpg123-native-test-network.rb'
 permissions:
   contents: read
@@ -23,7 +25,9 @@ jobs:
           persist-credentials: false
       - name: Check fixed Cellar and Mach-O inventory refusals
         shell: bash
-        run: /usr/bin/python3 -I -S -B tests/test-mpg123-fixed-inventory.py
+        run: |
+          /usr/bin/python3 -I -S -B tests/test-mpg123-fixed-inventory.py
+          /usr/bin/python3 -I -S -B tests/test-diagnose-mpg123-original-archive.py
       - name: Fresh modern build, unchanged tests, exact fixed inventory
         id: proof
         shell: bash
@@ -44,7 +48,7 @@ jobs:
           else
             result="$(tail -c 4096 "$work/private.stderr" | sed -n 's/^failure=\([a-z-]*\)$/\1/p' | tail -n 1)"
             case "$result" in
-              host-ref|fresh-keg|pinned-checkouts|stock-test-tooling|exact-empty-dependency-metadata|official-source-and-fixture|offline-source-replay|native-test-network-control|stock-source-build-test|original-fixed-archive|local-proof-repour-test|poured-audit|poured-inventory) ;;
+              host-ref|fresh-keg|pinned-checkouts|stock-test-tooling|exact-empty-dependency-metadata|official-source-and-fixture|offline-source-replay|native-test-network-control|stock-source-build-test|original-fixed-archive|bottle-workdir|bottle-command|bottle-expected-pair-absent|bottle-archive-read-refused|bottle-metadata-read-refused|bottle-metadata-formula-refused|bottle-metadata-target-refused|bottle-archive-digest-refused|bottle-metadata-filenames-refused|bottle-fixed-location-refused|bottle-metadata-parse-refused|bottle-member-path-refused|bottle-member-link-refused|bottle-static-inventory-refused|bottle-module-inventory-refused|bottle-mach-inventory-refused|bottle-container-or-required-inventory-refused|bottle-original-refusal-not-reproduced|bottle-diagnostic-refused|local-proof-repour-test|poured-audit|poured-inventory) ;;
               *) result=proof-refused ;;
             esac
           fi

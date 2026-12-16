@@ -123,11 +123,24 @@ audit() {
   "$brew" test "$formula"
 }
 audit
-phase=original-fixed-archive
+phase=bottle-workdir
 mkdir "$work/bottle"
+phase=bottle-command
 (cd "$work/bottle"; "$brew" bottle --json --no-rebuild "$formula")
+phase=bottle-expected-pair-absent
 stem="$work/bottle/mpg123--1.34.1.arm64_monterey.bottle"
-/usr/bin/python3 "$checker" inspect "$stem.tar.gz" "$stem.json"
+# Absence only; existing links or inappropriate file modes remain the original
+# inspect/read predicates' responsibility. Never glob and select other output.
+for candidate in "$stem.tar.gz" "$stem.json"; do test -e "$candidate" || test -L "$candidate"; done
+phase=original-fixed-archive
+if ! /usr/bin/python3 "$checker" inspect "$stem.tar.gz" "$stem.json"; then
+  observation="$(/usr/bin/python3 "$repo/scripts/diagnose-mpg123-original-archive.py" "$stem.tar.gz" "$stem.json")"
+  case "$observation" in
+    bottle-archive-read-refused|bottle-metadata-read-refused|bottle-metadata-formula-refused|bottle-metadata-target-refused|bottle-archive-digest-refused|bottle-metadata-filenames-refused|bottle-fixed-location-refused|bottle-metadata-parse-refused|bottle-member-path-refused|bottle-member-link-refused|bottle-static-inventory-refused|bottle-module-inventory-refused|bottle-mach-inventory-refused|bottle-container-or-required-inventory-refused|bottle-original-refusal-not-reproduced|bottle-diagnostic-refused) phase="$observation";;
+    *) phase=bottle-diagnostic-refused;;
+  esac
+  false
+fi
 phase=local-proof-repour-test
 "$brew" uninstall "$formula"
 fresh
