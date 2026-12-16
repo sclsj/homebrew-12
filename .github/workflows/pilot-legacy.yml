@@ -1,0 +1,168 @@
+name: Eight-package legacy core overlay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pilot-legacy.yml'
+      - 'scripts/prepare-pilot-overlay.py'
+      - 'locks/pilot-legacy.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pilot-legacy
+  cancel-in-progress: false
+jobs:
+  legacy:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
+      LEGACY_BREW: '4.4.17'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49701705724
+          name: pilot-verified-staging-input
+          path: staging
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49701705724
+          name: generic-pilot-batch-candidates
+          path: pilot
+      - name: Prepare checked-out core and local overlay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then /usr/bin/git -C "$core" init; fi
+          if /usr/bin/git -C "$core" remote get-url origin; then
+            /usr/bin/git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            /usr/bin/git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$CURRENT_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$LEGACY_CORE"
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git "refs/tags/$LEGACY_BREW"
+          legacy_brew="$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)"
+          printf '%s  staging/manifest.json\n' 349a51cf3ddc4773235aab705b45636c05661031e4067ebc289bff639954ae87 | shasum -a 256 -c -
+          /usr/bin/python3 scripts/prepare-pilot-overlay.py
+          brew trust homebrew/core
+          for formula in squashfs jq brotli zstd oniguruma lzo lz4 xz; do
+            if [ -d "/opt/homebrew/Cellar/$formula" ]; then
+              brew uninstall --ignore-dependencies --force "$formula"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$formula"
+          done
+          /usr/bin/git -C "$core" checkout --detach "$LEGACY_CORE"
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$LEGACY_CORE"
+          for recipe in overlay/recipes/*.rb; do
+            name="$(basename "$recipe" .rb)"
+            cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
+          done
+          /usr/bin/git -C /opt/homebrew checkout --detach "$legacy_brew"
+      - name: Check legacy metadata and install using normal formula names
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew config
+          brew info --json=v2 squashfs jq brotli zstd oniguruma lzo lz4 xz > overlay/legacy-metadata.json
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          records = json.loads(Path("overlay/expected.json").read_text())
+          data = json.loads(Path("overlay/legacy-metadata.json").read_text())
+          assert len(data["formulae"]) == len(records)
+          for f in data["formulae"]:
+              name = f["name"]
+              expected = records[name]
+              version = f["versions"]["stable"] + ("_" + str(f["revision"]) if f["revision"] else "")
+              assert version == expected["version"], name
+              deps = set(f.get("dependencies", []) + f.get("recommended_dependencies", []))
+              assert deps == set(expected["dependencies"]), (name, deps, expected)
+              assert f["bottle"]["stable"]["files"]["arm64_monterey"]["sha256"] == expected["sha256"]
+          PY
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory overlay/serve > overlay/http.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in {1..20}; do
+            if /usr/bin/curl -fsS http://127.0.0.1:8765/ >/dev/null; then break; fi
+            sleep 1
+          done
+          brew install squashfs jq brotli 2>&1 | tee overlay/install.log
+          /usr/bin/python3 - <<'PY'
+          import json, subprocess, sys
+          from pathlib import Path
+          expected = json.loads(Path("overlay/expected.json").read_text())
+          log = Path("overlay/http.log").read_text()
+          for name, record in expected.items():
+              version = record["version"]
+              keg = Path("/opt/homebrew/Cellar") / name / version
+              receipt = json.loads((keg / "INSTALL_RECEIPT.json").read_text())
+              assert receipt["poured_from_bottle"], name
+              assert f"GET /{name}-{version}.arm64_monterey.bottle.tar.gz HTTP/1.1\" 200" in log, name
+              assert {p.name for p in keg.parent.iterdir() if p.is_dir()} == {version}
+              # Derive transitive closure for linkage allowlist.
+              allowed, todo = set(), list(record["dependencies"])
+              while todo:
+                  dep = todo.pop()
+                  if dep not in allowed:
+                      allowed.add(dep)
+                      todo.extend(expected[dep]["dependencies"])
+              cmd = [sys.executable, "scripts/inspect-keg.py", str(keg), "--formula", name]
+              for dep in sorted(allowed):
+                  cmd += ["--allow-dep", dep]
+              report = subprocess.check_output(cmd, text=True)
+              Path(f"overlay/{name}-audit.json").write_text(report)
+              print("Verified", name, version)
+          PY
+          test "$(printf '{"value":"abc123"}' | "$(brew --prefix jq)/bin/jq" -r '.value | match("[0-9]+").string')" = 123
+          tmp="$(mktemp -d)"
+          mkdir "$tmp/input"
+          printf 'legacy overlay smoke test\n' > "$tmp/input/file.txt"
+          "$(brew --prefix brotli)/bin/brotli" "$tmp/input/file.txt" -o "$tmp/file.br"
+          "$(brew --prefix brotli)/bin/brotli" -d "$tmp/file.br" -o "$tmp/brotli-out"
+          cmp "$tmp/input/file.txt" "$tmp/brotli-out"
+          for format in xz lz4 lzo zstd; do
+            "$(brew --prefix squashfs)/bin/mksquashfs" "$tmp/input" "$tmp/$format.sqfs" -noappend -no-progress -comp "$format"
+            "$(brew --prefix squashfs)/bin/unsquashfs" -d "$tmp/out-$format" "$tmp/$format.sqfs"
+            diff -r "$tmp/input" "$tmp/out-$format"
+          done
+          rm -rf "$tmp"
+          brew list --versions squashfs jq brotli zstd oniguruma lzo lz4 xz
+      - name: Upload legacy overlay test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-legacy-evidence
+          path: |
+            overlay/recipes/
+            overlay/*.json
+            overlay/*.log
+          if-no-files-found: warn
+          retention-days: 14
