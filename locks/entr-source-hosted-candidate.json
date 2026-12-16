@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "entr"
+  ],
+  "formulas": {
+    "entr": {
+      "path": "Formula/e/entr.rb",
+      "sha256": "5225302db41b665e4533f833b7a675e702c8abe00c5a6744d4695f0c2df2a8ea",
+      "version": "5.9",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}
