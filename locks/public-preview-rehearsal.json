@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_repo": "https://github.com/sclsj/homebrew-core.git",
+  "core_ref": "monterey-arm64-ci-preview-49794795467",
+  "core_sha": "aac8d380e47b5ab908ef2cf44e002c1f89324758",
+  "baseline": "4e0a090fb18bd439f12ae33a1a6af76e6de91f24",
+  "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
+  "releases": [
+    {
+      "tag": "monterey-arm64-batch-49794795467",
+      "manifest_sha256": "3235164e9eae2ff87e22845d307995372af26fc7e06aa9b3a275a513db44a294",
+      "recipes": {
+        "libdeflate": "Formula/lib/libdeflate.rb",
+        "lzip": "Formula/l/lzip.rb"
+      }
+    }
+  ]
+}

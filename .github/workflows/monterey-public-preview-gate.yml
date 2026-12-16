@@ -1,0 +1,114 @@
+name: Verify reviewed Monterey preview recipes over HTTPS
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-public-preview-gate.yml'
+      - 'scripts/check-public-preview.py'
+      - 'locks/public-preview-rehearsal.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact reviewed recipes on a disposable runner
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          phase=runner
+          trap 'printf "::error title=Public preview gate::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          export HOMEBREW_CACHE="$RUNNER_TEMP/monterey-preview-gate-cache"
+          printf 'HOMEBREW_CACHE=%s\n' "$HOMEBREW_CACHE" >> "$GITHUB_ENV"
+          test ! -e "$HOMEBREW_CACHE"
+          mkdir -p preview-proof/manifests
+          lock=locks/public-preview-rehearsal.json
+          phase=release-manifests
+          jq -er '.releases[].tag' "$lock" > preview-proof/tags.txt
+          while IFS= read -r tag; do
+            [[ "$tag" =~ ^monterey-arm64-batch-[1-9][0-9]*$ ]]
+            /usr/bin/curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+              "https://github.com/sclsj/homebrew-12/releases/download/$tag/manifest.json" > "preview-proof/manifests/$tag.json"
+          done < preview-proof/tags.txt
+          phase=branch
+          rev="$(jq -er .core_sha "$lock")"
+          ref="$(jq -er .core_ref "$lock")"
+          remote="$(jq -er .core_repo "$lock")"
+          test "$remote" = "https://github.com/sclsj/homebrew-core.git"
+          [[ "$ref" =~ ^monterey-arm64-ci-preview(-[0-9]+)?$ ]]
+          [[ "$rev" =~ ^[a-f0-9]{40}$ ]]
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin "$remote"
+          else
+            git -C "$core" remote add origin "$remote"
+          fi
+          git -C "$core" fetch --depth=2 origin "refs/heads/$ref"
+          test "$(git -C "$core" rev-parse FETCH_HEAD)" = "$rev"
+          git -C "$core" checkout --detach "$rev"
+          phase=recipe-verification
+          /usr/bin/python3 scripts/check-public-preview.py recipes --lock "$lock" \
+            --manifests preview-proof/manifests --core "$core"
+          /usr/bin/python3 scripts/check-public-preview.py names --lock "$lock" \
+            --manifests preview-proof/manifests > preview-proof/formulas.txt
+          brew trust homebrew/core
+          phase=legacy-client
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$(jq -er .brew_sha "$lock")"
+          while IFS= read -r n; do
+            [[ "$n" =~ ^[a-z0-9][a-z0-9+_.@-]*$ ]]
+            if [ -d "/opt/homebrew/Cellar/$n" ]; then
+              brew uninstall --ignore-dependencies --force "$n"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$n"
+          done < preview-proof/formulas.txt
+          git -C /opt/homebrew checkout --detach "$(jq -er .brew_sha "$lock")"
+      - name: Prove ordinary Brew selection, download hashes and receipts
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        run: |
+          set -Eeuo pipefail
+          phase=metadata
+          trap 'printf "::error title=Public preview gate::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          lock=locks/public-preview-rehearsal.json
+          test ! -d "$HOMEBREW_CACHE/downloads"
+          names=()
+          while IFS= read -r n; do names+=("$n"); done < preview-proof/formulas.txt
+          test "${#names[@]}" -gt 0
+          brew config > preview-proof/brew-config.txt
+          brew info --json=v2 "${names[@]}" > preview-proof/metadata.json
+          checker=(/usr/bin/python3 scripts/check-public-preview.py --lock "$lock" --manifests preview-proof/manifests)
+          "${checker[@]}" metadata --metadata preview-proof/metadata.json
+          phase=pours
+          brew install "${names[@]}" 2>&1 | tee preview-proof/install.log
+          "${checker[@]}" pours --cellar /opt/homebrew/Cellar --cache "$HOMEBREW_CACHE"
+          phase=functional-tests
+          brew test "${names[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-preview-gate-evidence
+          path: preview-proof/
+          if-no-files-found: warn
