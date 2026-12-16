@@ -122,6 +122,63 @@
       "os_build": "21G651",
       "scope": "Extracted native regex with DYLD override. CI digests; no local archive checksum or loaded-library trace.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49249998416/artifacts/16733456568"
+    },
+    {
+      "bottles": {
+        "brotli": {
+          "dependencies": {},
+          "sha256": "b692b610d85f31b272548c0f0e26d1af9f7e98cd9223d6e14e64b8585ef6dcda",
+          "version": "1.1.0"
+        },
+        "jq": {
+          "dependencies": {
+            "oniguruma": "d0e0811b41b34a4fbbe65c9206b9969f8c469fca8cfe619caa7e5c74036921c3"
+          },
+          "sha256": "8f8c06332f413f5259b360ed65dc3ef21b5d3f2fff35160bc12367e53cbd06bf",
+          "version": "1.7.1"
+        },
+        "lz4": {
+          "dependencies": {},
+          "sha256": "3ace9946a02899abcc0b8852863a62e70e1eec91deffa579512f0e6c493738a3",
+          "version": "1.10.0"
+        },
+        "lzo": {
+          "dependencies": {},
+          "sha256": "e16072e8ef7a8810284ccea232a7333a2b620367814b133a455217d22e89ae8e",
+          "version": "2.10"
+        },
+        "oniguruma": {
+          "dependencies": {},
+          "sha256": "d0e0811b41b34a4fbbe65c9206b9969f8c469fca8cfe619caa7e5c74036921c3",
+          "version": "6.9.9"
+        },
+        "squashfs": {
+          "dependencies": {
+            "lz4": "3ace9946a02899abcc0b8852863a62e70e1eec91deffa579512f0e6c493738a3",
+            "lzo": "e16072e8ef7a8810284ccea232a7333a2b620367814b133a455217d22e89ae8e",
+            "xz": "e45fcf2977a8541a97f7efef3ccbc0fc782c597b3c340616ada6868e7cf31452",
+            "zstd": "7f12fa16033d6576099c481f93a7423a526a7b3252a0ea0921ea0016c18f49f8"
+          },
+          "sha256": "6cef6a569617ae5135c3eb170ee09f7fea7736da13b953f2efb44d024e947a4e",
+          "version": "4.6.1"
+        },
+        "xz": {
+          "dependencies": {},
+          "sha256": "e45fcf2977a8541a97f7efef3ccbc0fc782c597b3c340616ada6868e7cf31452",
+          "version": "5.6.2"
+        },
+        "zstd": {
+          "dependencies": {
+            "lz4": "3ace9946a02899abcc0b8852863a62e70e1eec91deffa579512f0e6c493738a3",
+            "xz": "e45fcf2977a8541a97f7efef3ccbc0fc782c597b3c340616ada6868e7cf31452"
+          },
+          "sha256": "7f12fa16033d6576099c481f93a7423a526a7b3252a0ea0921ea0016c18f49f8",
+          "version": "1.5.6"
+        }
+      },
+      "os_build": "21G651",
+      "scope": "Official historical archives verified as the owner-reported baseline before both native upgrade experiments. The pre-upgrade ABI consumer functionally exercised historical XZ and Zstd. Edges list bottled runtime dependencies; system libraries are scoped by OS build. No claim that every historical package function was run.",
+      "source": "https://github.com/sclsj/homebrew-core/tree/2ccafbcacd7a2404700af32857c76a2b0578f501"
     }
   ],
   "schema": 1

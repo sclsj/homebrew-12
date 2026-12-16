@@ -197,6 +197,7 @@ def audit(data,database):
     libs,imports,encodings,incomplete=parse(data)
     errors=[]
     weak_missing=[]
+    verified=[]
     providers=database["providers"]
     for lib in libs:
         if lib not in providers or providers[lib].get("complete") is not True:
@@ -217,8 +218,11 @@ def audit(data,database):
         if not found:
             msg=f"{lib}: {symbol}"
             (weak_missing if weak else errors).append(msg)
+        else:
+            verified.append({"ordinal":ordinal,"provider":lib,"symbol":symbol,"weak":weak})
     return {"status":"fail" if errors else ("unverified" if incomplete else "pass_import_slice"),
             "encodings":encodings,"provider_loads":libs,"import_count":len(imports),
+            "verified_imports":verified,
             "missing_mandatory":sorted(set(errors)),"missing_weak":sorted(set(weak_missing)),
             "unverified_reasons":sorted(set(incomplete))}
 

@@ -18,21 +18,22 @@ extern int pilot_new;
 int *fixture_ptr = &pilot_new;
 C
 cat > exports.json <<'JSON'
-{"schema":1,"providers":{"/usr/lib/libMontereyFixture.dylib":{"complete":true,"exports":["_pilot_old"]}}}
+{"schema":1,"providers":{"/usr/lib/libMontereyFixture.dylib":{"complete":true,"exports":["_pilot_old"]},"/usr/lib/libSystem.B.dylib":{"complete":true,"exports":["dyld_stub_binder"]}}}
 JSON
 for name in provider positive negative; do
   xcrun clang -target arm64-apple-macos12.0 -c "$name.c" -o "$name.o"
 done
-xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains   -install_name /usr/lib/libMontereyFixture.dylib provider.o -o libprovider.dylib
+sdk="$(xcrun --sdk macosx --show-sdk-path)"
+xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains   -install_name /usr/lib/libMontereyFixture.dylib provider.o -syslibroot "$sdk" -lSystem -o libprovider.dylib
 for name in positive negative; do
-  xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains     "$name.o" ./libprovider.dylib -o "$name.dylib"
+  xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains     "$name.o" ./libprovider.dylib -syslibroot "$sdk" -lSystem -o "$name.dylib"
 done
 if ! python3 "$repo/scripts/check-monterey-imports.py" positive.dylib --exports exports.json > positive.json; then
   cat positive.json
   exit 1
 fi
 cat positive.json
-jq -e '.status == "pass_import_slice" and .import_count == 1' positive.json
+jq -e '.status == "pass_import_slice" and (.verified_imports | any(.provider == "/usr/lib/libMontereyFixture.dylib" and .symbol == "_pilot_old" and .weak == false))' positive.json
 if python3 "$repo/scripts/check-monterey-imports.py" negative.dylib --exports exports.json > negative.json; then
   printf 'Missing required provider export was not detected\n' >&2
   exit 1
