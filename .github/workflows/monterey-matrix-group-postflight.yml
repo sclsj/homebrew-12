@@ -12,17 +12,20 @@ jobs:
     if: github.repository == 'sclsj/homebrew-12' && (github.ref == 'refs/heads/dot/monterey-rollback' || startsWith(github.ref, 'refs/heads/dot/monterey-postflight-'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
+    outputs:
+      candidate_manifest_sha256: ${{ steps.postflight-pins.outputs.candidate_manifest_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test failure cases and read only the exact original Actions attempt
+      - name: Run matrix postflight regression fixtures
+        run: python3 tests/test-export-matrix-group.py -v
+      - name: Pin the exact original Actions attempt and artifact metadata
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          python3 tests/test-export-matrix-group.py -v
           lock=locks/monterey-matrix-postflight-reviewed.json
           mkdir inputs
           run="$(jq -er .matrix_run_id "$lock")"
@@ -33,7 +36,25 @@ jobs:
           [[ "$head" =~ ^[a-f0-9]{40}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt" > inputs/original-run.json
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" > inputs/original-artifact.json
+      - name: Download the exact original artifact without executing it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          lock=locks/monterey-matrix-postflight-reviewed.json
+          artifact="$(jq -er .artifact_id "$lock")"
+          [[ "$artifact" =~ ^[1-9][0-9]*$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > inputs/original.zip
+          checksum="$(jq -er .artifact_sha256 "$lock")"
+          [[ "$checksum" =~ ^[a-f0-9]{64}$ ]]
+          echo "$checksum  inputs/original.zip" | sha256sum -c
+      - name: Fetch the original pinned builder and core trees
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          head="$(jq -er .workflow_head locks/monterey-matrix-postflight-reviewed.json)"
+          [[ "$head" =~ ^[a-f0-9]{40}$ ]]
           git init -q inputs/build-checkout
           git -C inputs/build-checkout fetch --depth=1 "https://github.com/sclsj/homebrew-12.git" "$head"
           test "$(git -C inputs/build-checkout rev-parse FETCH_HEAD)" = "$head"
@@ -43,11 +64,16 @@ jobs:
           test "$(git -C inputs/core rev-parse FETCH_HEAD)" = a3533922a798949706845bbaf0a03f642ef1f7da
           git -C inputs/core checkout --detach a3533922a798949706845bbaf0a03f642ef1f7da
       - name: Replay and revalidate the exact sealed build without executing Brew
+        id: postflight-pins
         shell: bash
         run: |
           set -Eeuo pipefail
           python3 scripts/export-matrix-group.py --review locks/monterey-matrix-postflight-reviewed.json             --run inputs/original-run.json --artifact inputs/original-artifact.json --archive inputs/original.zip             --build-checkout inputs/build-checkout --core inputs/core --run-id "$GITHUB_RUN_ID" --output reviewed-postflight
           (cd reviewed-postflight/release-layout/assets && sha256sum -c SHA256SUMS)
+          actual="$(sha256sum reviewed-postflight/release-layout/assets/manifest.json | cut -d' ' -f1)"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
+          test "$actual" = "$(jq -er .candidate_manifest_sha256 reviewed-postflight/matrix-postflight-provenance.json)"
+          printf 'candidate_manifest_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: success()
         with:
@@ -55,3 +81,18 @@ jobs:
           path: reviewed-postflight/
           if-no-files-found: error
           retention-days: 14
+  public-postflight-digest:
+    needs: postflight
+    if: needs.postflight.result == 'success'
+    name: "Postflight candidate manifest ${{ needs.postflight.outputs.candidate_manifest_sha256 }}"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check exact successful candidate manifest digest
+        shell: bash
+        env:
+          MANIFEST_SHA: ${{ needs.postflight.outputs.candidate_manifest_sha256 }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]

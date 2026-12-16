@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -87,6 +88,7 @@ class MatrixPostflight(unittest.TestCase):
                      "bottles": {self.n: {"version": self.version, "archive_sha256": self.bsha,
                                           "original_metadata_sha256": m.p.digest(self.raw)}}}
         self.members[m.SEALED] = self.encode(self.seal)
+        self.members["host-tools.txt"] = b""
 
     def mock(self, obj):
         self.addCleanup(obj.stop)
@@ -103,7 +105,7 @@ class MatrixPostflight(unittest.TestCase):
     def git(repo, *args):
         return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
-    def run_export(self, *, group=None, prefix="", stale=False, wrong_attempt=False, failed=False, old_id=False):
+    def run_export(self, *, group=None, prefix="", stale=False, wrong_attempt=False, failed=False, old_id=False, ci_id="303"):
         original, run, art, lock = (self.root / n for n in ("original.zip", "run.json", "artifact.json", "lock.json"))
         with zipfile.ZipFile(original, "w") as z:
             for n, value in self.members.items():
@@ -117,8 +119,9 @@ class MatrixPostflight(unittest.TestCase):
             f"monterey-matrix-source-evidence-NOT-PUBLISHABLE-{group or self.group}-101-2",
             "workflow_run": {"id": 101, "head_sha": self.head}, "digest": "sha256:" + ("d"*64 if stale else sha)})
         self.put(lock, {**self.pin, "artifact_sha256": "d"*64 if stale else sha})
-        return m.export(SimpleNamespace(output=self.root / "output", review=lock, archive=original, run=run,
-                 artifact=art, build_checkout=self.repo, core=self.core, run_id=101 if old_id else 303))
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": ci_id}):
+            return m.export(SimpleNamespace(output=self.root / "output", review=lock, archive=original, run=run,
+                     artifact=art, build_checkout=self.repo, core=self.core, run_id=101 if old_id else 303))
 
     def test_exact_artifact_seal_and_unchanged_exporter_under_new_run_id(self):
         got = self.run_export(prefix="results/")
@@ -135,6 +138,15 @@ class MatrixPostflight(unittest.TestCase):
                           ({"failed": True}, "completed successful"), ({"old_id": True}, "separate later postflight")):
             with self.subTest(opt=opt), self.assertRaisesRegex(ValueError, text):
                 self.run_export(**opt)
+
+    def test_unknown_matrix_diagnostic_is_not_admitted(self):
+        self.members["unreviewed-tools.txt"] = b"unexpected"
+        with self.assertRaisesRegex(ValueError, "unexpected matrix sibling/archive members"):
+            self.run_export()
+
+    def test_hosted_run_identity_cannot_be_replaced(self):
+        with self.assertRaisesRegex(ValueError, "own exact run ID"):
+            self.run_export(ci_id="304")
 
     def test_sibling_artifact_name_and_substituted_internal_markers_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "named group artifact"):
