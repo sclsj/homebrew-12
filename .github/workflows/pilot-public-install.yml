@@ -18,7 +18,6 @@ jobs:
       BASE: 2ccafbcacd7a2404700af32857c76a2b0578f501
       BREW_SHA: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
       RELEASE_ROOT: https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-pilot-49701705724
-      HOMEBREW_CACHE: ${{ runner.temp }}/monterey-public-cache
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
@@ -39,6 +38,8 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(uname -m)" = arm64
           test "$(brew --prefix)" = /opt/homebrew
+          export HOMEBREW_CACHE="$RUNNER_TEMP/monterey-public-cache"
+          printf 'HOMEBREW_CACHE=%s\n' "$HOMEBREW_CACHE" >> "$GITHUB_ENV"
           test ! -e "$HOMEBREW_CACHE"
           mkdir evidence
           /usr/bin/curl -fsSL --proto '=https' --proto-redir '=https' "$RELEASE_ROOT/manifest.json" > evidence/manifest.json
