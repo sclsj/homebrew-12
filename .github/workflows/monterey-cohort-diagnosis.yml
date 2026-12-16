@@ -16,25 +16,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          phase=confirm-job
+          trap 'printf "::error title=Diagnostic read::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
           base="repos/$GITHUB_REPOSITORY"
           gh api "$base/actions/jobs/153430356673" |
             jq -e '.run_id == 49800286938 and .name == "build" and .conclusion == "failure"' >/dev/null
+          phase=download-artifact
           gh api "$base/actions/artifacts/17001361827/zip" > cohort.zip
+          phase=verify-artifact
           printf '%s  cohort.zip\n' 93ba7d552f628cdb23d482dcf7ed2ec87fdedb17cbd2ee4adec14776f41ec8d2 | sha256sum -c -
-          gh api "$base/actions/jobs/153430356673/logs" > job.log
+          phase=logs
+          gh api "$base/actions/jobs/153430356673/logs" > job.log || true
+          phase=read-summaries
           python3 - <<'PY'
           import json,re,zipfile
           from pathlib import Path
+          build=""
           with zipfile.ZipFile("cohort.zip") as z:
               for p in z.namelist():
+                  if p.rsplit("/",1)[-1] == "execute.log":
+                      build=z.read(p).decode(errors="replace")[-70000:]
                   if p.rsplit("/",1)[-1] in {"execution.json","plan.json"}:
                       d=json.loads(z.read(p))
                       if p.endswith("plan.json"):
                           print("::notice title=Resolved formulas::"+json.dumps([(x["name"],x["dependencies"]) for x in d["jobs"]]))
                       else:
                           print("::notice title=Completed formulas::"+json.dumps(sorted(d)))
-          lines=Path("job.log").read_text(errors="replace").splitlines()
+          lines=(build+"\n"+Path("job.log").read_text(errors="replace")).splitlines()
           relevant=[]
           for line in lines:
               line=re.sub(r"\x1b\[[0-9;]*[mK]","",line)
