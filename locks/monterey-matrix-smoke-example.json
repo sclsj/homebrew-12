@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "mode": "reviewed-source-cohort-matrix-v1",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+  "groups": [
+    {
+      "id": "smoke-compression",
+      "lock": "locks/monterey-matrix/smoke-compression.json",
+      "sha256": "f993150a10fa03743901ff5968f3cbdf87491c9c2a17d65c68f0187b9a36d7f4"
+    },
+    {
+      "id": "smoke-gnu-leaves",
+      "lock": "locks/monterey-matrix/smoke-gnu-leaves.json",
+      "sha256": "8709d248eb2d00ea09af3599baf877673d2ea176f5694038d1109a2efc64c9cc"
+    }
+  ]
+}

@@ -5,6 +5,11 @@ on:
     paths:
       - 'locks/expansion-reviewed-cohort.json'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      matrix_group:
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -15,6 +20,7 @@ jobs:
     env:
       CORE_SHA: a3533922a798949706845bbaf0a03f642ef1f7da
       CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      MATRIX_GROUP: ${{ inputs.matrix_group }}
       BREW_SHA: b8443ca5951c6e793802490f83ebfab3c45aa338
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -28,6 +34,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Reverify the reviewed lock for this isolated job
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir results
+          if [ -n "$MATRIX_GROUP" ]; then
+            lock="$(/usr/bin/python3 scripts/review-cohort-matrix.py select --repo . --group "$MATRIX_GROUP")"
+            /usr/bin/python3 scripts/review-cohort-matrix.py fingerprint --repo . --group "$MATRIX_GROUP" \
+              --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --head "$GITHUB_SHA" \
+              > results/matrix-source-build-identity.json
+          else
+            lock=locks/expansion-reviewed-cohort.json
+          fi
+          printf 'COHORT_LOCK=%s\n' "$lock" >> "$GITHUB_ENV"
       - name: Prepare pinned ARM64 Homebrew and core on a disposable runner
         shell: bash
         run: |
@@ -36,7 +56,6 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(uname -m)" = arm64
           test "$(brew --prefix)" = /opt/homebrew
-          mkdir results
           core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
           mkdir -p "$core"
           if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
@@ -52,7 +71,7 @@ jobs:
           git -C /opt/homebrew checkout --detach "$BREW_SHA"
           brew trust homebrew/core
           brew config > results/host-config.txt
-          /usr/bin/python3 scripts/stage-bottles.py prepare locks/expansion-reviewed-cohort.json staging --sources .
+          /usr/bin/python3 scripts/stage-bottles.py prepare "$COHORT_LOCK" staging --sources .
       - name: Resolve only the reviewed target formula and host-tool closure
         shell: bash
         env:
@@ -61,7 +80,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           trap 'printf "::error title=Cohort resolution::Line %s failed\n" "$LINENO" >&2' ERR
-          if ! /usr/bin/python3 scripts/resolve-reviewed-cohort.py --lock locks/expansion-reviewed-cohort.json \
+          if ! /usr/bin/python3 scripts/resolve-reviewed-cohort.py --lock "$COHORT_LOCK" \
             --core /opt/homebrew/Library/Taps/homebrew/homebrew-core \
             --core-revision "$CORE_SHA" --metadata-out results/target-metadata.json \
             > results/plan.json 2> results/resolve-errors.log; then
@@ -118,7 +137,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           trap 'printf "::error title=Cohort build or audit::Line %s failed\n" "$LINENO" >&2' ERR
-          if ! /usr/bin/python3 scripts/execute-batch.py results/plan.json staging locks/expansion-reviewed-cohort.json results 2>&1 | tee results/execute.log; then
+          if ! /usr/bin/python3 scripts/execute-batch.py results/plan.json staging "$COHORT_LOCK" results 2>&1 | tee results/execute.log; then
             /usr/bin/python3 - <<'PYLOG'
           import re
           from pathlib import Path
@@ -137,6 +156,7 @@ jobs:
             exit 1
           fi
       - name: Package verified bytes and exact internal runtime pins without publishing
+        if: env.MATRIX_GROUP == ''
         shell: bash
         run: |
           set -euo pipefail
@@ -154,7 +174,7 @@ jobs:
           cat results/export.log
           (cd release-layout/assets && shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.MATRIX_GROUP == ''
         with:
           name: monterey-closed-cohort-evidence
           path: |
@@ -163,4 +183,69 @@ jobs:
             results/*.log
             results/*.tar.gz
             release-layout/
+          if-no-files-found: warn
+      - name: Run the unchanged exporter eligibility checks in private scratch
+        if: env.MATRIX_GROUP != ''
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "::error title=Matrix eligibility checks::Line %s failed\n" "$LINENO" >&2' ERR
+          scratch="$(mktemp -d "$RUNNER_TEMP/monterey-matrix-check.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          /usr/bin/python3 scripts/export-leaf-batch.py results --allow-dependency-closed \
+            --core /opt/homebrew/Library/Taps/homebrew/homebrew-core \
+            --run-id "$GITHUB_RUN_ID" --output "$scratch/release-layout" 2>&1 | tee results/matrix-export-check.log
+          (cd "$scratch/release-layout/assets" && shasum -a 256 -c SHA256SUMS)
+          /usr/bin/python3 - "$scratch/release-layout/assets/manifest.json" <<'PYMATRIX'
+          from pathlib import Path
+          import hashlib
+          import json
+          import sys
+
+          def sha(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          base = Path("results")
+          identity = json.loads((base / "matrix-source-build-identity.json").read_text())
+          layout = json.loads(Path(sys.argv[1]).read_text())
+          if (sorted(layout["bottles"]) != identity["group"]["formulas"]
+                  or layout["core_revision"] != identity["core_revision"]
+                  or layout["run_id"] != identity["run_id"]):
+              raise SystemExit("Verified build outputs did not match the exact matrix lock")
+          for n, row in layout["bottles"].items():
+              stem = f'{n}--{row["version"]}.arm64_monterey.bottle'
+              if sha(base / (stem + ".tar.gz")) != row["sha256"]:
+                  raise SystemExit("Original bottle differs from verified temporary export: " + n)
+          report = {
+              **identity,
+              "status": "isolated-source-cohort-build-and-export-checks-passed-not-publishable",
+              "plan_sha256": sha(base / "plan.json"),
+              "execution_sha256": sha(base / "execution.json"),
+              "bottles": {
+                  n: {"version": row["version"], "archive_sha256": row["sha256"],
+                      "original_metadata_sha256": sha(base / f'{n}--{row["version"]}.arm64_monterey.bottle.json')}
+                      for n, row in layout["bottles"].items()
+              },
+          }
+          (base / "matrix-verified-evidence.json").write_text(json.dumps(report, sort_keys=True, indent=2) + "\n")
+          PYMATRIX
+      - uses: actions/upload-artifact@v4
+        if: success() && env.MATRIX_GROUP != ''
+        with:
+          name: monterey-matrix-source-evidence-NOT-PUBLISHABLE-${{ env.MATRIX_GROUP }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.log
+            results/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure() && env.MATRIX_GROUP != ''
+        with:
+          name: monterey-matrix-diagnostics-NO-ASSETS-${{ env.MATRIX_GROUP }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            results/*.txt
+            results/*.log
+            results/matrix-source-build-identity.json
           if-no-files-found: warn

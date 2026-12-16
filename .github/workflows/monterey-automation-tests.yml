@@ -51,3 +51,20 @@ jobs:
           PYLOG
             exit 1
           fi
+
+      - name: Require the real Apple linker chained-format positive and wrong-ordinal negative fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          if bash tests/monterey-linked-chains.sh > chained-toolchain-fixture.log 2>&1; then
+            cat chained-toolchain-fixture.log
+          else
+            tail -40 chained-toolchain-fixture.log
+            python3 - <<'PYLOG'
+          from pathlib import Path
+          lines = Path("chained-toolchain-fixture.log").read_text(errors="replace").splitlines()
+          message = "\n".join(lines[-15:]).replace("%", "%25").replace("\n", "%0A").replace("\r", "%0D")
+          print("::error title=Apple linker chained fixture::" + message[-4000:])
+          PYLOG
+            exit 1
+          fi

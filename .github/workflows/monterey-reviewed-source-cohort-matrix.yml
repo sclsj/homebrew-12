@@ -1,0 +1,38 @@
+name: Build isolated reviewed Monterey source-only cohorts
+on:
+  push:
+    branches: [dot/monterey-rollback, "dot/monterey-cohort-*"]
+    paths: ['locks/monterey-matrix-reviewed.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    if: github.repository == 'sclsj/homebrew-12' && (github.ref == 'refs/heads/dot/monterey-rollback' || startsWith(github.ref, 'refs/heads/dot/monterey-cohort-'))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      cohorts: ${{ steps.review.outputs.cohorts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the exact reviewed group locks before requesting macOS runners
+        id: review
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cohorts="$(python3 scripts/review-cohort-matrix.py matrix --repo .)"
+          printf 'cohorts=%s\n' "$cohorts" >> "$GITHUB_OUTPUT"
+  build:
+    needs: review
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.review.outputs.cohorts) }}
+    uses: ./.github/workflows/monterey-closed-cohort.yml
+    with:
+      matrix_group: ${{ matrix.id }}
+    permissions:
+      contents: read

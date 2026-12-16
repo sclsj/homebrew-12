@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "gnu-which",
+    "gperf"
+  ],
+  "formulas": {
+    "gnu-which": {
+      "path": "Formula/g/gnu-which.rb",
+      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
+      "version": "2.26",
+      "dependencies": [],
+      "host_tools": []
+    },
+    "gperf": {
+      "path": "Formula/g/gperf.rb",
+      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
+      "version": "3.3",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}

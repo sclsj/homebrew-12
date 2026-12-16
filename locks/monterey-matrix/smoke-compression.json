@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "bzip2"
+  ],
+  "formulas": {
+    "bzip2": {
+      "path": "Formula/b/bzip2.rb",
+      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
+      "version": "1.0.8",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}
