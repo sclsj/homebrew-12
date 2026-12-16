@@ -2,23 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49851553287",
-  "core_sha": "bc88745ed5081fa35a1475a30c2af9aebc370fbd",
-  "baseline": "97c92d7edf56bd504ef04bf8609be25e4c10b18d",
+  "core_ref": "monterey-arm64-ci-preview-49854115597",
+  "core_sha": "b2a80a6241d08e4e04e5de03721e51bb4c4fc65c",
+  "baseline": "bc88745ed5081fa35a1475a30c2af9aebc370fbd",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49851553287",
-      "manifest_sha256": "d48b8fa798a47a93c8bae4250bec95870eb939fa441ef2f7196e45bad1278848",
+      "tag": "monterey-arm64-batch-49854115597",
+      "manifest_sha256": "201c3d4394f5ebb44731325e1d31e94974cd1586919a91ab49d72801cc8fd7ed",
       "recipes": {
-        "colortail": "Formula/c/colortail.rb"
-      }
-    },
-    {
-      "tag": "monterey-arm64-batch-49852858122",
-      "manifest_sha256": "d1c3ec5d4298bf186b025049f015a3eef49ab98f7827204f1eab8bddd0fbdbba",
-      "recipes": {
-        "c2048": "Formula/c/c2048.rb"
+        "dasm": "Formula/d/dasm.rb",
+        "giflib": "Formula/g/giflib.rb"
       }
     }
   ]
