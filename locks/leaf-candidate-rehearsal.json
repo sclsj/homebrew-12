@@ -1,32 +1,33 @@
 {
   "schema": 1,
-  "run_id": 49875067824,
+  "run_id": 49876016589,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17035628795,
+    "id": 17036208304,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "8405d4f39e1876fc3eb088f93b091051f15352720601dd7c729b003310fe7739",
+    "sha256": "98ecb84eb9aeb83c3b336298e3a87c3d6e0645be03ccaab4fb8413e4c3c2183c",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "libxls": {
-      "version": "1.6.4",
-      "url": "https://github.com/libxls/libxls/releases/download/v1.6.4/libxls-1.6.4.tar.gz",
-      "sha256": "064ee1da6cf3d481d8af4a936e0e0ce0190114e468fb7dfef5a81610746081e0",
-      "recipe": "Formula/lib/libxls.rb",
+    "libffcall": {
+      "version": "2.6",
+      "url": "https://ftpmirror.gnu.org/libffcall/libffcall-2.6.tar.gz",
+      "sha256": "7e3951d642a1884adaf7f15c60df1bf8fbde686daa9fa69df1a514471b8cff39",
+      "recipe": "Formula/lib/libffcall.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libxls-1-LICENSE.txt": "libxls-1.6.4/LICENSE"
+        "libffcall-1-LICENSE.txt": "libffcall-2.6/COPYING",
+        "libffcall-2-LICENSE.txt": "libffcall-2.6/avcall/COPYING"
       }
     },
-    "lr": {
-      "version": "2.0.1",
-      "url": "https://github.com/leahneukirchen/lr/archive/refs/tags/v2.0.1.tar.gz",
-      "sha256": "c7c4a57169e1396f17a09b05b19456945c8bb5e55001c5a870b083c0b4a23cd8",
-      "recipe": "Formula/l/lr.rb",
+    "mtools": {
+      "version": "4.0.50",
+      "url": "https://ftpmirror.gnu.org/mtools/mtools-4.0.50.tar.gz",
+      "sha256": "7f078accae7551c6b3a316ccd8296357329f7bbbc09583dcd1a2bbaeb081a7a4",
+      "recipe": "Formula/m/mtools.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "lr-1-LICENSE.txt": "lr-2.0.1/LICENSE"
+        "mtools-1-LICENSE.txt": "mtools-4.0.50/COPYING"
       }
     }
   }
