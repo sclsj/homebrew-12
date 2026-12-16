@@ -1,24 +1,33 @@
 {
   "schema": 1,
-  "run_id": 49848168000,
+  "run_id": 49850818818,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17022653444,
+    "id": 17025865219,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "7fca98b133dbc0603cdfbcae9ce7e8bea9d78e5fa82d633798d1252663f7d754",
+    "sha256": "bc466d4ed4a828dcf652ca2edd9041650b568285965fe477bd3eefc1e213b218",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "clac": {
-      "version": "0.3.5",
-      "url": "https://github.com/soveran/clac/archive/refs/tags/0.3.5.tar.gz",
-      "sha256": "ae0a989ba3efc5dbe8480aed5fe39e79e274ea51271bfa7a0193d73cca0b9711",
-      "recipe": "Formula/c/clac.rb",
+    "acme": {
+      "version": "0.97",
+      "url": "https://github.com/UffeJakobsen/acme/archive/d2683cc64dcb1afc643388100b14e575f8bfb1bd.tar.gz",
+      "sha256": "efda4ca8db9811e28e4604d25b5941888c949c175d1b47e40610c90a7b74a73d",
+      "recipe": "Formula/a/acme.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "clac-1-LICENSE.txt": "clac-0.3.5/LICENSE",
-        "clac-2-LICENSE.txt": "clac-0.3.5/deps/linenoise/LICENSE",
-        "clac-3-LICENSE.txt": "clac-0.3.5/deps/sds/LICENSE"
+        "acme-1-LICENSE.txt": "acme-d2683cc64dcb1afc643388100b14e575f8bfb1bd/contrib/toacme/docs/COPYING",
+        "acme-2-LICENSE.txt": "acme-d2683cc64dcb1afc643388100b14e575f8bfb1bd/docs/COPYING"
+      }
+    },
+    "c2048": {
+      "version": "1.0.5",
+      "url": "https://github.com/mevdschee/2048.c/archive/refs/tags/v1.0.5.tar.gz",
+      "sha256": "83b9008dc77d7ab2ad721d7316551fb015dce97c40337a354040fe45d8296fd4",
+      "recipe": "Formula/c/c2048.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "c2048-1-LICENSE.txt": "2048.c-1.0.5/LICENSE"
       }
     }
   }
