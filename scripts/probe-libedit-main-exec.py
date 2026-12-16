@@ -18,9 +18,10 @@ PATH=Path(__file__).resolve()
 OLD_SHA="cb7a18771ed9e7c055b13f6f9cc69bf536be07c1a5326aecafc8479fb1aecba3"
 XCODE=Path("/Applications/Xcode_16.4.app")
 FRAMEWORK=XCODE/"Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Python3"
-# CPython v3.9's Mac/Tools/pythonw.c and Mac/Makefile.in use this stem with
-# the configured PYTHONFRAMEWORK suffix; the exact Apple build is being tested.
-APP=FRAMEWORK.parent/"Resources/Python.app/Contents/MacOS/Python3"
+# Static hosted observation 49865786835 at 2ef46087381b191091f91b315255500e4854521f:
+# canonical bundle dirs, CFBundleExecutable=Python, Python Apple-signed regular
+# executable, Python3 missing. This chooses the sole path, not its live identity.
+APP=FRAMEWORK.parent/"Resources/Python.app/Contents/MacOS/Python"
 CHILD=("main-launcher-handshake-refused","main-api-unavailable","main-nsget-path-not-exact",
        "main-dyld-index-address-not-exact","main-dyld-framework-not-exact",
        "main-loaded-uuid-not-exact","main-census-not-stable","main-child-refused")

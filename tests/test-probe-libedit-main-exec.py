@@ -18,10 +18,16 @@ CMD=struct.pack("<2I",0x1b,24)+UUID
 
 class MainExec(unittest.TestCase):
     def test_exact_ns_path_and_main_index_and_unique_address(self):
+        self.assertEqual(A,
+            "/Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/"
+            "Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python")
+        rejected=str(gate.APP.with_name("Python3"))
         rows=((A,0x1000),(F,0x2000))
         self.assertEqual(gate.bind_rows(rows,A,L),0x1000)
         for fixture,path,label in (
             (rows,A+"-alias","main-nsget-path-not-exact"),
+            (rows,rejected,"main-nsget-path-not-exact"),
+            (((rejected,0x1000),(F,0x2000)),A,"main-dyld-index-address-not-exact"),
             (rows[::-1],A,"main-dyld-index-address-not-exact"),
             (rows+((A,0x3000),),A,"main-dyld-index-address-not-exact"),
             (rows+((str(L),0x3000),),A,"main-dyld-index-address-not-exact"),
@@ -30,6 +36,24 @@ class MainExec(unittest.TestCase):
         ):
             with self.subTest(path=path,label=label), self.assertRaisesRegex(gate.Refused,label):
                 gate.bind_rows(fixture,path,L)
+
+    def test_missing_or_symlinked_candidate_never_tries_the_legacy_guess(self):
+        class HelperRefused(Exception):
+            pass
+        h=types.SimpleNamespace(Refused=HelperRefused,ordinary=lambda *_:self.fail("unexpected file read"))
+        other=gate.APP.with_name("Python3")
+        for resolved in (FileNotFoundError("opaque"),other):
+            def resolve(path,*,strict):
+                self.assertEqual(path,gate.APP)
+                self.assertIs(strict,True)
+                if isinstance(resolved,Exception):
+                    raise resolved
+                return resolved
+            with self.subTest(resolved=resolved), patch.object(Path,"resolve",autospec=True,side_effect=resolve), \
+                 patch.object(gate.os,"access") as access:
+                with self.assertRaisesRegex(gate.Refused,"^main-app-file-not-exact$"):
+                    gate.candidate_sample(h)
+                access.assert_not_called()
 
     def test_signed_file_uuid_parse_is_exact_and_unique(self):
         rep=b"Load command 21\n     cmd LC_UUID\n cmdsize 24\n    uuid ABCDEF01-2345-6789-ABCD-EF0123456789\n"
