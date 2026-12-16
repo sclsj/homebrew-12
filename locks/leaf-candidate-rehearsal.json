@@ -1,35 +1,38 @@
 {
   "schema": 1,
-  "run_id": 49883541934,
+  "run_id": 49888366869,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17038358063,
+    "id": 17040164838,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "8c6d07957e6fdde26e1e2b330689d51705655147e69f960be8ffc74b75889bd1",
+    "sha256": "0674089fb4e25dafb8a1b88dbb807750c8ab6637df5105a787bb163dc2dd1d8d",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "pmccabe": {
-      "version": "2.9",
-      "url": "https://gitlab.com/pmccabe/pmccabe/-/archive/v2.9/pmccabe-v2.9.tar.bz2",
-      "sha256": "8b0e207c171bb3c8b9dcc226b85a8a8f1f87c98cc8e71e760a99c3058042ec48",
-      "recipe": "Formula/p/pmccabe.rb",
-      "source_extension": "tar.bz2",
-      "notices": {
-        "pmccabe-1-LICENSE.txt": "pmccabe-v2.9/COPYING",
-        "pmccabe-2-LICENSE.txt": "pmccabe-v2.9/README"
-      }
-    },
-    "tofrodos": {
-      "version": "3.0.0",
-      "url": "https://github.com/ChristopherHeng/tofrodos/archive/refs/tags/3.0.0.tar.gz",
-      "sha256": "3c2e14a33d704b48cde344540095a09e696f6b7907169ae6f2ff78ab54ad6f8d",
-      "recipe": "Formula/t/tofrodos.rb",
+    "bcpp": {
+      "version": "20261127",
+      "url": "https://invisible-island.net/archives/bcpp/bcpp-20261127.tgz",
+      "sha256": "a56d35dd952b6d1408836cd93aae908b59a66d7f382abdcab2b06c009d331982",
+      "recipe": "Formula/b/bcpp.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "tofrodos-1-LICENSE.txt": "tofrodos-3.0.0/COPYING-GPL2.txt",
-        "tofrodos-2-LICENSE.txt": "tofrodos-3.0.0/COPYING-GPL3.txt",
-        "tofrodos-3-LICENSE.txt": "tofrodos-3.0.0/README.md"
+        "bcpp-1-LICENSE.txt": "bcpp-20261127/COPYING",
+        "bcpp-2-LICENSE.txt": "bcpp-20261127/package/debian/copyright",
+        "bcpp-3-LICENSE.txt": "bcpp-20261127/txtdocs/bcpp.1",
+        "bcpp-4-LICENSE.txt": "bcpp-20261127/config.guess",
+        "bcpp-5-LICENSE.txt": "bcpp-20261127/config.sub",
+        "bcpp-6-LICENSE.txt": "bcpp-20261127/install-sh"
+      }
+    },
+    "sponge": {
+      "version": "0.70",
+      "url": "https://deb.debian.org/debian/pool/main/m/moreutils/moreutils_0.70.orig.tar.xz",
+      "sha256": "a844c5e3360a73d12c0a5624750ecc1969d64afea2e84925328f137576e2eb55",
+      "recipe": "Formula/s/sponge.rb",
+      "source_extension": "tar.xz",
+      "notices": {
+        "sponge-1-LICENSE.txt": "moreutils-0.70/COPYING",
+        "sponge-2-LICENSE.txt": "moreutils-0.70/debian/copyright"
       }
     }
   }
