@@ -65,10 +65,10 @@ jobs:
           if ! /usr/bin/python3 scripts/resolve-batch.py --lock locks/expansion-closed-cohort.json \
             --core-revision "$CORE_SHA" --metadata-out results/target-metadata.json \
             --allow-build nettle --allow-build gmp --allow-build libtasn1 \
-            --allow-build libunistring --allow-build expat \
+            --allow-build utf8proc --allow-build expat \
             --allow-host autoconf --allow-host automake --allow-host libtool --allow-host m4 \
             --allow-host docbook2x --allow-host cmake --allow-host pkgconf \
-            nettle libtasn1 libunistring expat > results/plan.json 2> results/resolve-errors.log; then
+            nettle libtasn1 utf8proc expat > results/plan.json 2> results/resolve-errors.log; then
             tail -15 results/resolve-errors.log
             /usr/bin/python3 - <<'PYLOG'
           from pathlib import Path
@@ -78,7 +78,7 @@ jobs:
             exit 1
           fi
           if ! jq -e '.counts == {build:5, official:0, staged:0} and
-                      ([.jobs[].name] | sort) == ["expat","gmp","libtasn1","libunistring","nettle"] and
+                      ([.jobs[].name] | sort) == ["expat","gmp","libtasn1","nettle","utf8proc"] and
                       any(.jobs[]; .name == "nettle" and (.dependencies | index("gmp") != null))' results/plan.json; then
             summary="$(jq -c '{counts, jobs: [.jobs[] | {name,dependencies,host_tools,action}]}' results/plan.json)"
             printf '::error title=Unexpected target cohort::%s\n' "$summary"
@@ -111,7 +111,24 @@ jobs:
         run: |
           set -Eeuo pipefail
           trap 'printf "::error title=Cohort build or audit::Line %s failed\n" "$LINENO" >&2' ERR
-          /usr/bin/python3 scripts/execute-batch.py results/plan.json staging locks/expansion-closed-cohort.json results | tee results/execute.log
+          if ! /usr/bin/python3 scripts/execute-batch.py results/plan.json staging locks/expansion-closed-cohort.json results 2>&1 | tee results/execute.log; then
+            /usr/bin/python3 - <<'PYLOG'
+          import re
+          from pathlib import Path
+          with Path("results/execute.log").open("rb") as f:
+              f.seek(max(0, f.seek(0, 2) - 150000))
+              lines=f.read().decode(errors="replace").splitlines()
+          keep=[]
+          for line in lines:
+              line=re.sub(r"\x1b\[[0-9;]*[mK]","",line)
+              if re.search(r"(FAIL:|fatal error:|error:|ValueError:|CalledProcessError:|undefined symbols|No such file|not found|unexpected linkage|incompatib|^\+ brew (test|install|bottle))",line,re.I):
+                  if not re.search(r"(Authorization|Bearer|GH_TOKEN|password|token=)",line,re.I):
+                      keep.append(line[:330])
+          msg="\n".join(keep[-14:]).replace("%","%25").replace("\n","%0A").replace("\r","%0D")
+          print("::error title=Exact build failure::"+msg[:5000])
+          PYLOG
+            exit 1
+          fi
       - name: Package verified bytes and exact internal runtime pins without publishing
         shell: bash
         run: |
