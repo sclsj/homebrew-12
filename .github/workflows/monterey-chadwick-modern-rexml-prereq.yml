@@ -2,7 +2,7 @@ name: Prove locked REXML in the stock modern Brew formula-test child
 on:
   push:
     branches: [dot/chadwick-modern-rexml-prereq]
-    paths: [.github/workflows/monterey-chadwick-modern-rexml-prereq.yml]
+    paths: [.github/workflows/monterey-chadwick-modern-rexml-prereq.yml, scripts/hosted-chadwick-rexml-prereq.sh, tests/chadwick-rexml-proof-formula.rb.in]
   workflow_dispatch:
 permissions:
   contents: read

@@ -103,7 +103,12 @@ if ! "$brew" test "$fixture" > "$work/native-test.log" 2>&1; then
   if grep -Fq 'cannot load such file -- rexml/document' "$work/native-test.log"; then
     printf '::error title=Chadwick stock Brew REXML prereq::ordinary-child-rexml-unavailable\n' >&2
   else
-    printf '::error title=Chadwick stock Brew REXML prereq::ordinary-child-fixture-failed\n' >&2
+    phase_hint="$(grep -Eo 'CHADWICK_SYNTHETIC_PHASE=(require-document|require-digest|loaded-gem|provider-root|package-sha|document-sha|original-xml|local-fixture-read|proof-complete)' "$work/native-test.log" | tail -n 1 || true)"
+    case "$phase_hint" in
+      CHADWICK_SYNTHETIC_PHASE=require-document|CHADWICK_SYNTHETIC_PHASE=require-digest|CHADWICK_SYNTHETIC_PHASE=loaded-gem|CHADWICK_SYNTHETIC_PHASE=provider-root|CHADWICK_SYNTHETIC_PHASE=package-sha|CHADWICK_SYNTHETIC_PHASE=document-sha|CHADWICK_SYNTHETIC_PHASE=original-xml|CHADWICK_SYNTHETIC_PHASE=local-fixture-read|CHADWICK_SYNTHETIC_PHASE=proof-complete) phase_hint="${phase_hint#CHADWICK_SYNTHETIC_PHASE=}" ;;
+      *) phase_hint=fixture-child-no-marker ;;
+    esac
+    printf '::error title=Chadwick stock Brew REXML prereq::ordinary-child-fixture-failed-%s\n' "$phase_hint" >&2
   fi
   exit 1
 fi
