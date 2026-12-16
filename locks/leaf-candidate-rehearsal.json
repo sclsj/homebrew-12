@@ -1,46 +1,33 @@
 {
   "schema": 1,
-  "run_id": 49914391886,
+  "run_id": 49916555175,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": {
-    "agedu": {
-      "recipe": "Formula/a/agedu.rb",
-      "version": "20260410",
-      "url": "https://www.chiark.greenend.org.uk/~sgtatham/agedu/agedu-20260410.3622eda.tar.gz",
-      "sha256": "37be3c0de116b4fa44d390cca929248fd2e12586ef22aca9474a009c568e561c",
+    "geographiclib": {
+      "recipe": "Formula/g/geographiclib.rb",
+      "version": "2.7",
+      "url": "https://github.com/geographiclib/geographiclib/archive/refs/tags/r2.7.tar.gz",
+      "sha256": "5aaca14cd75f13aa2690273d76e88e8ddf4aeb267d6be2c3e0ba948deb9ceea5",
       "source_extension": "tar.gz",
       "notices": {
-        "agedu-LICENCE.txt": "agedu-20260410.3622eda/LICENCE"
+        "geographiclib-LICENSE.txt": "geographiclib-r2.7/LICENSE.txt"
       }
     },
-    "trec_eval": {
-      "recipe": "Formula/t/trec_eval.rb",
-      "version": "10.0",
-      "url": "https://github.com/usnistgov/trec_eval/archive/refs/tags/v10.0.tar.gz",
-      "sha256": "3edc204c0b9b8d8fddd02c797688213dc77180ee696d14a4a66cfb32e82c1051",
-      "source_extension": "tar.gz",
-      "notices": {
-        "trec_eval-LICENSE.txt": "trec_eval-10.0/LICENSE.md"
-      }
-    },
-    "ls-hpack": {
-      "recipe": "Formula/l/ls-hpack.rb",
+    "sexpect": {
+      "recipe": "Formula/s/sexpect.rb",
       "version": "2.4.0",
-      "url": "https://github.com/litespeedtech/ls-hpack/archive/refs/tags/v2.4.0.tar.gz",
-      "sha256": "2139dda7f4f45b6d4217ca8a2307104df05497a887a40fa6f4a6da65799c56ce",
+      "url": "https://github.com/clarkwang/sexpect/archive/refs/tags/v2.4.0.tar.gz",
+      "sha256": "8f7a989ecf67f4ff6eb167d29a8e2e54db85143ebf3e8f904ea16ee5576a4b0d",
       "source_extension": "tar.gz",
       "notices": {
-        "ls-hpack-LICENSE.txt": "ls-hpack-2.4.0/LICENSE",
-        "ls-hpack-xxhash-c-notice.txt": "ls-hpack-2.4.0/deps/xxhash/xxhash.c",
-        "ls-hpack-xxhash-h-notice.txt": "ls-hpack-2.4.0/deps/xxhash/xxhash.h",
-        "ls-hpack-queue-notice.txt": "ls-hpack-2.4.0/compat/queue/sys/queue.h"
+        "sexpect-LICENSE.txt": "sexpect-2.4.0/LICENSE"
       }
     }
   },
   "ci_artifact": {
-    "id": 17053835765,
+    "id": 17054435738,
+    "sha256": "857779b956ddf5205b1dfc6bc270ac69abd28e63c688dfc982b60d3fed5d1fed",
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "d86941fc96c5c37a15744a9c387e24a3da4458ce81ba4302efa94ee34a333a96",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   }
 }
