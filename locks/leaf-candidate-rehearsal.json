@@ -1,34 +1,26 @@
 {
   "schema": 1,
-  "run_id": 49919258239,
+  "run_id": 49921958727,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": {
-    "multitime": {
-      "recipe": "Formula/m/multitime.rb",
-      "version": "1.5",
-      "url": "https://github.com/ltratt/multitime/archive/refs/tags/multitime-1.5.tar.gz",
-      "sha256": "4cef12f00ab0f77a2dcc1dcd2838319cdc125afe3fbf27edcc7b809388b1fa78",
+    "roll": {
+      "recipe": "Formula/r/roll.rb",
+      "version": "2.7.0",
+      "url": "https://github.com/matteocorti/roll/releases/download/v2.7.0/roll-2.7.0.tar.gz",
+      "sha256": "9e116501aaa0c8f954d31a86e8cf6dee5d98ee35a5e8e5b025646c4bee741533",
       "source_extension": "tar.gz",
       "notices": {
-        "multitime-LICENSE.txt": "multitime-multitime-1.5/LICENSE"
-      }
-    },
-    "genext2fs": {
-      "recipe": "Formula/g/genext2fs.rb",
-      "version": "1.6.3",
-      "url": "https://github.com/bestouff/genext2fs/archive/refs/tags/v1.6.3.tar.gz",
-      "sha256": "e3503a5bae3fd4b5b2c2d4f49b5b7f8d08e7accb20ab28c0f9647389b2c8a079",
-      "source_extension": "tar.gz",
-      "notices": {
-        "genext2fs-COPYING.txt": "genext2fs-1.6.3/COPYING",
-        "genext2fs-copyright.txt": "genext2fs-1.6.3/debian/copyright",
-        "genext2fs-copyright-source.txt": "genext2fs-1.6.3/genext2fs.c"
+        "roll-COPYING.txt": "roll-2.7.0/COPYING",
+        "roll-COPYRIGHT.txt": "roll-2.7.0/COPYRIGHT",
+        "roll-AUTHORS.txt": "roll-2.7.0/AUTHORS",
+        "roll-bison-skeleton-notice.txt": "roll-2.7.0/parser.h",
+        "roll-X-Consortium-notice.txt": "roll-2.7.0/install-sh"
       }
     }
   },
   "ci_artifact": {
-    "id": 17053614803,
-    "sha256": "7fc551f78ff2ecc42cecbf75ce8a19ec1735e9a2207d54b86cbb9d7f76287604",
+    "id": 17056562628,
+    "sha256": "d7301725fcab60866d2e1f26857f9eb2736bb8ca707a0ea608241cdec134787a",
     "name": "monterey-closed-cohort-evidence",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   }
