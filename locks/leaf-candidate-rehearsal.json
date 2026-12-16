@@ -1,42 +1,22 @@
 {
   "schema": 1,
-  "run_id": 49844675159,
+  "run_id": 49845591337,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17020659424,
+    "id": 17023286452,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "ab2aaefff049b5c47f99005d2fc43d8c8d2e9a07c47d92fbc6799c6043ab78b2",
+    "sha256": "771b268879466607028fdf53e475b7056d5c296a24afbd24850019b6bb4a582f",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "cabextract": {
-      "version": "1.12",
-      "url": "https://www.cabextract.org.uk/cabextract-1.12.tar.gz",
-      "sha256": "8f39ad5f9c076b9c62c67dea4f8649e75dcc16899a2d8122ca32ba68262cb713",
-      "recipe": "Formula/c/cabextract.rb",
+    "cadical": {
+      "version": "3.1.0",
+      "url": "https://github.com/arminbiere/cadical/archive/refs/tags/rel-3.1.0.tar.gz",
+      "sha256": "187fb83106e8d7964f1d409ebf056f3853105c2a8ec32427472eff734c9ccb01",
+      "recipe": "Formula/c/cadical.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "cabextract-1-LICENSE.txt": "cabextract-1.12/COPYING"
-      }
-    },
-    "discount": {
-      "version": "3.0.2.0",
-      "url": "https://www.pell.portland.or.us/~orc/Code/discount/discount-3.0.2.0.tar.bz2",
-      "sha256": "4747d9e745c2bb6fc0f2cf24ebf27d8f5cc61d08c01fafa54db419b604f1b674",
-      "recipe": "Formula/d/discount.rb",
-      "source_extension": "tar.bz2",
-      "notices": {
-        "discount-1-LICENSE.txt": "discount-3.0.2.0/COPYRIGHT"
-      }
-    },
-    "dpic": {
-      "version": "2025.08.01",
-      "url": "https://ece.uwaterloo.ca/~aplevich/dpic/dpic-2025.08.01.tar.gz",
-      "sha256": "0f38f5c1e91518826cb2c6e95624b390d1808efadc0402f83911512f0ce726c3",
-      "recipe": "Formula/d/dpic.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "dpic-1-LICENSE.txt": "dpic-2025.08.01/Copyright.txt"
+        "cadical-1-LICENSE.txt": "cadical-rel-3.1.0/LICENSE"
       }
     }
   }
