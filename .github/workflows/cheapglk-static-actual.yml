@@ -5,11 +5,13 @@ on:
     paths:
       - .github/workflows/cheapglk-static-actual.yml
       - scripts/check-cheapglk-actual-evidence.py
+      - scripts/classify-cheapglk-formula-test.py
       - scripts/audit-cheapglk-static-bottle.py
       - scripts/check-monterey-archive.py
       - scripts/check-monterey-imports.py
       - scripts/probe-monterey-sdk.py
       - tests/test-cheapglk-actual-evidence.py
+      - tests/test-cheapglk-formula-test-classifier.py
 permissions:
   contents: read
 concurrency:
@@ -73,11 +75,26 @@ jobs:
           rack=/opt/homebrew/Cellar/cheapglk
           keg="$rack/1.0.7"
           name=homebrew/core/cheapglk
+          formula_diagnoser="$PWD/scripts/classify-cheapglk-formula-test.py"
+          ordinary_formula_test() {
+            local status=0 shared_logs="$work/$phase-homebrew"
+            mkdir "$shared_logs"
+            # Exact command remains brew test homebrew/core/cheapglk, once.
+            # Keep Homebrew's own per-formula compiler and sandbox logs within
+            # this invocation's private directory, not from a prior phase.
+            quiet /usr/bin/env HOMEBREW_LOGS="$shared_logs" "$brew" test "$name" || status=$?
+            if [ "$status" -ne 0 ]; then
+              "$py" "$formula_diagnoser" "$phase" "$status" "$work/$phase.log" \
+                "$shared_logs/cheapglk" 2>/dev/null || :
+            fi
+            return "$status"
+          }
 
           phase=regression-fixtures
           quiet "$py" tests/test-monterey-archive.py
           quiet "$py" tests/test-cheapglk-static-bottle.py
           quiet "$py" tests/test-cheapglk-actual-evidence.py
+          quiet "$py" tests/test-cheapglk-formula-test-classifier.py
           unset HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_FORCE_BREWED_CURL HOMEBREW_FORCE_BREWED_GIT
           unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_SUDO_PURGE HOMEBREW_NO_SANDBOX HOMEBREW_SKIP_OR_LATER_BOTTLES
           unset SDKROOT CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH CFLAGS CPPFLAGS LDFLAGS
@@ -127,7 +144,7 @@ jobs:
           phase=source-static-object-and-license
           quiet "$py" "$gate" source-keg "$keg" "$work/source-keg.json"
           phase=ordinary-source-formula-test
-          quiet "$brew" test "$name"
+          ordinary_formula_test
 
           phase=fresh-local-bottle
           ( cd "$work/staging"; quiet "$brew" bottle --json --no-rebuild "$name" )
@@ -149,7 +166,7 @@ jobs:
             exit 2
           fi
           phase=ordinary-poured-formula-test
-          quiet "$brew" test "$name"
+          ordinary_formula_test
 
           phase=explicit-consumer-and-deliberate-mismatch
           quiet "$py" "$gate" consumer "$work/consumer" "$keg" "$recipe" "$bottle" "$metadata" \
