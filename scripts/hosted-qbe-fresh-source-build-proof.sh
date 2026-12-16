@@ -10,8 +10,8 @@ inventory=()
 case "$3" in
   --build-proof) test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-reviewed-source-build-proof ;;
   --inventory-proof)
-    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-bottle-inventory-proof
-    test "$GITHUB_RUN_ID" -gt 49873415316
+    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-bottle-content-review
+    test "$GITHUB_RUN_ID" -gt 49874944079
     inventory=(--inventory-proof) ;;
   *) exit 1 ;;
 esac
@@ -98,15 +98,20 @@ digest="$(shasum -a 256 "$work/fresh-proof.json" | cut -d ' ' -f 1)"
 printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
 if [ "$3" = --inventory-proof ]; then
-  phase=inventory-only-no-retention
-  "$python" "$repo/tests/test-check-qbe-fresh-inventory.py" -v
-  "$python" "$repo/scripts/check-qbe-fresh-inventory.py" --work "$work" --cache "$HOMEBREW_CACHE" > "$work/inventory-proof.json"
-  enum="$(jq -er .cellar "$work/inventory-proof.json")"
-  state="$(jq -er .state "$work/inventory-proof.json")"
-  counts="$(jq -er '[.counts.arm64,.counts["exact-recipe"],.counts["exact-license"],.counts["exact-readme"],
-     .counts["build-receipt"],.counts["sbom-shaped"],.counts.unknown,.unknown_directory_count]|join("-")' "$work/inventory-proof.json")"
-  hash="$(shasum -a 256 "$work/inventory-proof.json" | cut -d ' ' -f 1)"
-  [[ "$hash" =~ ^[a-f0-9]{64}$ && "$counts" =~ ^[0-9]{1,2}(-[0-9]{1,2}){7}$ ]]
-  [[ "$enum" =~ ^(any|skip|fixed)$ && "$state" =~ ^(expected-minimal-shape-metadata-review-required|observed-shape-review-required)$ ]]
-  printf 'cellar=%s\nstate=%s\ncounts=%s\ninventory=%s\n' "$enum" "$state" "$counts" "$hash" >> "$GITHUB_OUTPUT"
+  phase=exact-bottle-content-review-no-retention
+  "$python" "$repo/tests/test-check-qbe-retention-inventory.py" -v
+  "$python" "$repo/scripts/hosted-qbe-bottle-content-review.py" \
+    --work "$work" --cache "$HOMEBREW_CACHE" --recipe "$recipe" > "$work/private-content-review.json"
+  summary="$("$python" - "$work/private-content-review.json" <<'PY2'
+import json,sys
+j=json.load(open(sys.argv[1]))
+print(f"{j['result']} {j['recipe']} {j['receipt']} {j['sbom']}")
+PY2
+)"
+  read -r result recipe_enum receipt_enum sbom_enum <<< "$summary"
+  [[ "$result" =~ ^(content-reviewed|review-refused)$ && "$recipe_enum" =~ ^(exact-stock|unassessed)$ &&
+    "$receipt_enum" =~ ^(approved-schema|schema-refused|unassessed)$ && "$sbom_enum" =~ ^(exact-stock|schema-refused|unassessed)$ ]]
+  hash="$(shasum -a 256 "$work/private-content-review.json" | cut -d ' ' -f 1)"
+  [[ "$hash" =~ ^[a-f0-9]{64}$ ]]
+  printf 'result=%s\nrecipe=%s\nreceipt=%s\nsbom=%s\ninventory=%s\n' "$result" "$recipe_enum" "$receipt_enum" "$sbom_enum" "$hash" >> "$GITHUB_OUTPUT"
 fi
