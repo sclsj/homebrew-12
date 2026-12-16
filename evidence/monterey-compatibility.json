@@ -1,5 +1,34 @@
 {
   "baselines": {
+    "closed-cohort-49803756297": {
+      "expat": {
+        "dependencies": {},
+        "sha256": "9ecf5129721880e5bb9a7c86fb85b1fafa64e082edd4838a58f83552cc934c65",
+        "version": "2.11.0"
+      },
+      "gmp": {
+        "dependencies": {},
+        "sha256": "675eb70748348df803d3cb2fe7b78be7334ab751c60498f7bdc95c6741029f8a",
+        "version": "6.3.0"
+      },
+      "libtasn1": {
+        "dependencies": {},
+        "sha256": "abd0cdcc28fa4873ea58080f552200af82fe765b2a9fed9f8bd7cdda17a5c0a6",
+        "version": "4.21.0"
+      },
+      "nettle": {
+        "dependencies": {
+          "gmp": "675eb70748348df803d3cb2fe7b78be7334ab751c60498f7bdc95c6741029f8a"
+        },
+        "sha256": "cb8881b09f2798d88b3b0cd4c8a11036de0a945bc261ae99aead7c9fd45df41c",
+        "version": "4.0"
+      },
+      "utf8proc": {
+        "dependencies": {},
+        "sha256": "59e99c25787bd3c5d0570c271c415aa7a8904bd03ae7af69af1a2c5560962d8a",
+        "version": "2.12.0"
+      }
+    },
     "leaf-batch-49789011838": {
       "tree": {
         "dependencies": {},
@@ -143,6 +172,23 @@
       "release_manifest_sha256": "3235164e9eae2ff87e22845d307995372af26fc7e06aa9b3a275a513db44a294",
       "scope": "CI build with observed inputs, legacy normal-pour rehearsal, exact tests and static member screening, corresponding source, and anonymous public HTTPS readback; no native or full ABI claim.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49795342017",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49803756297",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "expat",
+        "gmp",
+        "libtasn1",
+        "nettle",
+        "utf8proc"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49803756297",
+      "release_manifest_sha256": "c4c2a44c6153fa0f2df8410dee9ee5e79e8631c436777c312527d3d8fca8d603",
+      "scope": "Fresh dependency-closed CI build, exact archived GMP/Nettle pairing, legacy normal-pour and formula tests, corresponding source, and verified anonymous HTTPS readback of all 29 assets; no native or full ABI claim.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49807006060",
       "target": "arm64_monterey"
     }
   ],
