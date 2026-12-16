@@ -44,7 +44,13 @@ jobs:
           work=
           finish() {
             local code="$?"
-            if [ "$code" -ne 0 ]; then printf 'cheapglk-actual-proof-unverified:%s\n' "$phase"; fi
+            if [ "$code" -ne 0 ]; then
+              case "$phase" in
+                runner-guard|regression-fixtures|pinned-brew|pinned-core|brew-bootstrap|publisher-source-pins|fresh-source-build|source-static-object-and-license|ordinary-source-formula-test|fresh-local-bottle|exact-bottle-metadata-and-payload|remove-original-source-keg|ordinary-local-pour|exact-poured-payload|ordinary-poured-formula-test|explicit-consumer-and-deliberate-mismatch|final-hash-evidence) ;;
+                *) phase=unclassified ;;
+              esac
+              printf '::error title=CheapGlk hosted proof closed::%s\n' "$phase"
+            fi
             if [ -n "$work" ]; then /bin/rm -rf -- "$work"; fi
           }
           trap finish EXIT
