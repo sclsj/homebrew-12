@@ -2,7 +2,7 @@ name: Prove the exact chibi-scheme 0.12 standard fixed Cellar bottle
 on:
   push:
     branches: [dot/monterey-fixed-chibi-scheme-proof]
-    paths: ['locks/chibi-scheme-fixed-proof-reviewed.json', 'scripts/record-chibi-scheme-cellar.py']
+    paths: ['locks/chibi-scheme-fixed-proof-reviewed.json', 'scripts/record-chibi-scheme-cellar.py', '.github/workflows/monterey-fixed-chibi-scheme-proof.yml']
 permissions:
   actions: read
   contents: read
@@ -113,10 +113,31 @@ jobs:
           export HOMEBREW_CACHE="$RUNNER_TEMP/chibi-selector-only-cache"
           probe() {
             local role="$1" client="$2" pref="$3" cel="$4" decision="$5"
-            phase="$role"
+            phase="$role-prefix"
             test "$("$client" --prefix)" = "$pref"
+            phase="$role-cellar"
             test "$("$client" --cellar)" = "$cel"
-            CHIBI_PROOF_EXPECT_PREFIX="$pref" CHIBI_PROOF_EXPECT_CELLAR="$cel" CHIBI_PROOF_EXPECT_POUR="$decision"               "$client" ruby tests/fixed-chibi-legacy-selector.rb > "proof-evidence/$role-selector.txt"
+            phase="$role-ruby"
+            if CHIBI_PROOF_EXPECT_PREFIX="$pref" CHIBI_PROOF_EXPECT_CELLAR="$cel" CHIBI_PROOF_EXPECT_POUR="$decision"               "$client" ruby tests/fixed-chibi-legacy-selector.rb > "proof-evidence/$role-selector.txt" 2> "proof-evidence/$role-selector.private.stderr"; then
+              rm -- "proof-evidence/$role-selector.private.stderr"
+            else
+              /usr/bin/python3 - "proof-evidence/$role-selector.private.stderr" <<'CHIBI_SAFE_ENUM'
+          import re, sys
+          from pathlib import Path
+          s=Path(sys.argv[1]).read_bytes()[:45000]
+          p={"ruby-option": rb"invalid option|unknown option|Usage: brew ruby", "ruby-developer": rb"developer mode|HOMEBREW_DEVELOPER",
+             "ruby-load": rb"cannot load such file|LoadError|Gem::|Bundler::", "ruby-method": rb"NoMethodError|undefined method|wrong number of arguments|unknown keyword",
+             "ruby-name": rb"NameError|uninitialized constant", "selector-target": rb"Incorrect resolved target",
+             "selector-pin": rb"Original fixed Cellar/digest/URL changed", "selector-decision": rb"Wrong location-specific bottle decision",
+             "selector-formula": rb"Wrong formula/version|invalid formula|No available formula",
+             "selector-location": rb"Wrong actual Brew prefix or Cellar", "selector-override": rb"Unapproved environment override"}
+          m=[k for k,v in p.items() if re.search(v,s,re.I)]
+          code=m[0] if len(m)==1 else ("unclassified" if s else "empty-stderr")
+          print("::error title=Chibi exact Ruby selector::"+code)
+          CHIBI_SAFE_ENUM
+              rm -- "proof-evidence/$role-selector.private.stderr"
+              exit 1
+            fi
             tail -n 1 "proof-evidence/$role-selector.txt" > "proof-evidence/$role.json"
           }
           probe standard "$BREW" /opt/homebrew /opt/homebrew/Cellar yes
