@@ -20,19 +20,25 @@ def keg_for(name, version):
 old = json.loads(Path("baseline/expected.json").read_text())
 new = json.loads(Path("overlay/expected.json").read_text())
 phase = sys.argv[1]
+assert phase in {"before", "partial", "after", "rollback", "restore"}
 records = {}
+new_records = {}
 first = {"xz", "lz4", "oniguruma"}
 for name, pin in old.items():
     keg = keg_for(name, pin["version"])
     records[name] = snapshot(keg)
     changed = pin["version"] != new[name]["version"]
-    upgraded = changed and (phase == "after" or phase == "partial" and name in first)
+    upgraded = changed and (phase in {"after", "restore"} or phase == "partial" and name in first)
     selected = new[name]["version"] if upgraded else pin["version"]
     active = Path("/opt/homebrew/opt") / name
     assert active.resolve() == keg_for(name, selected).resolve(), (name, active.resolve(), selected)
     versions = {pin["version"], selected}
+    if phase == "rollback" and changed:
+        versions.add(new[name]["version"])
     assert {p.name for p in keg.parent.iterdir() if p.is_dir()} == versions, name
-    if upgraded:
+    if changed and phase in {"after", "rollback", "restore"}:
+        new_records[name] = snapshot(keg_for(name, new[name]["version"]))
+    elif upgraded:
         snapshot(keg_for(name, selected))
     print(phase, name, sorted(versions), "active:", selected)
 # Compare all payloads against exact initial state.
@@ -42,3 +48,10 @@ if phase == "before":
 else:
     expected = json.loads(path.read_text())
     assert json.loads(json.dumps(records)) == expected, "Historical payload changed"
+
+# Confirm newer kegs are also preserved across the round trip.
+new_path = Path("overlay/current-kegs.json")
+if phase == "after":
+    new_path.write_text(json.dumps(new_records, sort_keys=True, indent=2))
+elif phase in {"rollback", "restore"}:
+    assert json.loads(json.dumps(new_records)) == json.loads(new_path.read_text()), "New payload changed"
