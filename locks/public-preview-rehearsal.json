@@ -2,17 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49883541934",
-  "core_sha": "322413e69fca8d2e6f80c37adb8c19bf22405776",
-  "baseline": "d94698e0e17d93119ef60e02ab0ead59b89ed65e",
+  "core_ref": "monterey-arm64-ci-preview-49888366869",
+  "core_sha": "7391b6d98c12c11841cd7dd72b70c7dfbabc4680",
+  "baseline": "322413e69fca8d2e6f80c37adb8c19bf22405776",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49883541934",
-      "manifest_sha256": "80300bad6aeac8888fd5acc0025e77a165cd3d19febfd6b3a3603f401e368324",
+      "tag": "monterey-arm64-batch-49888366869",
+      "manifest_sha256": "4e470fef439c83a467d8b5b1ebd0d292f24b3270ba5172d3a30e3e1a04134bc1",
       "recipes": {
-        "pmccabe": "Formula/p/pmccabe.rb",
-        "tofrodos": "Formula/t/tofrodos.rb"
+        "bcpp": "Formula/b/bcpp.rb",
+        "sponge": "Formula/s/sponge.rb"
       }
     }
   ]
