@@ -112,6 +112,21 @@ def hash_line(d, label):
     return m[1].decode()
 
 
+def ordinary_pour_marker(raw_log):
+    """Match the existing marker using only the pinned Brew headline's visible SGR styling."""
+    # FormulaInstaller#pour calls ohai: Formatter's blue arrow and bold headline,
+    # with foreground/default and style resets. Do not erase other terminal commands
+    # or accept concealed text, dark backgrounds, or a carriage-return overwrite.
+    decoration = re.compile(rb"\x1b\[(?:(?:0|1|34|39)(?:;(?:0|1|34|39))*)?m")
+    forbidden = re.compile(rb"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+    marker = re.compile(rb"(?mi)\bpouring\b[^\r\n]*uthash")
+    for line in re.split(rb"\r?\n", raw_log):
+        display = decoration.sub(b"", line)
+        if not forbidden.search(display) and marker.search(display):
+            return True
+    return False
+
+
 def checked_docs(docs):
     need(LOGS <= set(docs), "required producer evidence missing")
     docs = {name: docs[name] for name in LOGS}
@@ -151,7 +166,7 @@ def checked_docs(docs):
     need(docs["consumer-homebrew-headers.txt"].splitlines() == headers, "wrong compiler Homebrew include provenance")
     for file in ("formula-test-source.log", "formula-test-poured.log"):
         need(re.search(rb"Testing (?:homebrew/core/)?uthash\b", docs[file]), f"ordinary formula test evidence missing: {file}")
-    need(bot["archive_sha256"] and re.search(rb"(?mi)\bpouring\b[^\r\n]*uthash", docs["pour.log"]),
+    need(bot["archive_sha256"] and ordinary_pour_marker(docs["pour.log"]),
          "ordinary local Brew pour evidence missing")
     return {"docs": docs, "source": src, "bottle": bot,
             "consumer_sha256": hash_line(docs["consumer-binary-sha256.txt"], "consumer binary")}

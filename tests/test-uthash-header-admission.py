@@ -107,9 +107,36 @@ class ProofGate(unittest.TestCase):
             "poured-install-files.json": pour, "poured-after-tests-files.json": pour,
             "result.json": audit.final(source, orig, bottle, pour)}.items()})
         self.assertEqual(gate.checked_docs(docs)["bottle"], bottle)
+        colored = b"==> \x1b[1mPour\x1b[0ming \x1b[34mut\x1b[39mhash--2.3.0.arm64_monterey.bottle.tar.gz\n"
+        result = gate.checked_docs(docs | {"pour.log": colored})
+        self.assertEqual(result["docs"]["pour.log"], colored)
+        self.assertEqual(gate.sha(result["docs"]["pour.log"]), gate.sha(colored))
         tampered = source | {"license": "MIT"}
         with self.assertRaisesRegex(ValueError, "wrong source"):
             gate.checked_docs(docs | {"source.json": gate.canonical(tampered)})
+
+    def test_pour_marker_accepts_only_visible_brew_sgr_styling(self):
+        # Style boundaries deliberately interrupt both words in the exact original regex.
+        raw = b"\x1b[34;1m==>\x1b[39m \x1b[1mPour\x1b[0ming \x1b[34mut\x1b[mhash--2.3.0.arm64_monterey.bottle.tar.gz\x1b[0m\r\n"
+        self.assertTrue(gate.ordinary_pour_marker(raw))
+        self.assertTrue(gate.ordinary_pour_marker(b"==> Pouring uthash--2.3.0.arm64_monterey.bottle.tar.gz\n"))
+        self.assertFalse(gate.ordinary_pour_marker(b"\x1b[34;1mDownloading uthash\x1b[0m\n"))
+
+    def test_pour_marker_rejects_dark_or_non_sgr_control_spoofs(self):
+        for raw in (
+            b"\x1b[8m==> Pouring uthash\x1b[0m\n",               # conceal
+            b"\x1b[30;40m==> Pouring uthash\x1b[0m\n",           # foreground equals dark background
+            b"\x1b[0;8m==> Pouring uthash\x1b[0m\n",             # conceal in a compound sequence
+            b"==> Pouring \x1b[2Kuthash\n",                      # erase-line CSI
+            b"==> Pouring \x1b]8;;hidden\x07uthash\x1b]8;;\x07\n",  # OSC hyperlink
+            b"==> Pouring uthash\rstill downloading\n",          # bare CR, not CRLF
+            b"==> Pouring uthash\x1b[2K\n",                     # erase after an apparent marker
+            b"==> Pouring\x08 uthash\n",                        # backspace
+            b"==> Pouring \x9b0muthash\n",                        # raw C1 CSI, not accepted SGR spelling
+            b"==> Pour\n ing uthash\n",                         # marker cannot span a line
+        ):
+            with self.subTest(raw=repr(raw)):
+                self.assertFalse(gate.ordinary_pour_marker(raw))
 
     def test_unreviewed_seal_refused_before_layout(self):
         class Args:
