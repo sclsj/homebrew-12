@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "intent": "one-explicit-disposable-libedit-source-witness",
+  "prior_no_build": {
+    "run_id": "49868930670",
+    "head": "39aa27faa97956346a52117132808fc6281d2c0d",
+    "digest": "e9f4c92fb204ba398928199a4bec677dccfc8f8d8b2bb95620167b303d2b8130"
+  },
+  "nonce": "efb8f0d75e3db015ed3a8943ff55ab04"
+}
