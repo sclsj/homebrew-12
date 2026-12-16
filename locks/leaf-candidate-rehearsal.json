@@ -1,62 +1,33 @@
 {
   "schema": 1,
-  "run_id": 49814906951,
+  "run_id": 49818143832,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17008901516,
+    "id": 17010645832,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "a74dc11423652821bd8d6f3a377fcf0b958c8919da130333fda761026d8ddfff",
+    "sha256": "0c427f5c1e093dada4849fb3edcbedfd02e7c7468503ab9a1e53ff25252b0bd5",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "bzip2": {
-      "version": "1.0.8",
-      "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
-      "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
-      "recipe": "Formula/b/bzip2.rb",
+    "gsl": {
+      "version": "2.9",
+      "url": "https://ftpmirror.gnu.org/gsl/gsl-2.9.tar.gz",
+      "sha256": "9af74cd9f2dde82f36eb9bab12b6c56e408f2f635f56e0b117cb29ba6dd1b31e",
+      "recipe": "Formula/g/gsl.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "bzip2-LICENSE.txt": "bzip2-1.0.8/LICENSE"
+        "gsl-COPYING.txt": "gsl-2.9/COPYING"
       }
     },
-    "dos2unix": {
-      "version": "7.5.8",
-      "url": "https://waterlander.net/dos2unix/files/dos2unix-7.5.8.tar.gz",
-      "sha256": "2f45beb650f3e84c3b8ae7f284d250c270166d0e1bba5a023e1cc64e1f6c4232",
-      "recipe": "Formula/d/dos2unix.rb",
+    "mpdecimal": {
+      "version": "4.0.1",
+      "url": "https://www.bytereef.org/software/mpdecimal/releases/mpdecimal-4.0.1.tar.gz",
+      "sha256": "96d33abb4bb0070c7be0fed4246cd38416188325f820468214471938545b1ac8",
+      "recipe": "Formula/m/mpdecimal.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "dos2unix-LICENSE.txt": "dos2unix-7.5.8/COPYING.txt"
-      }
-    },
-    "gnu-which": {
-      "version": "2.26",
-      "url": "https://ftpmirror.gnu.org/which/which-2.26.tar.gz",
-      "sha256": "758dc7d6fb44b9a2812a2884cacc6d19227dd3258d165357381a752cfa94f4b2",
-      "recipe": "Formula/g/gnu-which.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "gnu-which-LICENSE.txt": "which-2.26/COPYING"
-      }
-    },
-    "gperf": {
-      "version": "3.3",
-      "url": "https://ftpmirror.gnu.org/gperf/gperf-3.3.tar.gz",
-      "sha256": "fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8",
-      "recipe": "Formula/g/gperf.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "gperf-LICENSE.txt": "gperf-3.3/COPYING"
-      }
-    },
-    "hello": {
-      "version": "2.12.3",
-      "url": "https://ftpmirror.gnu.org/hello/hello-2.12.3.tar.gz",
-      "sha256": "0d5f60154382fee10b114a1c34e785d8b1f492073ae2d3a6f7b147687b366aa0",
-      "recipe": "Formula/h/hello.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "hello-LICENSE.txt": "hello-2.12.3/COPYING"
+        "mpdecimal-COPYRIGHT.txt": "mpdecimal-4.0.1/COPYRIGHT.txt",
+        "mpdecimal-doc-COPYRIGHT.txt": "mpdecimal-4.0.1/doc/COPYRIGHT.txt"
       }
     }
   }
