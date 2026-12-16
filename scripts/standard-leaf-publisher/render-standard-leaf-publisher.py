@@ -15,7 +15,7 @@ CORE = "a3533922a798949706845bbaf0a03f642ef1f7da"
 STANDARD_NOTE = "They built, poured and passed formula smoke tests on hosted macOS 15 while Homebrew selected the Monterey target."
 CMAKE_NOTE = "They built with CMake on hosted macOS 15, poured and passed the original formula smoke tests while Homebrew selected the Monterey target."
 NAME = r"[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*"
-VERSION = r"[0-9]+(?:\.[0-9]+){1,4}(?:[a-z][0-9]*)?"
+VERSION = r"(?:[0-9]{8}|[0-9]+(?:\.[0-9]+){1,4}(?:[a-z][0-9]*)?)"
 SAFE_FILE = r"[A-Za-z0-9][A-Za-z0-9._+-]{0,160}"
 LIMIT = 65536
 

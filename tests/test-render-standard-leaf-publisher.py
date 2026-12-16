@@ -46,6 +46,17 @@ class Renderer(unittest.TestCase):
                 self.assertIn(b'deps = {}', out)
                 self.assertIn(b'--proto \'=https\' --proto-redir \'=https\'', out)
 
+    def test_digit_only_stock_calendar_version(self):
+        agedu = {"recipe":"Formula/a/agedu.rb","version":"20260410","url":"https://www.chiark.greenend.org.uk/~sgtatham/agedu/agedu-20260410.3622eda.tar.gz","sha256":"37be3c0de116b4fa44d390cca929248fd2e12586ef22aca9474a009c568e561c","source_extension":"tar.gz","notices":{"agedu-LICENCE.txt":"agedu-20260410.3622eda/LICENCE"}}
+        def add_stock_agedu(lock):
+            lock["sources"]["agedu"] = agedu
+        out = R.render(*pair(lock=add_stock_agedu))
+        self.assertIn(b'"agedu":"20260410"', out)
+        for invalid in ("2026041", "202604100", "20260410a", "20260410\\nwrite"):
+            with self.subTest(version=invalid), self.assertRaisesRegex(ValueError, "invalid-locked-source"):
+                agedu["version"] = invalid
+                R.render(*pair(lock=add_stock_agedu))
+
     def test_future_pins_and_order(self):
         l, b = pair(lambda x: x.update(run_id=60000000000, sources=dict(reversed(list(x["sources"].items())))),
                     lambda x: x.update(source_run_id=60000000000, legacy_run_id=61000000000,
