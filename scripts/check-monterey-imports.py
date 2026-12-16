@@ -252,6 +252,9 @@ def audit(data,database):
     verified=[]
     providers=database["providers"]
     for lib in libs:
+        if not lib.startswith("/"):
+            incomplete.append(f"unresolved relative install name: {lib}; use bound import audit")
+            continue
         if lib not in providers or providers[lib].get("complete") is not True:
             incomplete.append(f"missing complete provider record: {lib}")
     for ordinal,symbol,weak in imports:
@@ -262,6 +265,8 @@ def audit(data,database):
             errors.append(f"invalid ordinal {ordinal}: {symbol}")
             continue
         lib=libs[ordinal-1]
+        if not lib.startswith("/"):
+            continue
         try:
             found=resolve_export(providers,lib,symbol)
         except Unsupported as exc:

@@ -1,0 +1,149 @@
+from pathlib import Path
+from runpy import run_path
+
+_b=run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-monterey-bound-imports.py"))
+bound_audit,edge_index,Unverified,hashlib,json,main=[_b[k] for k in ("bound_audit","edge_index","Unverified","hashlib","json","main")]
+
+import struct
+import unittest
+
+LOAD="@rpath/libfixture.dylib"
+FIRST="/first/libfixture.dylib"
+SECOND="/second/libfixture.dylib"
+LEAF="/transitive/libfixture.dylib"
+H1="1"*64
+H2="2"*64
+H3="3"*64
+
+def loadcmd(op,string,base):
+    s=string.encode()+b"\0"
+    size=(base+len(s)+7)&~7
+    return struct.pack("<III",op,size,base)+b"\0"*(base-12)+s.ljust(size-base,b"\0")
+
+def root_fixture(search):
+    cmds=loadcmd(0xc,LOAD,24)
+    for folder in search:
+        cmds+=loadcmd(0x8000001c,folder,12)
+    cmds+=struct.pack("<6I",0x32,24,1,0xc0000,0xf0000,0)
+    bind=b"\x11\x40_need\0\x70\0\x90\0"
+    cmds+=struct.pack("<12I",0x80000022,48,0,0,32+len(cmds)+48,len(bind),0,0,0,0,0,0)
+    return struct.pack("<8I",0xfeedfacf,0x0100000c,0,2,3+len(search),len(cmds),0x80,0)+cmds+bind
+
+def declare(root,search,first=True):
+    image=root_fixture(search)
+    h=hashlib.sha256(image).hexdigest()
+    selected=H1 if first else H2
+    inv={"schema":1,"namespace":"two-level","inventory_complete":True,"root":root,
+         "expected_root_sha256":h,"images":{
+             root:{"sha256":h,"type":"executable","rpaths":search,
+                   "dependencies":[{"name":LOAD,"kind":"load","expected_sha256":selected}]},
+             FIRST:{"sha256":H1,"type":"dylib","dependencies":[]},
+             SECOND:{"sha256":H2,"type":"dylib","dependencies":[]},
+         }}
+    db={"schema":1,"providers":{
+        LOAD:{"sha256":H2,"complete":True,"exports":["_need"]}, # misleading raw spelling
+        FIRST:{"sha256":H1,"complete":True,"exports":[]},
+        SECOND:{"sha256":H2,"complete":True,"exports":["_need"]},
+    }}
+    return image,inv,db
+
+class BoundImportTest(unittest.TestCase):
+    def test_unbound_audit_refuses_relative_name_even_if_present_in_database(self):
+        data=root_fixture(["/first","/second"])
+        report=_b["macho"].audit(data,{"schema":1,"providers":{
+            LOAD:{"complete":True,"exports":["_need"]}}})
+        self.assertEqual(report["status"],"unverified")
+        self.assertTrue(any("unresolved relative install name" in x for x in report["unverified_reasons"]))
+        self.assertEqual(report["verified_imports"],[])
+
+    def test_two_root_macho_binaries_bind_same_raw_name_differently(self):
+        img,inv,db=declare("/A/bin/app",["/first","/second"])
+        negative=bound_audit(img,inv,db)
+        self.assertEqual(negative["status"],"fail")
+        self.assertEqual(negative["missing_mandatory"][0]["selected_provider"],FIRST)
+        self.assertEqual(negative["missing_mandatory"][0]["selected_sha256"],H1)
+        img,inv,db=declare("/B/bin/app",["/second","/first"],False)
+        positive=bound_audit(img,inv,db)
+        self.assertEqual(positive["status"],"pass_bound_import_slice")
+        witness=positive["verified_imports"][0]
+        self.assertEqual(witness["name"],LOAD)
+        self.assertEqual(witness["selected_provider"],SECOND)
+        self.assertEqual(witness["selected_sha256"],H2)
+        self.assertEqual(witness["resolved_export"]["sha256"],H2)
+
+    def test_root_inventory_cannot_lie_about_ordered_rpaths(self):
+        img,inv,db=declare("/A/bin/app",["/first","/second"])
+        inv["images"][inv["root"]]["rpaths"].reverse()
+        with self.assertRaisesRegex(ValueError,"ordered|runpaths"):
+            bound_audit(img,inv,db)
+
+    def test_raw_provider_db_key_cannot_rescue_unmapped_export_record(self):
+        img,inv,db=declare("/A/bin/app",["/first","/second"])
+        del db["providers"][FIRST]
+        r=bound_audit(img,inv,db)
+        self.assertEqual(r["status"],"unverified")
+        self.assertIn("selected provider",r["unverified_reasons"][0])
+
+    def test_selected_provider_export_hash_is_bound(self):
+        img,inv,db=declare("/B/bin/app",["/second","/first"],False)
+        db["providers"][SECOND]["sha256"]=H1
+        r=bound_audit(img,inv,db)
+        self.assertEqual(r["status"],"fail")
+        self.assertIn("hash differs",r["errors"][0])
+
+    def test_deep_reexport_uses_bound_terminal_and_sha(self):
+        img,inv,db=declare("/A/bin/app",["/first","/second"])
+        inv["images"][FIRST]["dependencies"].append(
+            {"name":LEAF,"kind":"reexport","expected_sha256":H3})
+        inv["images"][LEAF]={"sha256":H3,"type":"dylib","dependencies":[]}
+        db["providers"][FIRST]["reexport_libraries"]=[LEAF]
+        db["providers"][LEAF]={"sha256":H3,"complete":True,"exports":["_need"]}
+        r=bound_audit(img,inv,db)
+        self.assertEqual(r["status"],"pass_bound_import_slice")
+        witness=r["verified_imports"][0]
+        self.assertEqual(witness["selected_sha256"],H1)
+        self.assertEqual(witness["resolved_export"]["sha256"],H3)
+        self.assertEqual([n["provider"] for n in witness["resolved_export"]["path"]],[FIRST,LEAF])
+        del db["providers"][FIRST]["reexport_libraries"]
+        self.assertEqual(bound_audit(img,inv,db)["status"],"unverified")
+
+    def test_missing_explicit_alias_edge_remains_unverified(self):
+        img,inv,db=declare("/A/bin/app",["/first","/second"])
+        db["providers"][FIRST]["reexports"]={"_need":{"library":LOAD}}
+        r=bound_audit(img,inv,db)
+        self.assertEqual(r["status"],"unverified")
+        self.assertIn("unbound",r["unverified_reasons"][0])
+
+    def test_loader_graph_hash_failure_cannot_pass_bound_check(self):
+        img,inv,db=declare("/A/bin/app",["/first","/second"])
+        inv["images"][inv["root"]]["dependencies"][0]["expected_sha256"]=H2
+        self.assertEqual(bound_audit(img,inv,db)["loader_status"],"fail")
+
+    def test_duplicate_ordinal_with_different_provider_cannot_be_guessed(self):
+        with self.assertRaisesRegex(Unverified,"ambiguous"):
+            edge_index([{"loader":"/one","ordinal":1,"provider":FIRST},
+                        {"loader":"/one","ordinal":1,"provider":SECOND}])
+
+    def test_cli_requires_both_independent_pins(self):
+        import contextlib
+        import io
+        import sys
+        from unittest.mock import patch
+        img,inv,db=declare("/B/bin/app",["/second","/first"],False)
+        a=json.dumps(inv).encode()
+        b=json.dumps(db).encode()
+        supplied={"app":img,"inv.json":a,"exports.json":b}
+        argv=["audit","app","--inventory","inv.json","--inventory-sha256",hashlib.sha256(a).hexdigest(),
+              "--exports","exports.json","--exports-sha256",hashlib.sha256(b).hexdigest()]
+        with patch.object(Path,"open",lambda path,*args,**kw:io.BytesIO(supplied[str(path)])):
+            for wrong in (False,True):
+                flags=argv[:] if not wrong else [*argv[:-1],"0"*64]
+                out=io.StringIO()
+                with patch.object(sys,"argv",flags),contextlib.redirect_stdout(out):
+                    self.assertEqual(main(),1 if wrong else 0)
+                data=json.loads(out.getvalue())
+                self.assertEqual(data["status"],"fail" if wrong else "pass_bound_import_slice")
+
+
+if __name__ == "__main__":
+    unittest.main()
