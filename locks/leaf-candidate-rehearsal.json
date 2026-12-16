@@ -1,43 +1,43 @@
 {
   "schema": 1,
-  "run_id": 49823120324,
+  "run_id": 49823137162,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17011997403,
+    "id": 17011759597,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "dea4c2866e24e3ceec8982e7fd8ae3f813a9708783e7672c2e7eabca810c4126",
+    "sha256": "b78cf7a881089b32162c33521c61789eafd7e1d402c20c9c46bfb83177b5e7fc",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "duktape": {
-      "version": "2.7.0",
-      "url": "https://github.com/svaarala/duktape/releases/download/v2.7.0/duktape-2.7.0.tar.xz",
-      "sha256": "90f8d2fa8b5567c6899830ddef2c03f3c27960b11aca222fa17aa7ac613c2890",
-      "recipe": "Formula/d/duktape.rb",
-      "source_extension": "tar.xz",
-      "notices": {
-        "duktape-1-LICENSE.txt": "duktape-2.7.0/LICENSE.txt"
-      }
-    },
-    "libfastjson": {
-      "version": "1.2609.0",
-      "url": "https://download.rsyslog.com/libfastjson/libfastjson-1.2609.0.tar.gz",
-      "sha256": "7cd6f78c1c07f4140f6976a9a0e0048bcaa7292329c6ac2c0e070383d83d8edd",
-      "recipe": "Formula/lib/libfastjson.rb",
+    "ncompress": {
+      "version": "5.0",
+      "url": "https://github.com/vapier/ncompress/archive/refs/tags/v5.0.tar.gz",
+      "sha256": "96ec931d06ab827fccad377839bfb91955274568392ddecf809e443443aead46",
+      "recipe": "Formula/n/ncompress.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libfastjson-1-LICENSE.txt": "libfastjson-1.2609.0/COPYING"
+        "ncompress-1-LICENSE.txt": "ncompress-5.0/LICENSE.txt",
+        "ncompress-2-LICENSE.txt": "ncompress-5.0/UNLICENSE"
       }
     },
-    "tree-sitter": {
-      "version": "0.27.3",
-      "url": "https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.27.3.tar.gz",
-      "sha256": "4aa0c32f52ea3088a26e96caded6c663ff8f10069a0e11011f15f320c0e0e0d7",
-      "recipe": "Formula/t/tree-sitter.rb",
+    "nspr": {
+      "version": "4.41",
+      "url": "https://archive.mozilla.org/pub/nspr/releases/v4.41/src/nspr-4.41.tar.gz",
+      "sha256": "c562b8ddfe93704b7dc077be013f01448fdc6c124b1821c0f10471a71cb2e9e6",
+      "recipe": "Formula/n/nspr.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "tree-sitter-1-LICENSE.txt": "tree-sitter-0.27.3/LICENSE",
-        "tree-sitter-2-LICENSE.txt": "tree-sitter-0.27.3/lib/LICENSE"
+        "nspr-1-LICENSE.txt": "nspr-4.41/nspr/LICENSE"
+      }
+    },
+    "onigmo": {
+      "version": "6.2.0",
+      "url": "https://github.com/k-takata/Onigmo/releases/download/Onigmo-6.2.0/onigmo-6.2.0.tar.gz",
+      "sha256": "c648496b5339953b925ebf44b8de356feda8d3428fa07dc1db95bfe2570feb76",
+      "recipe": "Formula/o/onigmo.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "onigmo-1-LICENSE.txt": "onigmo-6.2.0/COPYING"
       }
     }
   }
