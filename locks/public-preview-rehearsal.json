@@ -2,17 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49876016589",
-  "core_sha": "e3ed4cae333e33f7c990d015510f834db85f15fd",
-  "baseline": "f29e4c86ddaf4d85d549e23afc54f3dd30d0a030",
+  "core_ref": "monterey-arm64-ci-preview-49879003813",
+  "core_sha": "d94698e0e17d93119ef60e02ab0ead59b89ed65e",
+  "baseline": "e3ed4cae333e33f7c990d015510f834db85f15fd",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49876016589",
-      "manifest_sha256": "755a2f4a89529340bc7ade4aa1e4b6aab769ff1ce47fcb77a29799c09a0cc7e4",
+      "tag": "monterey-arm64-batch-49879003813",
+      "manifest_sha256": "0b0dee60904e554b754d139bd57ac40ad79045fd8ab9f42b729348dbc3dbf16d",
       "recipes": {
-        "libffcall": "Formula/lib/libffcall.rb",
-        "mtools": "Formula/m/mtools.rb"
+        "html2text": "Formula/h/html2text.rb",
+        "retry": "Formula/r/retry.rb"
       }
     }
   ]

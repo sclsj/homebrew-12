@@ -559,6 +559,18 @@
         "sha256": "8a767e4396f6b903e675a66aa1838c1f99657f1f817ad4a12fd6f72fc8375dab",
         "version": "4.0.50"
       }
+    },
+    "closed-cohort-49879003813": {
+      "html2text": {
+        "dependencies": {},
+        "sha256": "aba69f93f90dbe82a0cc7830e601f3b725f763d30007a8b48a8126a7c68e5424",
+        "version": "2.4.0"
+      },
+      "retry": {
+        "dependencies": {},
+        "sha256": "9dfc5e951f07a355af06b68218d69ca7a462f30234f59733941b51526744082c",
+        "version": "1.0.7"
+      }
     }
   },
   "events": [
@@ -1141,6 +1153,20 @@
       "release_manifest_sha256": "755a2f4a89529340bc7ade4aa1e4b6aab769ff1ce47fcb77a29799c09a0cc7e4",
       "scope": "Fresh exact hosted source builds, corresponding sources and notices, ordinary legacy Brew pours and formula tests, every public HTTPS asset independently verified. No native or full Monterey ABI proof.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49876741448",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49879003813",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "html2text",
+        "retry"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49879003813",
+      "release_manifest_sha256": "0b0dee60904e554b754d139bd57ac40ad79045fd8ab9f42b729348dbc3dbf16d",
+      "scope": "Fresh exact hosted source builds, corresponding sources and notices, ordinary legacy Brew pours and formula tests, every public HTTPS asset independently verified. No native or full Monterey ABI proof.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49879615061",
       "target": "arm64_monterey"
     }
   ],
