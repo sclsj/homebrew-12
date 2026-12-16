@@ -1,69 +1,62 @@
 {
   "schema": 1,
-  "run_id": 49803756297,
+  "run_id": 49811567623,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
-  "allow_dependency_closed": true,
   "ci_artifact": {
-    "id": 17003853431,
+    "id": 17006059791,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "496bcfef8af2e66ee973a1425b0ad7551fbe6115675fdbb426827f050adaaf36",
+    "sha256": "de0d968099e42a8521e23e4b71833e91e6ca7cfd0b58f6787e2e54398e186ec0",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "expat": {
-      "version": "2.11.0",
-      "url": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz",
-      "sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa",
-      "recipe": "Formula/e/expat.rb",
+    "diffutils": {
+      "version": "3.12",
+      "url": "https://ftpmirror.gnu.org/diffutils/diffutils-3.12.tar.xz",
+      "sha256": "7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd",
+      "recipe": "Formula/d/diffutils.rb",
       "source_extension": "tar.xz",
       "notices": {
-        "expat-COPYING.txt": "expat-2.11.0/COPYING"
+        "diffutils-GPL.txt": "diffutils-3.12/COPYING"
       }
     },
-    "gmp": {
-      "version": "6.3.0",
-      "url": "https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz",
-      "sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
-      "recipe": "Formula/g/gmp.rb",
+    "findutils": {
+      "version": "4.11.0",
+      "url": "https://ftpmirror.gnu.org/findutils/findutils-4.11.0.tar.xz",
+      "sha256": "bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd",
+      "recipe": "Formula/f/findutils.rb",
       "source_extension": "tar.xz",
       "notices": {
-        "gmp-COPYING.txt": "gmp-6.3.0/COPYING",
-        "gmp-LGPLv3.txt": "gmp-6.3.0/COPYING.LESSERv3",
-        "gmp-GPLv3.txt": "gmp-6.3.0/COPYINGv3",
-        "gmp-GPLv2.txt": "gmp-6.3.0/COPYINGv2"
+        "findutils-GPL.txt": "findutils-4.11.0/COPYING"
       }
     },
-    "libtasn1": {
-      "version": "4.21.0",
-      "url": "https://ftpmirror.gnu.org/libtasn1/libtasn1-4.21.0.tar.gz",
-      "sha256": "1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87",
-      "recipe": "Formula/lib/libtasn1.rb",
+    "gdbm": {
+      "version": "1.26",
+      "url": "https://ftpmirror.gnu.org/gdbm/gdbm-1.26.tar.gz",
+      "sha256": "6a24504a14de4a744103dcb936be976df6fbe88ccff26065e54c1c47946f4a5e",
+      "recipe": "Formula/g/gdbm.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libtasn1-COPYING.txt": "libtasn1-4.21.0/COPYING",
-        "libtasn1-LGPLv2.txt": "libtasn1-4.21.0/COPYING.LESSERv2"
+        "gdbm-GPL.txt": "gdbm-1.26/COPYING"
       }
     },
-    "nettle": {
-      "version": "4.0",
-      "url": "https://ftpmirror.gnu.org/nettle/nettle-4.0.tar.gz",
-      "sha256": "3addbc00da01846b232fb3bc453538ea5468da43033f21bb345cb1e9073f5094",
-      "recipe": "Formula/n/nettle.rb",
-      "source_extension": "tar.gz",
+    "gnu-sed": {
+      "version": "4.10",
+      "url": "https://ftpmirror.gnu.org/sed/sed-4.10.tar.xz",
+      "sha256": "b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7",
+      "recipe": "Formula/g/gnu-sed.rb",
+      "source_extension": "tar.xz",
       "notices": {
-        "nettle-LGPLv3.txt": "nettle-4.0/COPYING.LESSERv3",
-        "nettle-GPLv2.txt": "nettle-4.0/COPYINGv2",
-        "nettle-GPLv3.txt": "nettle-4.0/COPYINGv3"
+        "gnu-sed-GPL.txt": "sed-4.10/COPYING"
       }
     },
-    "utf8proc": {
-      "version": "2.12.0",
-      "url": "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v2.12.0.tar.gz",
-      "sha256": "f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111",
-      "recipe": "Formula/u/utf8proc.rb",
-      "source_extension": "tar.gz",
+    "m4": {
+      "version": "1.4.21",
+      "url": "https://ftpmirror.gnu.org/m4/m4-1.4.21.tar.xz",
+      "sha256": "f25c6ab51548a73a75558742fb031e0625d6485fe5f9155949d6486a2408ab66",
+      "recipe": "Formula/m/m4.rb",
+      "source_extension": "tar.xz",
       "notices": {
-        "utf8proc-LICENSE.txt": "utf8proc-2.12.0/LICENSE.md"
+        "m4-GPL.txt": "m4-1.4.21/COPYING"
       }
     }
   }
