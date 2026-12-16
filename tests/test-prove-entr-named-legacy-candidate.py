@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+import gzip
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tarfile
+import unittest
+from unittest.mock import patch
+
+sp=importlib.util.spec_from_file_location("entr_named",Path(__file__).resolve().parents[1]/"scripts/prove-entr-named-legacy-candidate.py")
+g=importlib.util.module_from_spec(sp)
+sp.loader.exec_module(g)
+
+def j(v):
+    return json.dumps(v).encode()
+
+def pack(root, paths):
+    buf=io.BytesIO()
+    with tarfile.open(fileobj=buf,mode="w") as t:
+        for n,d in paths.items():
+            m=tarfile.TarInfo(root+"/"+n)
+            m.size=len(d)
+            t.addfile(m,io.BytesIO(d))
+    return gzip.compress(buf.getvalue())
+
+def samples():
+    public={"LICENSE":b"ISC fixture\n","README.md":b"upstream readme\n","entr.1":b"upstream manual\n"}
+    src=pack("entr-5.9",public)
+    r=b"class Entr < Formula\n  bottle do\n    sha256 arm64_example: \"0\"\n  end\nend\n"
+    embedded=b"class Entr < Formula\nend\n"
+    binary=b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"+b"fixture; standard gate checks real executable"
+    sbom={"SPDXID":"SPDXRef-DOCUMENT","name":"SBOM-SPDX-entr-5.9","packages":[
+        {"SPDXID":"SPDXRef-Archive-entr-src","licenseConcluded":"ISC","downloadLocation":g.SOURCE_URL,
+         "checksums":[{"algorithm":"SHA256","checksumValue":g.sha(src)}]}]}
+    files={"bin/entr":binary,"LICENSE":public["LICENSE"],"README.md":public["README.md"],".brew/entr.rb":embedded,
+           "share/man/man1/entr.1.gz":gzip.compress(public["entr.1"]),
+           "INSTALL_RECEIPT.json":j({"runtime_dependencies":[],"poured_from_bottle":False}),"sbom.spdx.json":j(sbom)}
+    return public,src,r,binary,files
+
+class EntrNamed(unittest.TestCase):
+    def payload(self, change=None):
+        public,src,r,binary,files=samples()
+        if change:
+            files=change(files)
+        with patch.object(g,"SOURCE",g.sha(src)),patch.object(g,"SOURCE_SIZE",len(src)), \
+             patch.object(g,"NOTICE",g.sha(public["LICENSE"])),patch.object(g,"NOTICE_SIZE",len(public["LICENSE"])), \
+             patch.object(g,"RECIPE_SHA",g.sha(r)):
+            return g.public_payload(pack("entr/5.9",files),src,r,binary)
+
+    def test_only_redistributable_public_package_members(self):
+        self.assertEqual(self.payload(),g.sha(samples()[3]))
+        for extra in ("private.log","SDK/usr/lib/libSystem.dylib","token","bin/other"):
+            with self.subTest(extra=extra),self.assertRaisesRegex(ValueError,"unlisted-or-missing"):
+                self.payload(lambda f:f|{extra:b"unapproved"})
+        for file, contents, reason in (("README.md",b"private log","not-upstream-public"),
+                                        ("share/man/man1/entr.1.gz",gzip.compress(b"altered"),"manpage"),
+                                        ("bin/entr",b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01replaced","audited-arm64"),
+                                        (".brew/entr.rb",b"modified formula","embedded-source-recipe")):
+            with self.subTest(file=file), self.assertRaisesRegex(ValueError,reason):
+                self.payload(lambda f:f|{file:contents})
+        with self.assertRaisesRegex(ValueError,"credential-pattern"):
+            self.payload(lambda f:f|{"INSTALL_RECEIPT.json":j({"runtime_dependencies":[],"poured_from_bottle":False,
+                                                              "extra":"-----BEGIN PRIVATE KEY-----"})})
+
+    def test_legacy_named_selection_get_receipt_and_identical_bytes(self):
+        bottle,binary,loop=b"same real bottle placeholder",b"same entr executable",b"transport-only fixture recipe"
+        dig=g.sha(bottle)
+        proof={"bottle_sha256":dig,"binary_sha256":g.sha(binary),"loopback_recipe_sha256":g.sha(loop),
+               "cellar":"any_skip_relocation"}
+        info={"casks":[],"formulae":[{"name":"entr","license":"ISC","versions":{"stable":"5.9"},
+            "dependencies":[],"recommended_dependencies":[],"build_dependencies":[],"bottle":{"stable":{
+             "root_url":g.LOOPBACK,"files":{"arm64_monterey":{
+               "url":g.LOOPBACK+"/"+g.FILENAME,"sha256":dig,"cellar":":any_skip_relocation"}}}}}]}
+        passed={"info":info,"receipt":{"poured_from_bottle":True,"runtime_dependencies":[]},"loopback_recipe":loop,
+                "served":bottle,"cache_bottle":bottle,"binary":binary,
+                "http_log":f'127.0.0.1 - - "GET /{g.FILENAME} HTTP/1.1" 200 -\n'.encode(),
+                "test_log":b"==> Testing entr\n"}
+        g.verify_named(passed,proof)
+        for delta,reason in (
+            ({"cache_bottle":b"other byte"},"cache-bottle-bytes-differ"),
+            ({"receipt":{"poured_from_bottle":False,"runtime_dependencies":[]}},"not-an-ordinary"),
+            ({"http_log":f'"HEAD /{g.FILENAME} HTTP/1.1" 200'.encode()},"missing-exact-loopback-get"),
+            ({"test_log":b"Testing another\n"},"legacy-test-not-observed"),
+            ({"binary":b"other executable"},"poured-legacy-binary-differs"),
+        ):
+            with self.subTest(reason=reason),self.assertRaisesRegex(ValueError,reason):
+                g.verify_named(passed|delta,proof)
+        info["formulae"][0]["bottle"]["stable"]["files"]["all"]={}
+        with self.assertRaisesRegex(ValueError,"bottle-selector"):
+            g.verify_named(passed,proof)
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)

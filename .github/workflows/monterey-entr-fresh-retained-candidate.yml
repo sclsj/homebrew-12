@@ -1,0 +1,314 @@
+name: Fresh entr 5.9 standard candidate with named legacy proof, no publication
+on:
+  push:
+    branches: [dot/entr-fresh-retained-candidate]
+    paths:
+      - '.github/workflows/monterey-entr-fresh-retained-candidate.yml'
+      - 'scripts/prove-entr-named-legacy-candidate.py'
+      - 'tests/test-prove-entr-named-legacy-candidate.py'
+permissions:
+  contents: read
+jobs:
+  entr-official-source:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/entr-fresh-retained-candidate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify the official HTTPS source and its ISC notice
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s)" = Linux
+          unset CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR
+          root="$RUNNER_TEMP/entr-source-prefetch-inputs"
+          mkdir -m 700 "$root" "$root/source"
+          recipe=https://raw.githubusercontent.com/sclsj/homebrew-core/a3533922a798949706845bbaf0a03f642ef1f7da/Formula/e/entr.rb
+          src=https://eradman.com/entrproject/code/entr-5.9.tar.gz
+          effective() {
+            local url="$1" dst="$2" max="$3" got
+            got="$(/usr/bin/curl -q --fail --silent --show-error --max-time 30 --max-filesize "$max" \
+              --proto '=https' --proto-redir '=https' --location --max-redirs 0 \
+              --output "$dst" --write-out '%{http_code} %{url_effective}' "$url")"
+            test "$got" = "200 $url"
+          }
+          effective "$recipe" "$root/entr.rb" 8192
+          effective "$src" "$root/source/entr-5.9.tar.gz" 22991
+          /usr/bin/python3 tests/test-verify-entr-source-prefetch.py
+          /usr/bin/python3 tests/test-check-entr-source-built-candidate.py
+          /usr/bin/python3 tests/test-prove-entr-named-legacy-candidate.py
+          /usr/bin/python3 scripts/verify-entr-source-prefetch.py verify-source \
+            --recipe "$root/entr.rb" --artifact-dir "$root/source"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: entr-5.9-exact-source-IN-RUN-only-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/entr-source-prefetch-inputs/source/entr-5.9.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+  entr-macos-hosted-candidate:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/entr-fresh-retained-candidate'
+    needs: entr-official-source
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: entr-5.9-exact-source-IN-RUN-only-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/entr-source-prefetch-transport
+      - name: Build one fresh spec, then prove the ordinary named legacy pour before retention
+        id: build
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+          HOMEBREW_NO_INSTALL_FROM_API: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+          HOMEBREW_CURL_PATH: /usr/bin/curl
+          HOMEBREW_GIT_PATH: /usr/bin/git
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          phase=runner
+          trap 'printf "::error title=entr source-only replay::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          case "$(/usr/bin/sw_vers -productVersion)" in 15.*) ;; *) exit 1;; esac
+          unset HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK HOMEBREW_BOTTLE_DOMAIN HOMEBREW_FORCE_BREWED_CURL HOMEBREW_FORCE_BREWED_GIT
+          brew=/opt/homebrew/bin/brew
+          py=/usr/bin/python3
+          verifier="$GITHUB_WORKSPACE/scripts/verify-entr-source-prefetch.py"
+          transfer="$RUNNER_TEMP/entr-source-prefetch-transport"
+          private="$RUNNER_TEMP/entr-candidate-private"
+          evidence="$RUNNER_TEMP/entr-candidate-evidence"
+          mkdir -m 700 "$private" "$evidence"
+          server=""
+          trap 'if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; fi; rm -rf -- "$private" "$transfer"' EXIT
+          phase=pin-core
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          revision=a3533922a798949706845bbaf0a03f642ef1f7da
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then /usr/bin/git -C "$core" init -q; fi
+          remote=https://github.com/sclsj/homebrew-core.git
+          if /usr/bin/git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            /usr/bin/git -C "$core" remote set-url origin "$remote"
+          else
+            /usr/bin/git -C "$core" remote add origin "$remote"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$revision"
+          /usr/bin/git -C "$core" checkout --detach "$revision"
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$revision"
+          recipe="$core/Formula/e/entr.rb"
+          "$py" "$verifier" verify-source --recipe "$recipe" --artifact-dir "$transfer"
+          phase=pin-brew
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19
+          brew_rev=b8443ca5951c6e793802490f83ebfab3c45aa338
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$brew_rev"
+          /usr/bin/git -C /opt/homebrew checkout --detach "$brew_rev"
+          test "$("$brew" --prefix)" = /opt/homebrew
+          test "$("$brew" --cellar)" = /opt/homebrew/Cellar
+          "$brew" trust homebrew/core
+          # Portable Ruby/connections needed for setup are allowed before the replay only.
+          "$brew" --version > "$private/pinned-brew-version.txt"
+          phase=prewarm-pinned-brew-tool-gems
+          HOMEBREW_CACHE="$private/tool-bootstrap-cache" "$brew" install-bundler-gems \
+            --add-groups=formula_test,bottle > "$private/tool-bootstrap.log" 2>&1
+          phase=seed-exact-source
+          mkdir -m 700 "$private/cache"
+          export HOMEBREW_CACHE="$(cd "$private/cache" && pwd -P)"
+          expected="$("$py" "$verifier" seed --recipe "$recipe" --artifact-dir "$transfer" --cache "$HOMEBREW_CACHE")"
+          sandbox='(version 1) (allow default) (deny network*)'
+          /usr/bin/sandbox-exec -p "$sandbox" /usr/bin/true
+          export HOMEBREW_FAKE_MACOS=12.0
+          phase=brew-cache-path
+          reported="$(/usr/bin/sandbox-exec -p "$sandbox" "$brew" --cache --build-from-source homebrew/core/entr)"
+          test "$reported" = "$expected"
+          phase=offline-ordinary-source-fetch
+          /usr/bin/sandbox-exec -p "$sandbox" "$brew" fetch --build-from-source --verbose homebrew/core/entr \
+            > "$private/fetch.log" 2> "$private/fetch.stderr"
+          phase=validate-cache-hit
+          "$py" "$verifier" verify-replay --recipe "$recipe" --cache "$HOMEBREW_CACHE" \
+            --brew-path "$reported" --fetch-log "$private/fetch.log" > "$evidence/source-replay.json"
+
+          phase=plan-and-stage
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK
+          unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
+          export PATH="/opt/homebrew/bin:$PATH"
+          test "$(command -v brew)" = "$brew"
+          export MACOSX_DEPLOYMENT_TARGET=12.0 HOMEBREW_FORMULA_TEST_NETWORK=deny
+          test ! -e /opt/homebrew/Cellar/entr && test ! -L /opt/homebrew/Cellar/entr
+          lock="$GITHUB_WORKSPACE/locks/entr-source-hosted-candidate.json"
+          batch="$private/batch"
+          mkdir -m 700 "$batch"
+          # The isolated lane has no prior bottles, staged dependencies or host-tool exceptions.
+          "$py" "$GITHUB_WORKSPACE/scripts/stage-bottles.py" prepare "$lock" "$private/stage" \
+            --sources "$private" > "$private/stage.log" 2>&1
+          "$py" "$GITHUB_WORKSPACE/scripts/resolve-reviewed-cohort.py" --lock "$lock" --core "$core" \
+            --core-revision "$revision" --metadata-out "$batch/target-metadata.json" > "$batch/plan.json" 2> "$private/plan.log"
+          check="$GITHUB_WORKSPACE/scripts/check-entr-source-built-candidate.py"
+          "$py" "$check" plan --plan "$batch/plan.json" --lock "$lock"
+
+          phase=standard-source-build-bottle-test-and-repour
+          # Keep the proven source cache in the identical path and stop HTTP(S) fallback.
+          # Ordinary Brew still applies its own build and formula test sandboxes.
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+          unset NO_PROXY no_proxy
+          "$py" "$GITHUB_WORKSPACE/scripts/execute-batch.py" "$batch/plan.json" "$private/stage" "$lock" "$batch" \
+            > "$private/standard-execution.log" 2>&1
+          phase=verify-unchanged-source-and-standard-evidence
+          reported_after="$(/usr/bin/sandbox-exec -p "$sandbox" "$brew" --cache --build-from-source homebrew/core/entr)"
+          test "$reported_after" = "$expected"
+          "$py" "$verifier" verify-replay --recipe "$recipe" --cache "$HOMEBREW_CACHE" \
+            --brew-path "$reported_after" --fetch-log "$private/fetch.log" > "$private/source-after.json"
+          "$py" "$check" built --batch "$batch" --lock "$lock" --prefetch "$evidence/source-replay.json" \
+            --after "$private/source-after.json" --recipe "$recipe" \
+            --receipt /opt/homebrew/Cellar/entr/5.9/INSTALL_RECEIPT.json > "$private/built.json"
+          cp "$private/built.json" "$evidence/standard-build.json"
+
+          phase=unchanged-standard-local-export
+          layout="$private/local-layout"
+          cellar="$(jq -er .reported_cellar "$private/built.json")"
+          case "$cellar" in
+            any|any_skip_relocation)
+              "$py" "$GITHUB_WORKSPACE/scripts/export-leaf-batch.py" "$batch" --core "$core" \
+                --run-id "$GITHUB_RUN_ID" --output "$layout" > "$private/export.log" 2>&1
+              "$py" "$check" exported --result "$private/built.json" --layout "$layout" \
+                --run-id "$GITHUB_RUN_ID" > "$private/final.json"
+              ;;
+            /opt/homebrew/Cellar)
+              jq '.status = "hosted-entr-standard-build-fixed-cellar-evidence-only"' \
+                "$private/built.json" > "$private/final.json"
+              ;;
+            *) exit 1 ;;
+          esac
+          cp "$private/final.json" "$evidence/outcome.json"
+          jq -r .status "$evidence/outcome.json"
+
+          # Fixed-Cellar evidence stays useful but must not be retained as a standard candidate.
+          if [ "$cellar" = /opt/homebrew/Cellar ]; then
+            printf 'retained=no\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          phase=review-redistributable-exact-specimen
+          helper="$GITHUB_WORKSPACE/scripts/prove-entr-named-legacy-candidate.py"
+          loop="$private/legacy-loopback"
+          keeper="$RUNNER_TEMP/entr-retained-public-candidate"
+          mkdir -m 700 "$loop"
+          "$py" "$helper" prepare --layout "$layout" --result "$private/final.json" --run-id "$GITHUB_RUN_ID" \
+            --source "$transfer/entr-5.9.tar.gz" --original-recipe "$recipe" \
+            --brew7-binary /opt/homebrew/Cellar/entr/5.9/bin/entr --loopback "$loop" > "$private/prepared.json"
+
+          phase=pin-legacy-brew-and-prepare-named-client
+          "$brew" uninstall entr > "$private/legacy-uninstall.log" 2>&1
+          test ! -e /opt/homebrew/Cellar/entr/5.9 && test ! -L /opt/homebrew/Cellar/entr/5.9
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy
+          legacy=55f399c10dc7e6cc07497bdfccdecc96329e3b57
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17 \
+            > "$private/legacy-checkout.log" 2>&1
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$legacy"
+          /usr/bin/git -C /opt/homebrew checkout --detach "$legacy" >> "$private/legacy-checkout.log" 2>&1
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse HEAD)" = "$legacy"
+          (
+            unset HOMEBREW_FAKE_MACOS MACOSX_DEPLOYMENT_TARGET
+            export HOMEBREW_CACHE="$private/legacy-test-bootstrap"
+            "$brew" ruby -e 'require "utils/gems"; Homebrew.install_bundler_gems!(groups: ["formula_test"], setup_path: false)'
+          ) > "$private/legacy-bootstrap.log" 2>&1
+          test "$("$brew" --prefix)" = /opt/homebrew
+          test "$("$brew" --cellar)" = /opt/homebrew/Cellar
+          cp "$loop/entr.rb" "$recipe"
+          mkdir -m 700 "$private/legacy-cache"
+          export HOMEBREW_CACHE="$(cd "$private/legacy-cache" && pwd -P)"
+          test -z "$(ls -A "$HOMEBREW_CACHE")"
+
+          phase=ordinary-named-legacy-pour
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+          export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+          "$py" -m http.server 8765 --bind 127.0.0.1 --directory "$loop/serve" > "$private/legacy-http.log" 2>&1 &
+          server=$!
+          for i in {1..20}; do
+            if /usr/bin/curl -q -fsSI http://127.0.0.1:8765/entr-5.9.arm64_monterey.bottle.tar.gz > /dev/null; then break; fi
+            sleep 1
+          done
+          /usr/bin/curl -q -fsSI http://127.0.0.1:8765/entr-5.9.arm64_monterey.bottle.tar.gz > /dev/null
+          "$brew" info --json=v2 entr > "$private/legacy-info.json" 2> "$private/legacy-info.stderr"
+          "$brew" install entr > "$private/legacy-install.log" 2>&1
+          phase=ordinary-legacy-formula-test
+          /usr/bin/sandbox-exec -p "$sandbox" /usr/bin/true
+          export HOMEBREW_FORMULA_TEST_NETWORK=deny
+          /usr/bin/sandbox-exec -p "$sandbox" "$brew" test entr > "$private/legacy-test.log" 2>&1
+          /usr/bin/sandbox-exec -p "$sandbox" "$brew" linkage --test entr > "$private/legacy-linkage.log" 2>&1
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse HEAD)" = "$legacy"
+
+          phase=retain-only-qualified-public-layout
+          "$py" "$helper" complete --layout "$layout" --result "$private/final.json" \
+            --run-id "$GITHUB_RUN_ID" --prepared "$private/prepared.json" --cache "$HOMEBREW_CACHE" \
+            --info "$private/legacy-info.json" --receipt /opt/homebrew/Cellar/entr/5.9/INSTALL_RECEIPT.json \
+            --loopback-recipe "$recipe" --served "$loop/serve/entr-5.9.arm64_monterey.bottle.tar.gz" \
+            --legacy-binary /opt/homebrew/Cellar/entr/5.9/bin/entr --http-log "$private/legacy-http.log" \
+            --test-log "$private/legacy-test.log" --retain "$keeper" > "$private/legacy-proof.json"
+          cp "$private/legacy-proof.json" "$evidence/legacy-proof.json"
+          test -f "$keeper/assets/entr-5.9.arm64_monterey.bottle.tar.gz"
+          printf 'retained=yes\n' >> "$GITHUB_OUTPUT"
+
+      - name: Retain only the exact four reviewed public candidate files; no release
+        id: candidate
+        if: success() && steps.build.outputs.retained == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: entr-5.9-fresh-reviewed-standard-candidate-NOT-PUBLISHED
+          path: |
+            ${{ runner.temp }}/entr-retained-public-candidate/assets/entr-5.9.arm64_monterey.bottle.tar.gz
+            ${{ runner.temp }}/entr-retained-public-candidate/assets/manifest.json
+            ${{ runner.temp }}/entr-retained-public-candidate/assets/SHA256SUMS
+            ${{ runner.temp }}/entr-retained-public-candidate/core/Formula/e/entr.rb
+          retention-days: 1
+          if-no-files-found: error
+      - name: Record only the candidate artifact identity separately from the layout
+        if: success() && steps.candidate.outcome == 'success'
+        shell: bash
+        env:
+          REVIEWED_ARTIFACT_ID: ${{ steps.candidate.outputs.artifact-id }}
+          REVIEWED_ARTIFACT_SHA: ${{ steps.candidate.outputs.artifact-digest }}
+        run: |
+          set -Eeuo pipefail
+          /usr/bin/python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          aid = os.environ["REVIEWED_ARTIFACT_ID"]
+          digest = os.environ["REVIEWED_ARTIFACT_SHA"].removeprefix("sha256:")
+          if not re.fullmatch(r"[1-9][0-9]*", aid) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+              raise SystemExit("Missing exact retained-candidate artifact identity")
+          evidence = Path(os.environ["RUNNER_TEMP"])/"entr-candidate-evidence"
+          (evidence/"retained-artifact-identity.json").write_text(json.dumps({
+              "artifact_id": int(aid), "artifact_sha256":digest,
+              "run_id": int(os.environ["GITHUB_RUN_ID"]), "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "head_sha":os.environ["GITHUB_SHA"], "publication_authorized":False,
+          },sort_keys=True)+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: entr-5.9-fresh-scoped-named-legacy-evidence-NOT-PUBLISHABLE
+          path: |
+            ${{ runner.temp }}/entr-candidate-evidence/source-replay.json
+            ${{ runner.temp }}/entr-candidate-evidence/standard-build.json
+            ${{ runner.temp }}/entr-candidate-evidence/outcome.json
+            ${{ runner.temp }}/entr-candidate-evidence/legacy-proof.json
+            ${{ runner.temp }}/entr-candidate-evidence/retained-artifact-identity.json
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Remove the temporary retained copy after the explicit artifact step
+        if: always()
+        shell: bash
+        run: rm -rf -- "$RUNNER_TEMP/entr-retained-public-candidate"
