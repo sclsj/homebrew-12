@@ -10,6 +10,7 @@ test "$GITHUB_REF" = refs/heads/dot/monterey-fixed-chibi-scheme-public-preview
 test "$(/usr/bin/uname -m)" = arm64
 test "$(/usr/bin/sw_vers -productVersion | cut -d . -f 1)" = 15
 test "$HOMEBREW_FAKE_MACOS" = 12.0
+test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
 brew=/opt/homebrew/bin/brew
 lock=locks/chibi-scheme-fixed-public-preview.json
 checker=/usr/bin/python3
@@ -25,8 +26,8 @@ for key in GH_TOKEN GITHUB_TOKEN HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy htt
 done
 fresh="$RUNNER_TEMP/chibi-fixed-public-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 test ! -e "$fresh"
-/bin/mkdir "$fresh" "$fresh/assets"
-assets="$fresh/assets"
+/bin/mkdir "$fresh"
+[[ "${CHIBI_PUBLIC_BODIES_RECEIPT:-}" =~ ^[0-9a-f]{64}$ ]]
 prefix=/opt/homebrew
 cellar=/opt/homebrew/Cellar
 keg="$cellar/chibi-scheme/0.12"
@@ -36,22 +37,6 @@ rev="$(jq -er .core_sha "$lock")"
 parent="$(jq -er .core_parent "$lock")"
 core_remote="$(jq -er .core_remote "$lock")"
 brew_rev="$(jq -er .brew "$lock")"
-tag="$(jq -er .release_tag "$lock")"
-root="$(jq -er .release_root_url "$lock")"
-test "$tag|$root" = "monterey-arm64-batch-49847607135|https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-49847607135"
-phase=public-anonymous-https-bytes
-get() {
-  /usr/bin/curl --disable -fsSL --max-redirs 4 --connect-timeout 10 --max-time 45 --retry 2 --retry-all-errors --retry-max-time 120 \
-    --proto '=https' --proto-redir '=https' --max-filesize 8388608 --output "$2" "$1"
-}
-phase=public-anonymous-https-release-registry
-get "https://api.github.com/repos/sclsj/homebrew-12/releases/tags/$tag" "$fresh/release-api.json"
-for file in chibi-scheme-0.12.arm64_monterey.bottle.tar.gz chibi-scheme-0.12-COPYING.txt chibi-scheme-0.12-build-recipe.rb.txt \
-            chibi-scheme-0.12-hosted-proof.json chibi-scheme-0.12-hosted-tested-recipe.rb.txt chibi-scheme-0.12-release-recipe.rb.txt \
-            chibi-scheme-0.12-source.tar.gz SHA256SUMS manifest.json source-manifest.json; do
-  phase="public-anonymous-https-$file"
-  get "$root/$file" "$assets/$file"
-done
 phase=clean-standard-core-parent-and-legacy-brew
 test "$("$brew" --prefix)" = "$prefix"
 test "$("$brew" --cellar)" = "$cellar"
@@ -77,7 +62,7 @@ test "$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$brew_rev"
 test "$(/usr/bin/git -C /opt/homebrew rev-parse HEAD)" = "$brew_rev"
 test "$("$brew" --prefix)" = "$prefix"
 test "$("$brew" --cellar)" = "$cellar"
-base=(--lock "$lock" --release-api "$fresh/release-api.json" --assets "$assets" --core "$core" --prefix "$prefix" --cellar "$cellar")
+base=(--lock "$lock" --public-receipt "$CHIBI_PUBLIC_BODIES_RECEIPT" --core "$core" --prefix "$prefix" --cellar "$cellar")
 "$checker" "$script" recipes "${base[@]}"
 phase=legacy-test-bootstrap
 bootstrap="$fresh/bootstrap-cache"

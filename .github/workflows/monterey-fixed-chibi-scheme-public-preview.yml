@@ -26,9 +26,54 @@ jobs:
           state="$(python3 scripts/check-fixed-chibi-scheme-public-preview.py preflight --lock locks/chibi-scheme-fixed-public-preview.json)"
           [[ "$state" =~ ^(pending|ready)$ ]]
           printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
-  preview:
+  public-bodies:
     needs: preflight
     if: needs.preflight.outputs.state == 'ready'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.bodies.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify anonymous registry and every exact public release body
+        id: bodies
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          phase=anonymous-https-registry
+          trap 'printf "::error title=Chibi fixed public bodies::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          for key in GH_TOKEN GITHUB_TOKEN HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; do
+            if compgen -e | /usr/bin/grep -Fx "$key" >/dev/null; then echo 'Unexpected anonymous transport override' >&2; exit 1; fi
+          done
+          lock=locks/chibi-scheme-fixed-public-preview.json
+          python3 scripts/check-fixed-chibi-scheme-public-preview.py preflight --lock "$lock" | /usr/bin/grep -Fx ready
+          fresh="$RUNNER_TEMP/chibi-fixed-public-bodies-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$fresh"
+          mkdir -p "$fresh/assets"
+          tag="$(jq -er .release_tag "$lock")"
+          root="$(jq -er .release_root_url "$lock")"
+          test "$tag|$root" = "monterey-arm64-batch-49847607135|https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-49847607135"
+          get() {
+            /usr/bin/curl --disable -fsSL --max-redirs 4 --connect-timeout 10 --max-time 45 --retry 2 --retry-all-errors --retry-max-time 120 \
+              --proto '=https' --proto-redir '=https' --max-filesize 8388608 --output "$2" "$1"
+          }
+          get "https://api.github.com/repos/sclsj/homebrew-12/releases/tags/$tag" "$fresh/release-api.json"
+          for file in chibi-scheme-0.12.arm64_monterey.bottle.tar.gz chibi-scheme-0.12-COPYING.txt chibi-scheme-0.12-build-recipe.rb.txt \
+                      chibi-scheme-0.12-hosted-proof.json chibi-scheme-0.12-hosted-tested-recipe.rb.txt chibi-scheme-0.12-release-recipe.rb.txt \
+                      chibi-scheme-0.12-source.tar.gz SHA256SUMS manifest.json source-manifest.json; do
+            phase="anonymous-https-$file"
+            get "$root/$file" "$fresh/assets/$file"
+          done
+          phase=exact-body-source-proof-validation
+          digest="$(python3 scripts/check-fixed-chibi-scheme-public-preview.py public-bodies --lock "$lock" --assets "$fresh/assets" --release-api "$fresh/release-api.json")"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+  preview:
+    needs: public-bodies
+    if: needs.public-bodies.result == 'success' && needs.public-bodies.outputs.digest != ''
     runs-on: macos-15
     timeout-minutes: 30
     outputs:
@@ -42,6 +87,7 @@ jobs:
         shell: bash
         env:
           HOMEBREW_FAKE_MACOS: '12.0'
+          CHIBI_PUBLIC_BODIES_RECEIPT: ${{ needs.public-bodies.outputs.digest }}
         run: /bin/bash scripts/hosted-fixed-chibi-scheme-public-preview.sh
   checkpoint:
     needs: preview

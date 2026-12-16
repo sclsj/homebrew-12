@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Chibi fixed-Cellar exact public preview validation; never publishes or edits a tap."""
 import argparse
+import hmac
 import importlib.util
 import json
 import os
@@ -51,6 +52,35 @@ def lock_check(lock, pending=False):
         lock["core_sha"] not in {"0"*40,PARENT} and lock["release_recipe_sha256"] != "0"*64,
         "Requires independently reviewed public head and exact public recipe SHA")
     return "ready"
+
+
+WORKFLOW_BRANCH = "refs/heads/dot/monterey-fixed-chibi-scheme-public-preview"
+WORKFLOW_PATH = ".github/workflows/monterey-fixed-chibi-scheme-public-preview.yml"
+
+
+def public_receipt(lock, lock_raw, env):
+    sha = env.get("GITHUB_SHA", "")
+    run, attempt = env.get("GITHUB_RUN_ID",""), env.get("GITHUB_RUN_ATTEMPT","")
+    workflow = f"{pkg.REPO}/{WORKFLOW_PATH}@{WORKFLOW_BRANCH}"
+    req(env.get("GITHUB_ACTIONS") == "true" and env.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+        env.get("GITHUB_REPOSITORY") == pkg.REPO and env.get("GITHUB_REF") == WORKFLOW_BRANCH and
+        env.get("GITHUB_WORKFLOW_REF") == workflow and p.REV.fullmatch(sha) and
+        env.get("GITHUB_WORKFLOW_SHA") == sha and re.fullmatch(r"[1-9][0-9]{0,19}",run) and
+        re.fullmatch(r"[1-9][0-9]{0,5}",attempt), "No exact same-workflow hosted run/attempt identity")
+    req(p.parse(lock_raw) == lock, "Public verification lock bytes changed")
+    body = {"scope":"chibi-fixed-same-run-anonymous-https-all-bodies-v1", "repository":pkg.REPO,
+            "workflow":workflow,"workflow_sha":sha,"run":run,"attempt":attempt,
+            "lock_sha256":p.digest(lock_raw),"manifest_sha256":MANIFEST,"sums_sha256":SUMS,
+            "release_recipe_sha256":lock["release_recipe_sha256"],"core_head":lock["core_sha"],
+            "core_parent":lock["core_parent"],"historical_parent_recipe_sha256":lock["core_parent_recipe_sha256"],
+            "bottle_sha256":pkg.proof.APPROVED["archive_sha256"]}
+    return p.digest(json.dumps(body,sort_keys=True,separators=(",",":")).encode())
+
+
+def require_public_receipt(given, lock, lock_raw, env):
+    req(isinstance(given,str) and p.HEX.fullmatch(given) and
+        hmac.compare_digest(given,public_receipt(lock,lock_raw,env)),
+        "Missing or stale same-run verified anonymous public release body receipt")
 
 
 def locations(prefix,cellar):
@@ -128,7 +158,7 @@ def verify_release(lock, assets, registry):
     return manifest, published
 
 
-def verify_core(lock, work, final):
+def verify_core(lock, work, final=None):
     def git(*args):
         return subprocess.check_output(["git","--no-replace-objects","-C",str(work),*args])
     head, parent=lock["core_sha"],lock["core_parent"]
@@ -143,8 +173,11 @@ def verify_core(lock, work, final):
             "Recipe is not an ordinary Git-file modification")
     disk=work/c.RECIPE
     req(disk.is_file() and not disk.is_symlink() and disk.resolve()==work.resolve()/c.RECIPE and
-        p.digest(git("show","HEAD^:"+c.RECIPE))==lock["core_parent_recipe_sha256"] and
-        git("show","HEAD:"+c.RECIPE)==disk.read_bytes()==final and p.digest(final)==lock["release_recipe_sha256"],
+        p.digest(git("show","HEAD^:"+c.RECIPE))==lock["core_parent_recipe_sha256"],
+        "Chibi recipe, original parent bytes, or exact final HTTPS root changed")
+    actual=disk.read_bytes()
+    req(git("show","HEAD:"+c.RECIPE)==actual and (final is None or final==actual) and
+        p.digest(actual)==lock["release_recipe_sha256"],
         "Chibi recipe, original parent bytes, or exact final HTTPS root changed")
 
 
@@ -188,22 +221,29 @@ def receipt(keg, log):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=["preflight","recipes","metadata","fetched","poured","finish"])
+    parser.add_argument("mode",choices=["preflight","public-bodies","recipes","metadata","fetched","poured","finish"])
     parser.add_argument("--lock",required=True,type=Path)
     for n in ("assets","release-api","core","metadata","cache","fetch-log","install-log","test-log","audit","runtime","dyld"):
         parser.add_argument("--"+n,type=Path)
+    parser.add_argument("--public-receipt")
     parser.add_argument("--prefix")
     parser.add_argument("--cellar")
     a=parser.parse_args()
     try:
-        lock=read(a.lock)
+        req(d.bounded(a.lock,d.strict.JSON_LIMIT),"Expected the bounded reviewed lock")
+        lock_raw=a.lock.read_bytes()
+        lock=p.parse(lock_raw)
         if a.mode=="preflight":
             print(lock_check(lock,pending=True))
             return
         lock_check(lock)
+        if a.mode=="public-bodies":
+            verify_release(lock,a.assets,a.release_api)
+            print(public_receipt(lock,lock_raw,os.environ))
+            return
+        require_public_receipt(a.public_receipt,lock,lock_raw,os.environ)
         locations(a.prefix,a.cellar)
-        _,final=verify_release(lock,a.assets,a.release_api)
-        verify_core(lock,a.core,final)
+        verify_core(lock,a.core)
         if a.mode in {"metadata","fetched","poured","finish"}:
             metadata(read(a.metadata))
         if a.mode in {"fetched","poured","finish"}:
@@ -220,7 +260,8 @@ def main():
             print(json.dumps({"status":"hosted-public-https-fixed-chibi-preview-only","ci_verified":True,
                 "monterey_abi_verified":False,"native_runtime_verified":False,"publication_performed":False,
                 "bottle_sha256":pkg.proof.APPROVED["archive_sha256"],"receipt_sha256":receipt_sha,
-                "release_manifest_sha256":MANIFEST,"core_head":lock["core_sha"],"fixed_cellar":pkg.CONSTRAINTS},sort_keys=True))
+                "release_manifest_sha256":MANIFEST,"public_bodies_same_run_sha256":a.public_receipt,
+                "core_head":lock["core_sha"],"fixed_cellar":pkg.CONSTRAINTS},sort_keys=True))
     except (AttributeError,KeyError,OSError,TypeError,ValueError,subprocess.SubprocessError) as e:
         parser.exit(1,f"Chibi fixed HTTPS preview refused: {e}\n")
 
