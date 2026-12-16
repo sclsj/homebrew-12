@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "observations": [
+    {
+      "formula": "libunistring",
+      "version": "1.5",
+      "target": "arm64_monterey",
+      "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+      "source_sha256": "5b0ecd46cbf225375f20ab4056197e66a7ac590e2684c069af407ae3383c9d81",
+      "host": "GitHub-hosted macOS 15 ARM64 with Monterey target selection",
+      "state": "quarantined-hosted-test-failure",
+      "reason": "The recipe's make check reported 32 failures, including Unicode printf-family tests. The hosted OS is not Monterey. Cause and native behavior remain unproven.",
+      "failed_run": 49800286938,
+      "diagnostic_run": 49803811495,
+      "required_to_retry": "A reviewed explanation or fix and the full unchanged package test gate; no blanket test bypass.",
+      "release_status": "not published"
+    }
+  ]
+}
