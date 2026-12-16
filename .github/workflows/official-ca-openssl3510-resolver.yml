@@ -1,0 +1,189 @@
+name: Resolve OpenSSL 3.5.10 only after exact same-job official CA
+on:
+  push:
+    branches: [dot/official-ca-openssl3510-resolver]
+    paths:
+      - .github/workflows/official-ca-openssl3510-resolver.yml
+      - scripts/check-official-ca-openssl3510-resolver.py
+      - tests/test-official-ca-openssl3510-resolver.py
+      - scripts/qualify-official-ca-bottle.py
+      - tests/test-official-ca-bottle.py
+permissions:
+  contents: read
+concurrency:
+  group: official-ca-openssl3510-resolver
+  cancel-in-progress: true
+jobs:
+  disposable-ca-resolver-only:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/official-ca-openssl3510-resolver'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Replay exact CA and resolve only the reviewed OpenSSL formula
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          phase=hosted-runner
+          work=
+          finish() {
+            local code="$?"
+            if [ "$code" -ne 0 ]; then printf '::error title=Official CA lane unverified::%s\n' "$phase"; fi
+            if [ -n "$work" ]; then /bin/rm -rf -- "$work"; fi
+          }
+          trap finish EXIT
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
+          test "$GITHUB_REF" = refs/heads/dot/official-ca-openssl3510-resolver
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(id -u)" -ne 0
+
+          work="$(/usr/bin/mktemp -d "$RUNNER_TEMP/official-ca-proof.XXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          prefix="$work/brew"
+          cache="$work/ca-cache"
+          core="$prefix/Library/Taps/homebrew/homebrew-core"
+          brew="$prefix/bin/brew"
+          guard="$PWD/scripts/qualify-official-ca-bottle.py"
+          brew_sha=b8443ca5951c6e793802490f83ebfab3c45aa338
+          core_sha=a3533922a798949706845bbaf0a03f642ef1f7da
+          recipe_hash=6b5650a4921f053ea7ed595a72ba5b51c3de3988f412086909e246db9535051e
+          name=homebrew/core/ca-certificates
+          mkdir "$prefix" "$cache" "$work/bootstrap-cache" "$work/home" "$work/tmp" "$work/logs" "$work/records"
+          quiet() { "$@" > "$work/logs/$phase.log" 2>&1; }
+          # No inheriting the runner's Homebrew, trust/provider or token environment.
+          # This ENV array never changes TLS validation and never touches the preinstalled Brew.
+          cleanenv=(/usr/bin/env -i "HOME=$work/home" "USER=$(/usr/bin/id -un)"
+            "LOGNAME=$(/usr/bin/id -un)" "PATH=/usr/bin:/bin:/usr/sbin:/sbin" LC_ALL=C
+            "TMPDIR=$work/tmp" "RUNNER_TEMP=$RUNNER_TEMP" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted
+            GIT_TERMINAL_PROMPT=0 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1
+            HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1
+            HOMEBREW_CURL_PATH=/usr/bin/curl HOMEBREW_GIT_PATH=/usr/bin/git
+            HOMEBREW_FORMULA_BUILD_NETWORK=deny HOMEBREW_FORMULA_POSTINSTALL_NETWORK=deny
+            HOMEBREW_FORMULA_TEST_NETWORK=deny "HOMEBREW_LOGS=$work/logs/recipes")
+          stock() { "${cleanenv[@]}" "HOMEBREW_CACHE=$cache" "$brew" "$@"; }
+          verify() { "${cleanenv[@]}" /usr/bin/python3 "$guard" "$@"; }
+
+          phase=exact-green-ca-checker-and-fixtures
+          test "$(/usr/bin/shasum -a 256 "$guard" | /usr/bin/awk '{print $1}')" = 7b8d21c42b6bd0d2fe283db06360de139f117742e069aa99fcd58803db67b598
+          test "$(/usr/bin/shasum -a 256 tests/test-official-ca-bottle.py | /usr/bin/awk '{print $1}')" = d612539c3d92db2d60eb0f8a866b824287e740b0feb775fc8e70f9fc2c475542
+          phase=qualification-fixtures
+          quiet "${cleanenv[@]}" /usr/bin/python3 tests/test-official-ca-bottle.py
+          phase=official-immutable-oci-and-blob
+          quiet verify registry
+
+          phase=stock-brew-in-fresh-custom-prefix
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" init
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" remote add origin https://github.com/Homebrew/brew.git
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" fetch --depth=1 origin refs/tags/7.0.19:refs/tags/7.0.19
+          test "$(/usr/bin/git -C "$prefix" rev-parse 'FETCH_HEAD^{commit}')" = "$brew_sha"
+          test "$(/usr/bin/git -C "$prefix" rev-parse 'refs/tags/7.0.19^{commit}')" = "$brew_sha"
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$prefix" checkout --detach "$brew_sha"
+          test "$(stock --prefix 2>>"$work/logs/$phase.log")" = "$prefix"
+          test "$(stock --cellar 2>>"$work/logs/$phase.log")" = "$prefix/Cellar"
+
+          phase=pinned-official-core-recipe
+          mkdir -p "$core"
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$core" init
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$core" fetch --depth=1 origin "$core_sha"
+          quiet "${cleanenv[@]}" /usr/bin/git -C "$core" checkout --detach "$core_sha"
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$core_sha"
+          recipe="$core/Formula/c/ca-certificates.rb"
+          test "$(/usr/bin/shasum -a 256 "$recipe" | /usr/bin/awk '{print $1}')" = "$recipe_hash"
+          # Canonical official remote uses ordinary implicit trust; no trust mutation.
+          phase=pinned-brew-ruby-tooling
+          quiet "${cleanenv[@]}" "HOMEBREW_CACHE=$work/bootstrap-cache" \
+            "$brew" install-bundler-gems --add-groups=formula_test
+          phase=pinned-brew-version-check
+          printf '::notice title=Official CA started::pinned-brew-version-check\n'
+          test "$(stock --version 2>>"$work/logs/$phase.log" | /usr/bin/sed -n '1p')" = 'Homebrew 7.0.19'
+
+          phase=stock-sandbox-availability
+          printf '::notice title=Official CA started::stock-sandbox-availability\n'
+          quiet "${cleanenv[@]}" /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
+          phase=fresh-prefix-and-cache
+          for path in "$prefix/Cellar/ca-certificates" "$prefix/opt/ca-certificates" "$prefix/etc/ca-certificates" "$cache/downloads"; do
+            test ! -e "$path" && test ! -L "$path"
+          done
+          phase=normal-named-fetch
+          printf '::notice title=Official CA started::normal-named-fetch\n'
+          quiet stock fetch "$name"
+          phase=verify-stock-cache-and-empty-ca
+          printf '::notice title=Official CA started::verify-stock-cache-and-empty-ca\n'
+          quiet verify before "$prefix" "$cache" "$work/records"
+
+          # Prevent Curl's standard proxy route from making a second request. This is not
+          # proof of OS-wide network silence. The pinned recipe itself enforces deny-network
+          # for its post-install and test; leave its ordinary sandbox in place (no nested
+          # sandbox-exec, trust replacement or source fallback flags).
+          coldproxy=(HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+            http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9)
+          cold() { "${cleanenv[@]}" "${coldproxy[@]}" "HOMEBREW_CACHE=$cache" "$brew" "$@"; }
+
+          phase=normal-named-pour-with-default-post-install
+          printf '::notice title=Official CA started::normal-named-pour-with-default-post-install\n'
+          # Preserve stock tar mode semantics inside the already private root.
+          test "$(/usr/bin/stat -f '%Lp' "$work")" = 700
+          stock_pour() (umask 022; cold install "$name")
+          quiet stock_pour
+          /usr/bin/grep -Fq 'Pouring ca-certificates--2026-12-03.all.bottle.tar.gz' "$work/logs/$phase.log"
+          phase=generated-bundle-and-exact-receipt
+          printf '::notice title=Official CA started::generated-bundle-and-exact-receipt\n'
+          # This exact verifier emits only a fixed annotation on failure, never exception/input data.
+          verify after-install "$prefix" "$cache" "$work/records" 2>>"$work/logs/$phase.log"
+          phase=ordinary-named-recipe-test
+          printf '::notice title=Official CA started::ordinary-named-recipe-test\n'
+          quiet cold test "$name"
+          phase=final-private-state-readback
+          test "$(/usr/bin/git -C "$prefix" rev-parse HEAD)" = "$brew_sha"
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$core_sha"
+          verify after-test "$prefix" "$cache" "$work/records"
+ 
+          # From here, no OpenSSL source fetch/install/bottle. Resolve only from the
+          # original pinned local tap, under the separate Monterey target selector.
+          phase=resolver-fixtures
+          resolver="$PWD/scripts/check-official-ca-openssl3510-resolver.py"
+          quiet "${cleanenv[@]}" /usr/bin/python3 -I -S -B tests/test-official-ca-openssl3510-resolver.py
+          test "$(/usr/bin/stat -f '%Lp' "$work")" = 700
+          mkdir "$work/openssl-empty-cache"
+          target=(HOMEBREW_FAKE_MACOS=12.0 MACOSX_DEPLOYMENT_TARGET=12.0)
+          resolved() { "${cleanenv[@]}" "${coldproxy[@]}" "${target[@]}" \
+            "HOMEBREW_CACHE=$work/openssl-empty-cache" "$brew" "$@"; }
+          perl_check() {
+            local code=0 result
+            "${cleanenv[@]}" /usr/bin/python3 -I -S -B "$resolver" "$1" "$work" \
+              >"$work/private-resolver-result" 2>>"$work/logs/$phase.log" || code=$?
+            test "$(/usr/bin/wc -c < "$work/private-resolver-result")" -le 64
+            result="$(<"$work/private-resolver-result")"
+            case "$result" in
+              verified-resolver-predicates) test "$code" = 0 ;;
+              host-or-private-path|recipe-identity|unknown-cellar-layout|unexpected-resolved-closure|perl-below-required-version|perl-test-more-version|perl-required-module-provider|perl-effective-process-path|perl-native-process-run|perl-native-process-output|perl-identity-drift|unclassified-refusal|perl-entry-immutable-path|perl-entry-apple-signature|perl-entry-native-architecture|perl-effective-immutable-path|perl-effective-apple-signature|perl-effective-native-architecture)
+                test "$code" = 2
+                printf '::error title=OpenSSL resolver-only refusal::%s\n' "$result"
+                return 2 ;;
+              *) return 2 ;;
+            esac
+          }
+
+          phase=apple-signed-runtime-and-testmore-before-resolve
+          perl_check before-resolve
+          phase=ordinary-openssl-core-closure-resolution
+          resolved info --json=v2 homebrew/core/openssl@3 >"$work/openssl-resolved.json" 2>>"$work/logs/$phase.log"
+          phase=ordinary-openssl-resolver-dry-run-no-install
+          # Only exercises stock resolver. Cold proxy, fresh cache, no executable
+          # build invocation. The actual source transfer and compiler are out of scope.
+          quiet resolved install --dry-run --build-bottle homebrew/core/openssl@3
+          test ! -d "$work/openssl-empty-cache/downloads" || \
+            test -z "$(/usr/bin/find "$work/openssl-empty-cache/downloads" -mindepth 1 -print -quit)"
+          phase=exact-openssl-metadata-and-system-perl-readback
+          perl_check after-resolve
+          phase=same-run-CA-private-state-unchanged-after-resolver
+          quiet verify after-test "$prefix" "$cache" "$work/records"
+          test "$(/usr/bin/git -C "$prefix" rev-parse HEAD)" = "$brew_sha"
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$core_sha"
+          printf '%s\n' '{"status":"exact-hosted-ca-openssl3510-resolver-only","same_job_official_ca_tested":true,"stock_signed_system_perl_test_more_observed":true,"openssl_configured":false,"openssl_built":false,"openssl_source_transferred":false,"openssl_default_trust_verified":false,"legacy_brew_4_4_17_qualified":false,"monterey_abi_verified":false,"monterey_runtime_verified":false,"publication_admitted":false}'
