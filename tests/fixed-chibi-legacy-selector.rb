@@ -7,12 +7,9 @@ begin
   require "formula_installer"
   
   phase = "check-location"
-  phase = "read-prefix"
-  prefix = ENV.fetch("CHIBI_PROOF_EXPECT_PREFIX")
-  phase = "read-cellar"
-  cellar = ENV.fetch("CHIBI_PROOF_EXPECT_CELLAR")
-  phase = "read-choice"
-  expected = ENV.fetch("CHIBI_PROOF_EXPECT_POUR")
+  phase = "check-location"
+  abort "Require four exact selector arguments" unless ARGV.length == 4
+  prefix, cellar, expected, recipe = ARGV
   phase = "check-choice"
   abort "Expected explicit yes/no ordinary eligibility" unless %w[yes no].include?(expected)
   phase = "check-actual-location"
@@ -25,7 +22,6 @@ begin
   abort "Incorrect resolved target" unless Utils::Bottles.tag.to_sym == :arm64_monterey
   
   phase = "formulary"
-  recipe = ENV.fetch("CHIBI_PROOF_RECIPE")
   formula = Formulary.factory(recipe, force_bottle: false)
   abort "Wrong formula/version" unless formula.name == "chibi-scheme" && formula.pkg_version.to_s == "0.12"
   abort "Local bottle exception must be absent" if formula.local_bottle_path
