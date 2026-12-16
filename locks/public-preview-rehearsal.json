@@ -2,16 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49894207628",
-  "core_sha": "948b0c02c75cde580dacf4c8ddbbca539163c7e5",
-  "baseline": "2d519b893b9e1d58ee61b8f8bf7e7c6cf08d21a2",
+  "core_ref": "monterey-arm64-ci-preview-49898166459",
+  "core_sha": "78a09469c3954827c31f11f6a1c3102dc9e5f7e4",
+  "baseline": "948b0c02c75cde580dacf4c8ddbbca539163c7e5",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49894207628",
-      "manifest_sha256": "ae098cc833813df34beff611e654fe0b77040aeeaf31773b1e22e796d9699114",
+      "tag": "monterey-arm64-batch-49898166459",
+      "manifest_sha256": "b11ae809d4b7a6096b45bbcf067e36f4314f4268231fd56d61107288e5504704",
       "recipes": {
-        "luajit-openresty": "Formula/l/luajit-openresty.rb"
+        "double-conversion": "Formula/d/double-conversion.rb",
+        "llhttp": "Formula/l/llhttp.rb",
+        "nsync": "Formula/n/nsync.rb"
       }
     }
   ]
