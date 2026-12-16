@@ -10,6 +10,8 @@ on:
       - 'scripts/inspect-keg.py'
       - 'scripts/macho-paths.py'
       - 'tests/test-macho-paths.py'
+      - 'scripts/report-pilot-dependents.py'
+      - 'tests/test-pilot-dependents.py'
       - 'tests/test-pilot-release.py'
       - 'scripts/prepare-pilot-overlay.py'
       - 'locks/pilot-legacy.json'
@@ -207,6 +209,7 @@ jobs:
           set -euo pipefail
           python3 tests/test-pilot-release.py -v
           python3 tests/test-macho-paths.py -v
+          python3 tests/test-pilot-dependents.py -v
           mkdir release-preview
           python3 scripts/verify-pilot-release.py release-layout | tee release-preview/verification.json
       - uses: actions/checkout@v4
