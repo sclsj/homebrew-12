@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "mode": "exact-matrix-postflight-source-rehearsal-v1",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "upstream": {
+    "schema": 1,
+    "mode": "exact-successful-matrix-group-postflight-v1",
+    "group": "numerical-and-audio",
+    "matrix_run_id": 49837379459,
+    "run_attempt": 1,
+    "artifact_id": 17017369003,
+    "workflow_head": "923c8a11d5c8213cd6b4343dc19dd8d9c5ccd58f",
+    "matrix_sha256": "c27621a93484e323c355abca5ca66b911639d937d6d4f28d63367efefeb6446b",
+    "group_lock_sha256": "baa1f15c2fa43e15a670d1a689ad655155ffbb36807bdac4366c6f0704042820",
+    "artifact_sha256": "4dd41ce32ce4cd2a9810a7fd73752be4dd1f2bb87ac9cf383116087e96c5d2a2"
+  },
+  "postflight": {
+    "run_id": 49841549621,
+    "run_attempt": 1,
+    "workflow_head": "38a36e62f57c5e6ab0cd8c69527b25c1cdad176e",
+    "artifact_id": 17020697870,
+    "artifact_sha256": "b31c96bfc7f6999cb6a4732f71e21133c2f18de0d03ef14339dcba0a390c6391",
+    "review_lock_sha256": "899234fd46af671e3250e4a47b3129570225edef0664d07782b848b2abfd724a",
+    "candidate_manifest_sha256": "a28ad1d07b7c3d8214d63314b7447652f7ecc27bbc5781fb09620ba9a3449313"
+  },
+  "sources": {
+    "libgsm": {
+      "version": "1.0.24",
+      "url": "https://www.quut.com/gsm/gsm-1.0.24.tar.gz",
+      "sha256": "a3c40c6471928383f4abfcb2e8f24012a1f562be2f17b8d672145d5986681a92",
+      "recipe": "Formula/lib/libgsm.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "libgsm-1-LICENSE.txt": "gsm-1.0-pl24/COPYRIGHT"
+      }
+    },
+    "libsvm": {
+      "version": "3.37",
+      "url": "https://www.csie.ntu.edu.tw/~cjlin/libsvm/libsvm-3.37.tar.gz",
+      "sha256": "1fa553edc776be3d62fab4607b96ffa505093ea6e3e759a4c7f96294ff75e29a",
+      "recipe": "Formula/lib/libsvm.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "libsvm-1-LICENSE.txt": "libsvm-3.37/COPYRIGHT"
+      }
+    }
+  }
+}
