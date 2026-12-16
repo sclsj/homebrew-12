@@ -1,0 +1,40 @@
+name: Monterey original-stock discovery, no retained bytes
+on:
+  push:
+    branches: [dot/monterey-original-stock-discovery]
+    paths: [locks/monterey-discovery-reviewed.json]
+permissions:
+  contents: read
+jobs:
+  review:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-original-stock-discovery'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      lanes: ${{ steps.gate.outputs.lanes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Review exact discovery manifest
+        id: gate
+        shell: bash
+        run: python3 -I -B scripts/monterey-discovery-telemetry.py matrix
+  discover:
+    needs: review
+    name: Discovery ${{ matrix.id }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.review.outputs.lanes) }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      DISCOVERY_LANE: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Run original stock gates with no retained outputs
+        shell: bash
+        run: /usr/bin/python3 -I -B scripts/monterey-discovery-telemetry.py root

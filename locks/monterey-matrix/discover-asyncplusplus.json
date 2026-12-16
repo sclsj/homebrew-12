@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "asyncplusplus"
+  ],
+  "formulas": {
+    "asyncplusplus": {
+      "path": "Formula/a/asyncplusplus.rb",
+      "sha256": "40e3542c3e1d567a95fa3fe186cb32f48abe1c841829aa59dfc2a3f43b322fbd",
+      "version": "1.2",
+      "dependencies": [],
+      "host_tools": [
+        "cmake"
+      ]
+    }
+  }
+}

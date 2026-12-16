@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "snooze"
+  ],
+  "formulas": {
+    "snooze": {
+      "path": "Formula/s/snooze.rb",
+      "sha256": "8e5a40abe9a7b96b6c2727a887d6b30126cd88f7961b796a3771888893c837ab",
+      "version": "0.6",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}
