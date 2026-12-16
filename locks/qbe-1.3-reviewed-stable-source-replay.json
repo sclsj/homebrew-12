@@ -1,0 +1,30 @@
+{
+  "archive_basename": "qbe-1.3.tar.xz",
+  "archive_bytes": 281332,
+  "archive_encoding": "xz",
+  "archive_sha256": "d587905d620dc5e1d2bfa7c2cc642b9b837aa89a3188c6e37b53d756cf66e320",
+  "archive_tree": "qbe-1.3",
+  "branch": "refs/heads/dot/qbe-exact-source-replay",
+  "brew_revision": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "formula": "qbe",
+  "formula_class": "Qbe",
+  "max_inflated_bytes": 2097152,
+  "max_members": 180,
+  "mirrors": [],
+  "notice": {
+    "license": "MIT",
+    "member": "qbe-1.3/LICENSE",
+    "sha256": "add7f24e6d31aab495e9741f0c10ece97fda25a33047c423bfcd7b1db330653a",
+    "size": 1075
+  },
+  "patches": [],
+  "policy": "single-reviewed-stable-https-source-only-offline-brew-replay-v1",
+  "recipe_path": "Formula/q/qbe.rb",
+  "recipe_sha256": "6a54c6fa39287645b7a183a73820cf9da59f6b5be1cc01012f66e1b8da94512c",
+  "resources": [],
+  "schema": 1,
+  "stable_https_url": "https://c9x.me/compile/release/qbe-1.3.tar.xz",
+  "version": "1.3",
+  "workflow": ".github/workflows/monterey-qbe-exact-source-replay.yml"
+}

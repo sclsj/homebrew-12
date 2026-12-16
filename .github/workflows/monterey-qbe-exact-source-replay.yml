@@ -1,0 +1,83 @@
+name: Prefetch exact QBE stable source and replay named Brew offline only
+on:
+  push:
+    branches: [dot/qbe-exact-source-replay]
+    paths: [locks/qbe-1.3-reviewed-stable-source-replay.json, .github/workflows/monterey-qbe-exact-source-replay.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/qbe-exact-source-replay'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - name: Verify exact original public HTTPS archive and MIT notice with no redirects or TLS overrides
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          /usr/bin/python3 tests/test-reviewed-stable-source-replay.py -v
+          root="$RUNNER_TEMP/qbe-one-public-source-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root"
+          mkdir -m 700 "$root" "$root/transfer"
+          official() {
+            /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/curl -q --silent --show-error --fail \
+              --connect-timeout 10 --max-time 50 --max-filesize "$3" \
+              --proto '=https' --proto-redir '=https' --location --max-redirs 0 \
+              --output "$2" --write-out '%{http_code} %{url_effective} %{num_redirects} %{ssl_verify_result}\n' "$1"
+          }
+          recipe_url=https://raw.githubusercontent.com/sclsj/homebrew-core/a3533922a798949706845bbaf0a03f642ef1f7da/Formula/q/qbe.rb
+          official "$recipe_url" "$root/qbe.rb" 16384 > "$root/recipe-http.txt"
+          test "$(cat "$root/recipe-http.txt")" = "200 $recipe_url 0 0"
+          official https://c9x.me/compile/release/qbe-1.3.tar.xz "$root/transfer/qbe-1.3.tar.xz" 281332 > "$root/source-http.txt"
+          /usr/bin/python3 scripts/reviewed-stable-source-replay.py source --scope qbe \
+            --lock locks/qbe-1.3-reviewed-stable-source-replay.json --recipe "$root/qbe.rb" \
+            --transport "$root/transfer" --http-proof "$root/source-http.txt" > "$root/source-https-provenance.json"
+          mv "$root/source-https-provenance.json" "$root/transfer/source-https-provenance.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: success()
+        with:
+          name: qbe-1.3-reviewed-public-source-only-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/qbe-one-public-source-${{ github.run_id }}-${{ github.run_attempt }}/transfer/qbe-1.3.tar.xz
+            ${{ runner.temp }}/qbe-one-public-source-${{ github.run_id }}-${{ github.run_attempt }}/transfer/source-https-provenance.json
+          retention-days: 1
+          if-no-files-found: error
+  replay:
+    needs: source
+    if: needs.source.result == 'success'
+    runs-on: macos-15
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.replay.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: qbe-1.3-reviewed-public-source-only-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qbe-source-transfer-${{ github.run_id }}-${{ github.run_attempt }}
+      - id: replay
+        name: Pin the exact Brew and core, then replay only the named source with networking denied
+        shell: bash
+        run: /bin/bash scripts/hosted-reviewed-qbe-source-replay.sh
+  checkpoint:
+    needs: replay
+    if: needs.replay.result == 'success'
+    name: QBE source-only named Brew offline replay sha256 ${{ needs.replay.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Check fixed evidence digest (no build, archive, or publication)
+        shell: bash
+        env:
+          DIGEST: ${{ needs.replay.outputs.digest }}
+        run: '[[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]'
