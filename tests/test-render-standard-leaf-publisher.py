@@ -57,6 +57,16 @@ class Renderer(unittest.TestCase):
                 agedu["version"] = invalid
                 R.render(*pair(lock=add_stock_agedu))
 
+    def test_zero_padded_stock_version_remains_literal(self):
+        b43 = {"recipe":"Formula/b/b43-fwcutter.rb","version":"021","url":"https://bues.ch/b43/fwcutter/b43-fwcutter-021.tar.xz","sha256":"c21e0ccf0d15e668ade31fe4d4c424ef6be006b85f63603b6f965f4c5a6f3121","source_extension":"tar.xz","notices":{"b43-fwcutter-COPYING.txt":"b43-fwcutter-021/COPYING","b43-fwcutter-contributor-notice-source.txt":"b43-fwcutter-021/fwcutter.c","b43-fwcutter-md5-notice-source.txt":"b43-fwcutter-021/md5.c"}}
+        def add_stock_b43(lock):
+            lock["sources"]["b43-fwcutter"] = b43
+        self.assertIn(b'"b43-fwcutter":"021"', R.render(*pair(lock=add_stock_b43)))
+        for invalid in ("21", "0021", "021e0", "021\\nwrite"):
+            with self.subTest(version=invalid), self.assertRaisesRegex(ValueError, "invalid-locked-source"):
+                b43["version"] = invalid
+                R.render(*pair(lock=add_stock_b43))
+
     def test_future_pins_and_order(self):
         l, b = pair(lambda x: x.update(run_id=60000000000, sources=dict(reversed(list(x["sources"].items())))),
                     lambda x: x.update(source_run_id=60000000000, legacy_run_id=61000000000,
