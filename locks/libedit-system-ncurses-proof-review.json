@@ -1,0 +1,18 @@
+{
+  "brew_runtime_dependency_pins": {},
+  "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "expected_system_install_names": [
+    "/usr/lib/libSystem.B.dylib",
+    "/usr/lib/libncurses.5.4.dylib"
+  ],
+  "formula": "libedit",
+  "mode": "libedit-20260512-3.1-system-ncurses-proof-review-v1",
+  "recipe": "Formula/lib/libedit.rb",
+  "recipe_sha256": "86c31bc314c14e717bbfd349f6910aad982533df8ab00d2b410194d55f0a3407",
+  "schema": 1,
+  "source_sha256": "432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0",
+  "source_url": "https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz",
+  "target": "arm64_monterey",
+  "version": "20260512-3.1"
+}

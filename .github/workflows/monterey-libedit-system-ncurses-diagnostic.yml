@@ -1,0 +1,38 @@
+name: Diagnose exact libedit system ncurses linkage only
+on:
+  push:
+    branches: [dot/monterey-libedit-system-ncurses]
+    paths: [locks/libedit-system-ncurses-proof-review.json]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-system-ncurses'
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      digest: ${{ steps.proof.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - id: proof
+        name: Run exact libedit source build and original bottle re-pour on disposable ARM64
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: /bin/bash scripts/hosted-libedit-system-ncurses.sh
+  proof-only-checkpoint:
+    needs: diagnostic
+    if: needs.diagnostic.result == 'success'
+    name: libedit system-ncurses hosted-proof-only sha256 ${{ needs.diagnostic.outputs.digest }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Require a bounded public SHA checkpoint for this exact diagnostic summary
+        shell: bash
+        env:
+          DIGEST: ${{ needs.diagnostic.outputs.digest }}
+        run: '[[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]'
