@@ -1,0 +1,64 @@
+name: Fresh mpg123 fixed Cellar inventory only
+on:
+  push:
+    branches: [dot/monterey-mpg123-fixed-proof]
+    paths:
+      - '.github/workflows/monterey-mpg123-fixed-proof.yml'
+      - 'scripts/hosted-mpg123-fixed-proof.sh'
+      - 'scripts/check-mpg123-fixed-inventory.py'
+      - 'tests/test-mpg123-fixed-inventory.py'
+      - 'tests/mpg123-native-test-network.rb'
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-mpg123-fixed-proof'
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      observation: ${{ steps.proof.outputs.observation }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check fixed Cellar and Mach-O inventory refusals
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-mpg123-fixed-inventory.py
+      - name: Fresh modern build, unchanged tests, exact fixed inventory
+        id: proof
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/mpg123-proof.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          /bin/bash scripts/hosted-mpg123-fixed-proof.sh "$work" >"$work/private.stdout" 2>"$work/private.stderr" || rc=$?
+          if [[ "$rc" == 0 ]]; then
+            test -f "$work/result" && test ! -L "$work/result" && test "$(wc -c < "$work/result")" -lt 80
+            result="$(<"$work/result")"
+            case "$result" in module-payload-observed|no-module-payload-observed) ;; *) exit 1;; esac
+          else
+            result="$(tail -c 4096 "$work/private.stderr" | sed -n 's/^failure=\([a-z-]*\)$/\1/p' | tail -n 1)"
+            case "$result" in
+              host-ref|fresh-keg|pinned-checkouts|stock-test-tooling|exact-empty-dependency-metadata|official-source-and-fixture|offline-source-replay|native-test-network-control|stock-source-build-test|original-fixed-archive|local-proof-repour-test|poured-audit|poured-inventory) ;;
+              *) result=proof-refused ;;
+            esac
+          fi
+          printf 'observation=%s\n' "$result" >> "$GITHUB_OUTPUT"
+          test "$rc" = 0
+  checkpoint:
+    needs: proof
+    if: always() && needs.proof.outputs.observation != ''
+    name: mpg123 fixed inventory ${{ needs.proof.outputs.observation }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Check finite result shape
+        shell: bash
+        env:
+          RESULT: ${{ needs.proof.outputs.observation }}
+        run: '[[ "$RESULT" =~ ^[a-z-]{5,50}$ ]]'
