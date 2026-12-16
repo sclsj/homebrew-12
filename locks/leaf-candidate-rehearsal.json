@@ -1,32 +1,24 @@
 {
   "schema": 1,
-  "run_id": 49847544856,
+  "run_id": 49848168000,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17022812703,
+    "id": 17022653444,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "dfbb63d9248c6046987dde4cab22184c303e3aab9953f4f9c0c90c869992b376",
+    "sha256": "7fca98b133dbc0603cdfbcae9ce7e8bea9d78e5fa82d633798d1252663f7d754",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "bchunk": {
-      "version": "1.2.2",
-      "url": "https://github.com/hessu/bchunk/archive/refs/tags/release/1.2.2.tar.gz",
-      "sha256": "48dd464d8547f368e6e3434e3e2d53e7b1a7748b4ecc2c8a423d614b0b1f7fc4",
-      "recipe": "Formula/b/bchunk.rb",
+    "clac": {
+      "version": "0.3.5",
+      "url": "https://github.com/soveran/clac/archive/refs/tags/0.3.5.tar.gz",
+      "sha256": "ae0a989ba3efc5dbe8480aed5fe39e79e274ea51271bfa7a0193d73cca0b9711",
+      "recipe": "Formula/c/clac.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "bchunk-1-LICENSE.txt": "bchunk-release-1.2.2/COPYING"
-      }
-    },
-    "bgrep": {
-      "version": "0.3",
-      "url": "https://github.com/tmbinc/bgrep/archive/refs/tags/bgrep-0.3.tar.gz",
-      "sha256": "a54ad3101150d750c180718b487406bef630f062a5ef30fde59be10a7caaaf1e",
-      "recipe": "Formula/b/bgrep.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "bgrep-1-LICENSE.txt": "bgrep-bgrep-0.3/LICENSE"
+        "clac-1-LICENSE.txt": "clac-0.3.5/LICENSE",
+        "clac-2-LICENSE.txt": "clac-0.3.5/deps/linenoise/LICENSE",
+        "clac-3-LICENSE.txt": "clac-0.3.5/deps/sds/LICENSE"
       }
     }
   }
