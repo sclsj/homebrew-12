@@ -2,10 +2,16 @@
 """Audit a declared macOS loader graph, not arbitrary dyld runtime state."""
 import argparse
 import hashlib
+import importlib.util
 import json
 import posixpath
 import re
 from pathlib import Path
+
+identity_spec=importlib.util.spec_from_file_location(
+    "monterey_provider_identity",Path(__file__).with_name("monterey-provider-identity.py"))
+identities=importlib.util.module_from_spec(identity_spec)
+identity_spec.loader.exec_module(identities)
 
 SHA=re.compile(r"[0-9a-f]{64}")
 MAX_NODES=50000
@@ -68,10 +74,11 @@ def decode_inventory(data):
     need(type(data.get("inventory_complete")) is bool,"inventory completeness must be declared")
     for path,img in images.items():
         need(canon(path)==path and path!="/" and not path.endswith("/"),f"noncanonical inventory path: {path}")
-        need(isinstance(img,dict) and secure_digest(img.get("sha256")),f"missing measured image digest: {path}")
+        need(isinstance(img,dict),f"invalid image inventory record: {path}")
+        identities.inventory_identity(img,path)
         need(img.get("type") in ("executable","dylib"),f"unsupported image type: {path}")
         need(len(list_field(img,"rpaths"))<=MAX_RPATHS,f"too many rpaths: {path}")
-        if "path_kind" in img and img["path_kind"] not in ("regular","unresolved-alias"):
+        if "path_kind" in img and img["path_kind"] not in ("regular","unresolved-alias","system-cache"):
             raise Unsupported(f"unsupported physical path model at {path}")
     return images
 
@@ -100,7 +107,7 @@ def audit(data):
     need(root==data["root"] and root in images and images[root]["type"]=="executable",
          "root must be a declared canonical executable path")
     need(secure_digest(data.get("expected_root_sha256")),"missing expected root digest")
-    if images[root]["sha256"]!=data["expected_root_sha256"]:
+    if images[root].get("sha256")!=data["expected_root_sha256"]:
         return {"status":"fail","errors":[f"hash mismatch: {root}"],"edges":[],
                 "unverified_reasons":[]}
     complete=data.get("inventory_complete") is True
@@ -149,18 +156,33 @@ def audit(data):
                 unknown.append(f"{path} {name}: earlier unbound @rpath candidate may shadow provider")
                 continue
             target=images[provider]
-            e.update(provider=provider,sha256=target["sha256"],shadowed=hits[1:])
+            identity=identities.inventory_identity(target,provider)
+            e.update(provider=provider,provider_identity=identity,shadowed=hits[1:])
+            if identity["kind"]==identities.FILE:
+                e["sha256"]=identity["sha256"]
             if target.get("path_kind")=="unresolved-alias":
                 unknown.append(f"{path} {name}: unresolved alias at {provider}")
                 continue
             if target["type"]!="dylib":
                 failures.append(f"{path} {name}: first candidate is not a dylib")
                 continue
-            if not secure_digest(dep.get("expected_sha256")):
-                unknown.append(f"{path} {name}: missing expected provider hash")
+            expected=identities.expected_identity(dep)
+            if expected is None:
+                unknown.append(f"{path} {name}: missing expected provider hash or typed cache identity")
                 continue
-            if target["sha256"]!=dep["expected_sha256"]:
-                failures.append(f"{path} {name}: first candidate hash mismatch at {provider}")
+            if identity["kind"]!=expected["kind"]:
+                failures.append(f"{path} {name}: expected provider type differs at {provider}")
+                continue
+            if identity["kind"]==identities.CACHE and (
+                data.get("system_cache_policy")!=identities.CACHE_POLICY or
+                name!=provider or not identities.system_path(name)
+            ):
+                unknown.append(f"{path} {name}: system cache requires explicit direct absolute selection; "
+                               "no runpath or disk fallback is inferred")
+                continue
+            if identity!=expected:
+                detail="hash" if identity["kind"]==identities.FILE else "typed cache identity"
+                failures.append(f"{path} {name}: first candidate {detail} mismatch at {provider}")
                 continue
             child_has_inherited=inherited or bool(raw_rpaths)
             todo.append((provider,child_has_inherited))

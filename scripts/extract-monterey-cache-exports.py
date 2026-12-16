@@ -90,6 +90,9 @@ def provider(maps,va):
     cmds=mapped(maps,va+32,span)
     p=0
     dependencies=[]
+    loader_deps=[]
+    rpaths=[]
+    ld_kind={0xc:"load",0x80000018:"weak",0x8000001f:"reexport",0x80000023:"upward",0x20:"lazy"}
     whole=[]
     extents=set()
     linkedit=[]
@@ -108,8 +111,13 @@ def provider(maps,va):
                 install_name=nm
             else:
                 dependencies.append(nm)
+                loader_deps.append({"name":nm,"kind":ld_kind[cmd]})
                 if cmd==0x8000001f:
                     whole.append(nm)
+        elif cmd==0x8000001c:
+            pos,=u("<I",c,8)
+            need(pos>=12,"invalid cache image rpath offset")
+            rpaths.append(text_field(c,pos,len(c),"rpath"))
         elif cmd in (0x22,0x80000022,0x80000033):
             need(size==(16 if cmd==0x80000033 else 48),"invalid cache image export command")
             off,length=u("<2I",c,8 if cmd==0x80000033 else 40)
@@ -130,10 +138,12 @@ def provider(maps,va):
         raise Unsupported("cache export trie exceeds byte budget")
     trie=mapped(maps,vm+off-base,sz)
     exports,aliases,attrs=macho.decode_export_trie(trie,dependencies)
-    return {"complete":True,"install_name":install_name,"exports":sorted(exports),
+    return {"complete":True,"source_kind":"monterey-dyld-cache-image-v1",
+            "install_name":install_name,"exports":sorted(exports),
             "reexports":aliases,"reexport_libraries":whole,"export_attributes":attrs,
             "export_trie_sha256":hashlib.sha256(trie).hexdigest(),
-            "load_commands_sha256":hashlib.sha256(cmds).hexdigest()}
+            "load_commands_sha256":hashlib.sha256(cmds).hexdigest(),
+            "loader_metadata":{"dependencies":loader_deps,"rpaths":rpaths}}
 
 def inventory(lock,buffers):
     need(lock.get("schema")==1 and lock.get("layout")=="apple-dyld-955-subcache-v1",

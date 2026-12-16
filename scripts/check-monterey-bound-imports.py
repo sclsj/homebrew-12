@@ -15,6 +15,7 @@ def module(name):
 
 macho=module("check-monterey-imports")
 graph=module("check-monterey-loader-graph")
+identities=graph.identities
 
 class Unverified(ValueError):
     pass
@@ -46,7 +47,7 @@ def edge_index(edges):
         key=(edge["loader"],edge["ordinal"])
         # The graph may visit one dylib under more than one inherited state.
         # Equivalent resolutions can be deduplicated, conflicting ones cannot.
-        value={k:edge.get(k) for k in ("name","kind","provider","sha256","weak_missing")}
+        value={k:edge.get(k) for k in ("name","kind","provider","sha256","provider_identity","weak_missing")}
         if key in index and index[key]!=value:
             raise Unverified(f"ambiguous bound ordinal {key[1]} for {key[0]}")
         index[key]=value
@@ -80,15 +81,47 @@ def bound_audit(image,inventory,export_db):
     images=inventory["images"]
     errors,missing,weak_missing,verified=[],[],[],[]
 
-    def lookup_record(path,hash_expected):
+    validated_cache={}
+    def lookup_record(path,selected):
         record=providers.get(path)
         if not isinstance(record,dict) or record.get("complete") is not True:
             raise Unverified(f"no complete export record for selected provider {path}")
+        if selected["kind"]==identities.CACHE:
+            old=validated_cache.get(path)
+            if old is not None and old==selected:
+                return record
+            if (record.get("source_kind")!=identities.CACHE or "sha256" in record or
+                not digest(record.get("export_trie_sha256")) or
+                not digest(record.get("load_commands_sha256"))):
+                raise Unverified(f"typed cache export record missing or impersonates a standalone file: {path}")
+            actual=identities.from_cache_record(record,export_db.get("provenance"))
+            if actual!=selected:
+                raise ValueError(f"cache provenance differs from bound provider: {path}")
+            expected_meta={"dependencies":[{"name":d["name"],"kind":d["kind"]}
+                                            for d in images[path].get("dependencies",[])],
+                           "rpaths":images[path].get("rpaths",[])}
+            if record.get("loader_metadata")!=expected_meta:
+                raise Unverified(f"cached image load metadata differs from pinned graph: {path}")
+            validated_cache[path]=selected
+            return record
+        if (record.get("source_kind")==identities.CACHE or "export_trie_sha256" in record or
+            "load_commands_sha256" in record):
+            raise Unverified(f"cached image cannot substitute a pinned standalone provider: {path}")
         if not digest(record.get("sha256")):
             raise Unverified(f"no full-image digest witness for export record {path}")
-        if record["sha256"]!=hash_expected:
+        if record["sha256"]!=selected["sha256"]:
             raise ValueError(f"export record hash differs from selected provider: {path}")
         return record
+
+    for edge in edges.values():
+        selected=edge.get("provider_identity")
+        if selected and selected["kind"]==identities.CACHE:
+            try:
+                lookup_record(edge["provider"],selected)
+            except Unverified as e:
+                gaps.append(str(e))
+            except ValueError as e:
+                errors.append(str(e))
 
     def by_name(path,name,kind=None):
         commands=images[path].get("dependencies",[])
@@ -98,23 +131,25 @@ def bound_audit(image,inventory,export_db):
             raise Unverified(f"re-export target {name!r} is unbound or has ambiguous ordinals in {path}")
         return edges[path,hits[0]]
 
-    def resolve(path,sha,symbol,seen,budget):
+    def resolve(path,identity,symbol,seen,budget):
         if (path,symbol) in seen:
             raise Unverified(f"bound re-export cycle: {path}: {symbol}")
         if len(seen)>=128 or not budget[0]:
             raise Unverified("bound re-export lookup exceeds traversal budget")
         budget[0]-=1
-        rec=lookup_record(path,sha)
+        rec=lookup_record(path,identity)
         exports,aliases,umbrellas=rec.get("exports"),rec.get("reexports",{}),rec.get("reexport_libraries",[])
         if not isinstance(exports,list) or not isinstance(aliases,dict) or not isinstance(umbrellas,list):
             raise Unverified(f"invalid export record structure: {path}")
         next_seen=seen+((path,symbol),)
-        current={"provider":path,"sha256":sha,"symbol":symbol}
+        current={"provider":path,"provider_identity":identity,"symbol":symbol}
+        if identity["kind"]==identities.FILE:
+            current["sha256"]=identity["sha256"]
 
         def follow(edge,sym):
             if not edge.get("provider"):
                 raise Unverified(f"weak or unresolved re-export target in {path}")
-            found=resolve(edge["provider"],edge["sha256"],sym,next_seen,budget)
+            found=resolve(edge["provider"],edge["provider_identity"],sym,next_seen,budget)
             if found is not None:
                 found["path"].insert(0,current)
             return found
@@ -160,9 +195,9 @@ def bound_audit(image,inventory,export_db):
         if not selected.get("provider"):
             gaps.append(f"provider absent for root ordinal {ordinal}: {symbol}")
             continue
-        path,sha=selected["provider"],selected["sha256"]
+        path,identity=selected["provider"],selected["provider_identity"]
         try:
-            terminal=resolve(path,sha,symbol,(),[50000])
+            terminal=resolve(path,identity,symbol,(),[50000])
         except Unverified as e:
             gaps.append(str(e))
             continue
@@ -170,7 +205,9 @@ def bound_audit(image,inventory,export_db):
             errors.append(str(e))
             continue
         witness={"ordinal":ordinal,"name":selected["name"],"symbol":symbol,"weak":weak,
-                 "selected_provider":path,"selected_sha256":sha}
+                 "selected_provider":path,"selected_identity":identity}
+        if identity["kind"]==identities.FILE:
+            witness["selected_sha256"]=identity["sha256"]
         if terminal is not None:
             verified.append({**witness,"resolved_export":terminal})
         else:

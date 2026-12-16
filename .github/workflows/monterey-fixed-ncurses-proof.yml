@@ -196,6 +196,11 @@ jobs:
               raise SystemExit('Missing or wrong cached loopback bottle bytes')
           PY
           phase=runtime
+          # Brew 4.4.17 uses sandbox.deny_all_network for its formula test
+          # when this policy is denied and the macOS sandbox is available.
+          test -x /usr/bin/sandbox-exec
+          /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
+          export HOMEBREW_FORMULA_TEST_NETWORK=deny
           "$brew" test ncurses 2>&1 | tee proof-evidence/formula-test.log
           "$brew" linkage --test ncurses | tee proof-evidence/linkage.log
           /usr/bin/python3 scripts/inspect-keg.py "$keg" --formula ncurses > proof-evidence/macho.json
