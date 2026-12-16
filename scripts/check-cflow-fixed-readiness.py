@@ -77,11 +77,15 @@ def label(metadata, archive_sha):
     t=bottle["tags"][TARGET]
     need(t["sha256"]==archive_sha and t["local_filename"]==STEM+".tar.gz" and
          t["filename"] in {STEM+".tar.gz",f"cflow-{VERSION}.{TARGET}.bottle.tar.gz"} and
-         any("prefix" in d for d in (t,bottle)) and
          all(d["prefix"]==PREFIX for d in (t,bottle) if "prefix" in d),"wrong-original-bottle-identity")
+    # Pinned Brew 7.0.19 dev-cmd/bottle.rb generates bottle.cellar, not
+    # bottle.prefix or tags[tag].prefix. A supplied prefix must still agree.
+    # The exact fixed path proves its parent prefix, also measured by the shell.
     positions=[d["cellar"] for d in (t,bottle) if "cellar" in d]
-    need(len(positions)>0 and all(x==positions[0] for x in positions),"inconsistent-original-cellar")
-    if positions[0]==CELLAR:
+    need("cellar" in bottle and all(x==bottle["cellar"] for x in positions),
+         "inconsistent-original-cellar")
+    if bottle["cellar"]==CELLAR:
+        need(str(Path(bottle["cellar"]).parent)==PREFIX,"wrong-fixed-cellar-parent")
         return "fixed-standard"
     if positions[0] in {"any",":any","any_skip_relocation",":any_skip_relocation"}:
         return "relocatable-not-fixed"

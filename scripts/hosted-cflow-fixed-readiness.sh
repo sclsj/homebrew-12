@@ -7,7 +7,7 @@ trap 'exit "$phase"' ERR
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
-test "$GITHUB_REF" = refs/heads/dot/monterey-fixed-cflow-readiness
+test "$GITHUB_REF" = refs/heads/dot/monterey-fixed-cflow-readiness-v2
 test "$(/usr/bin/uname -m)" = arm64
 test "$(/usr/bin/sw_vers -productVersion | cut -d . -f 1)" = 15
 test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"

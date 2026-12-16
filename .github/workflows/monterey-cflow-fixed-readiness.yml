@@ -1,13 +1,13 @@
 name: Review fresh Cflow 1.8 fixed Cellar readiness only
 on:
   push:
-    branches: [dot/monterey-fixed-cflow-readiness]
+    branches: [dot/monterey-fixed-cflow-readiness-v2]
     paths: [locks/cflow-fixed-readiness.active]
 permissions:
   contents: read
 jobs:
   readiness:
-    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-cflow-readiness'
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-cflow-readiness-v2'
     runs-on: macos-15
     timeout-minutes: 30
     steps:

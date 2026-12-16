@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 REPOSITORY = "sclsj/homebrew-12"
-REF = "refs/heads/dot/monterey-fixed-cflow-readiness"
+REF = "refs/heads/dot/monterey-fixed-cflow-readiness-v2"
 MARKER = "locks/cflow-fixed-readiness.active"
 MARKER_BYTES = b"cflow-fixed-metadata-readiness-v1\n"
 META = (
