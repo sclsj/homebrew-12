@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "stage": "monterey-compression-poc-49549921174",
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [
+    {
+      "run_id": 49543681995,
+      "artifact": "core-compression-build",
+      "directory": "compression",
+      "bottles": {
+        "lz4": {
+          "version": "1.11.1",
+          "sha256": "2f600a7e8a78b3661aa68716072038706884ad1be759f462cb0d8883c635ce70"
+        },
+        "xz": {
+          "version": "5.8.5",
+          "sha256": "077871999ccfd0b897020c132e28e365ab52f61bae210c822e35c51a5fed5fbe"
+        },
+        "zstd": {
+          "version": "1.6.0",
+          "sha256": "558ce553f1a0a000e077a28669ba01df0bc3a6e29b19f40be140046397942622"
+        }
+      }
+    },
+    {
+      "run_id": 49549921174,
+      "artifact": "squashfs-reused-dependencies",
+      "directory": "squashfs",
+      "bottles": {
+        "squashfs": {
+          "version": "4.7.5",
+          "sha256": "6e9bb85c2bfdf673f93409d236dd271f715b884a86cbd2756688e9575da09761"
+        }
+      }
+    }
+  ],
+  "official_dependencies": {
+    "lzo": {
+      "version": "2.10",
+      "sha256": "e16072e8ef7a8810284ccea232a7333a2b620367814b133a455217d22e89ae8e"
+    }
+  }
+}
