@@ -143,7 +143,7 @@ jobs:
             phase=ordinary-original-test-case-a
             quiet compile test "$name"
             quiet guard_case baseline-original-clean-success
-            printf 'html-xml-utils88-clean-original-passed-variant-not-run-no-retention\n'
+            printf '::notice title=HTML/XML Utils A/B result::stock-passed-variant-not-run\n'
             exit 0
           fi
           phase=clean-original-iconv-family-required
@@ -185,4 +185,4 @@ jobs:
           toolchain >"$work/toolchain-final" 2>>"$work/$phase.log"
           /usr/bin/cmp -s "$work/toolchain-initial" "$work/toolchain-final"
           checkout_state "$variant_recipe" "$formula"
-          printf 'html-xml-utils88-clean-iconv-original-reproduced-additive-Apple-provider-variant-hosted-only-no-retention\n'
+          printf '::notice title=HTML/XML Utils A/B result::apple-iconv-variant-passed\n'
