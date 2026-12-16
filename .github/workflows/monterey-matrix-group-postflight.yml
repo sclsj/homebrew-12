@@ -1,0 +1,57 @@
+name: Export one reviewed and sealed Monterey matrix group as a candidate
+on:
+  push:
+    branches: [dot/monterey-rollback, "dot/monterey-postflight-*"]
+    paths: ['locks/monterey-matrix-postflight-reviewed.json']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  postflight:
+    if: github.repository == 'sclsj/homebrew-12' && (github.ref == 'refs/heads/dot/monterey-rollback' || startsWith(github.ref, 'refs/heads/dot/monterey-postflight-'))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test failure cases and read only the exact original Actions attempt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 tests/test-export-matrix-group.py -v
+          lock=locks/monterey-matrix-postflight-reviewed.json
+          mkdir inputs
+          run="$(jq -er .matrix_run_id "$lock")"
+          attempt="$(jq -er .run_attempt "$lock")"
+          artifact="$(jq -er .artifact_id "$lock")"
+          head="$(jq -er .workflow_head "$lock")"
+          [[ "$run" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ && "$artifact" =~ ^[1-9][0-9]*$ ]]
+          [[ "$head" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt" > inputs/original-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" > inputs/original-artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > inputs/original.zip
+          git init -q inputs/build-checkout
+          git -C inputs/build-checkout fetch --depth=1 "https://github.com/sclsj/homebrew-12.git" "$head"
+          test "$(git -C inputs/build-checkout rev-parse FETCH_HEAD)" = "$head"
+          git -C inputs/build-checkout checkout --detach "$head"
+          git init -q inputs/core
+          git -C inputs/core fetch --depth=1 "https://github.com/sclsj/homebrew-core.git" a3533922a798949706845bbaf0a03f642ef1f7da
+          test "$(git -C inputs/core rev-parse FETCH_HEAD)" = a3533922a798949706845bbaf0a03f642ef1f7da
+          git -C inputs/core checkout --detach a3533922a798949706845bbaf0a03f642ef1f7da
+      - name: Replay and revalidate the exact sealed build without executing Brew
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/export-matrix-group.py --review locks/monterey-matrix-postflight-reviewed.json             --run inputs/original-run.json --artifact inputs/original-artifact.json --archive inputs/original.zip             --build-checkout inputs/build-checkout --core inputs/core --run-id "$GITHUB_RUN_ID" --output reviewed-postflight
+          (cd reviewed-postflight/release-layout/assets && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: monterey-matrix-postflight-candidate-NOT-PUBLISHED-${{ github.run_id }}
+          path: reviewed-postflight/
+          if-no-files-found: error
+          retention-days: 14
