@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "mode": "exact-successful-matrix-group-postflight-v1",
+  "group": "numerical-and-audio",
+  "matrix_run_id": 49837379459,
+  "run_attempt": 1,
+  "artifact_id": 17017369003,
+  "workflow_head": "923c8a11d5c8213cd6b4343dc19dd8d9c5ccd58f",
+  "matrix_sha256": "c27621a93484e323c355abca5ca66b911639d937d6d4f28d63367efefeb6446b",
+  "group_lock_sha256": "baa1f15c2fa43e15a670d1a689ad655155ffbb36807bdac4366c6f0704042820",
+  "artifact_sha256": "4dd41ce32ce4cd2a9810a7fd73752be4dd1f2bb87ac9cf383116087e96c5d2a2"
+}
