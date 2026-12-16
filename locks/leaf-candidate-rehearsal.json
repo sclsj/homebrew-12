@@ -1,32 +1,33 @@
 {
   "schema": 1,
-  "run_id": 49829405445,
+  "run_id": 49832539072,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17014664540,
+    "id": 17017425497,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "76013b3a9ad2d74b040a59f6544b2f6b5e9febc8bd5e83a61ddabd9d5ebfa3bc",
+    "sha256": "8a3656202feff1dfeda2f43bcd7a0e18e0b788526b6a268a5b628bd8195f3dcc",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "libntlm": {
-      "version": "1.8",
-      "url": "https://download.savannah.nongnu.org/releases/libntlm/libntlm-1.8.tar.gz",
-      "sha256": "ce6569a47a21173ba69c990965f73eb82d9a093eb871f935ab64ee13df47fda1",
-      "recipe": "Formula/lib/libntlm.rb",
+    "libffi": {
+      "version": "3.8.3",
+      "url": "https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz",
+      "sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+      "recipe": "Formula/lib/libffi.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libntlm-LICENSE.txt": "libntlm-1.8/COPYING"
+        "libffi-1-LICENSE.txt": "libffi-3.8.3/LICENSE",
+        "libffi-2-LICENSE.txt": "libffi-3.8.3/LICENSE-BUILDTOOLS"
       }
     },
-    "libunibreak": {
-      "version": "8.0.1",
-      "url": "https://github.com/adah1972/libunibreak/releases/download/libunibreak_8_0_1/libunibreak-8.0.1.tar.gz",
-      "sha256": "ac0dcc96c395bc86ff7f86f6b91d8b45bc8c39db775f3f1e73f947a11520737b",
-      "recipe": "Formula/lib/libunibreak.rb",
+    "libyaml": {
+      "version": "0.2.7",
+      "url": "https://github.com/yaml/libyaml/archive/refs/tags/0.2.7.tar.gz",
+      "sha256": "7f76964485c67dc4e1537fdfd4ad5c8772bcef501c5451b617e43f831034994e",
+      "recipe": "Formula/lib/libyaml.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libunibreak-LICENSE.txt": "libunibreak-8.0.1/src/linebreak.h"
+        "libyaml-1-LICENSE.txt": "libyaml-0.2.7/License"
       }
     }
   }
