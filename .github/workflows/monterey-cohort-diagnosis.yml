@@ -54,4 +54,16 @@ jobs:
                   relevant.append(line[:320])
           msg="\n".join(relevant[-18:]).replace("%","%25").replace("\n","%0A").replace("\r","%0D")
           print("::notice title=Cohort diagnosis::"+msg[:5500])
+          print("::notice title=Diagnostic bytes::"+f"artifact tail={len(build)} job log={Path('job.log').stat().st_size}")
+          tail=[line[:450] for line in build.splitlines() if not re.search(r"(Authorization|Bearer|GH_TOKEN|password|token=)",line,re.I)][-40:]
+          print("::notice title=Last cohort artifact lines::"+"\n".join(tail)[-6500:].replace("%","%25").replace("\n","%0A").replace("\r","%0D"))
+          with zipfile.ZipFile("cohort.zip") as z:
+              for p in z.namelist():
+                  if p.endswith(("-source-audit.json","-poured-audit.json")):
+                      try:
+                          d=json.loads(z.read(p))
+                      except ValueError:
+                          continue
+                      if d.get("errors"):
+                          print("::notice title=Mach-O audit::"+json.dumps(d["errors"])[:3500].replace("%","%25"))
           PY
