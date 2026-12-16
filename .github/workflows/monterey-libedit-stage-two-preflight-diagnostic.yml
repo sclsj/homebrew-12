@@ -1,0 +1,85 @@
+name: Diagnose exact libedit runtime-ref preflight without a build
+on:
+  push:
+    branches: [dot/monterey-libedit-runtime-witness]
+    paths:
+      - '.github/workflows/monterey-libedit-stage-two-preflight-diagnostic.yml'
+      - 'scripts/probe-libedit-stage-two-preflight-diagnostic.py'
+      - 'tests/test-probe-libedit-stage-two-preflight-diagnostic.py'
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-runtime-witness'
+    runs-on: macos-15
+    timeout-minutes: 8
+    outputs:
+      status: ${{ steps.probe.outputs.status }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check exact-ref preflight diagnosis fixtures without a build
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-probe-libedit-stage-two-preflight-diagnostic.py
+      - name: Diagnose original pre-source guards in the genuine runtime ref
+        id: probe
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ANALYTICS=1
+          export HOMEBREW_CURL_PATH=/usr/bin/curl HOMEBREW_GIT_PATH=/usr/bin/git
+          export HOMEBREW_CACHE="$RUNNER_TEMP/libedit-system-ncurses-cache-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$HOMEBREW_CACHE" && test ! -L "$HOMEBREW_CACHE"
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-stage-two-diag.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          compgen -e | /usr/bin/python3 -I -S -B scripts/probe-libedit-stage-two-preflight-diagnostic.py \
+            > "$work/result.json" 2> "$work/private.stderr" || rc=$?
+          /usr/bin/python3 -I -S -B - "$work/result.json" "$rc" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert not p.is_symlink() and 0<p.stat().st_size<250
+          doc=json.loads(p.read_bytes())
+          assert set(doc)=={"status"}
+          result=doc["status"]
+          if result=="genuine-runtime-preflight-diagnostic-proven":
+              assert sys.argv[2]=="0"
+          else:
+              assert sys.argv[2]!="0" and result in {
+                  "adapter-source-digest-not-exact","genuine-runtime-host-or-ref-refused","genuine-runtime-ref-not-exact","input-digest-or-stability-refused",
+                  "stage-helpers-not-exact","outer-shell-environment-refused","fixed-toolchain-digest-refused",
+                  "app-static-file-refused","app-fixed-digest-refused","app-apple-signature-refused","app-disk-uuid-refused",
+                  "default-sdk-path-refused","default-sdk-version-refused","default-clang-path-refused",
+                  "default-toolchain-dispatch-or-digest-refused","app-sample-changed",
+                  "provider-child-invocation-refused","provider-child-terminal-refused","provider-child-proof-refused",
+                  "provider-stage-sample-changed","ready-child-invocation-refused","ready-child-terminal-refused",
+                  "ready-child-host-or-ref-refused","ready-child-runtime-ref-not-exact","ready-child-required-env-missing","ready-child-env-value-drift",
+                  "ready-child-dyld-key-present","ready-child-sdkroot-present","ready-child-developer-dir-present",
+                  "ready-child-python-flag-present","ready-child-pyvenv-launcher-key","ready-child-other-extra-env",
+                  "ready-child-provider-proof-refused","old-verifier-host-check-refused","old-verifier-env-check-refused",
+                  "old-verifier-negative-audit-different","private-operation-refused"}
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              print("status="+result,file=f)
+          PY
+          test "$rc" = 0
+  checkpoint:
+    needs: diagnostic
+    if: always() && needs.diagnostic.outputs.status != ''
+    name: libedit no-build preflight ${{ needs.diagnostic.outputs.status }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check finiteness only
+        shell: bash
+        env:
+          STATUS: ${{ needs.diagnostic.outputs.status }}
+        run: '[[ "$STATUS" =~ ^[a-z-]{5,60}$ ]]'
