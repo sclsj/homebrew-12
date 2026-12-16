@@ -57,3 +57,31 @@ record. Every draft group still requires live Brew resolution, exact source
 and its build tools, an independent original artifact/staging review for
 reused bottles, and normal build/repour/test/release gates. A later wave
 depending on an earlier draft waits for exact successful earlier results.
+
+## Optional exact release-reference affinity
+
+An approved draft lock can set group_by_exact_release_references to the
+JSON Boolean true. Within each existing topological layer, an alternative
+packing can put independent roots that share complete exact recorded
+release references on the same disposable runner. It is accepted only
+if it saves manifest or bottle references counted once per runner,
+without increasing either reference count or the number of runners.
+Group size, host/target isolation, concurrency, prior-draft dependencies,
+and all eligibility rules are unchanged. Ties and cases without savings
+retain the first-fit layout. Without opt-in, existing output is unchanged.
+
+The added metrics count planning references, not HTTP requests, verified
+cache hits or reusable raw producer artifacts. For example, four independent
+roots across two releases can use two prep contexts instead of four by
+grouping two roots that need each same exact release. Joining them does
+NOT admit either dependency. The standard live resolver, exact original
+artifact plus metadata intake, public manifest and raw byte checks,
+ordinary installation/tests, and independent release gate all still apply.
+
+At the reviewed canonical snapshot 805dde4d62f2e9c07c3a4eac0a3d7552658502cb,
+the public ledger does not record download-ready original stage-artifact
+identities. A release-only cache hit is insufficient for strict staging;
+fixed-location, expired/missing originals, and cross-revision input
+still have no new admission policy. For the highest impact later, retain
+a reviewed exact original producer provenance index from successful runs
+and keep it independent from this draft optimizer.

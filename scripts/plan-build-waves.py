@@ -144,9 +144,64 @@ def topo(nodes, deps):
     return layers, set(active)
 
 
+def release_inputs(draft):
+    # Planning references only. Original artifact and stage admissibility remain unproven.
+    refs = draft["requires_independent_release_and_original_stage_validation"].values()
+    return ({(r["baseline"], r["tag"], r["manifest_sha256"]) for r in refs},
+            {r["sha256"] for r in refs})
+
+
+def pack_ready(order, drafts, group_size, *, affinity=False):
+    groups = []
+    for n in order:
+        row = drafts[n]
+        targets, tooling = set(row["target_closure"]), set(row["host_closure"])
+        manifests, blobs = release_inputs(row)
+        eligible = [g for g in groups if len(g["jobs"]) < group_size and
+                    not (targets & g["host"] or tooling & g["target"])]
+        if eligible:
+            g = max(eligible, key=lambda v: (len(manifests & v["manifests"]),
+                                             len(blobs & v["blobs"]))) if affinity else eligible[0]
+        else:
+            g = {"jobs": [], "target": set(), "host": set(), "manifests": set(), "blobs": set()}
+            groups.append(g)
+        g["jobs"].append(n)
+        g["target"].update(targets)
+        g["host"].update(tooling)
+        g["manifests"].update(manifests)
+        g["blobs"].update(blobs)
+    return groups
+
+
+def grouping_cost(groups):
+    return (len(groups), sum(len(g["manifests"]) for g in groups), sum(len(g["blobs"]) for g in groups))
+
+
+def preferred_groups(order, drafts, group_size, enabled):
+    baseline = pack_ready(order, drafts, group_size)
+    before = grouping_cost(baseline)
+    if not enabled or len(baseline) < 2:
+        return baseline, before, before
+    priority = {n: k for k, n in enumerate(order)}
+    signatures = {n: tuple(tuple(sorted(items)) for items in release_inputs(drafts[n])) for n in order}
+    counts = defaultdict(int)
+    for signature in signatures.values():
+        counts[signature] += 1
+    clustered = sorted(order, key=lambda n: (-bool(signatures[n][0]), -counts[signatures[n]],
+                                              signatures[n], priority[n]))
+    alternative = pack_ready(clustered, drafts, group_size, affinity=True)
+    after = grouping_cost(alternative)
+    # Never add runners, increase either preparation count, or reorder for an unproven tie.
+    if all(a <= b for a, b in zip(after, before)) and after[1:] != before[1:]:
+        return alternative, before, after
+    return baseline, before, before
+
+
 def plan(lock, inv, catalog, evidence, quarantine, shortlist=None):
     require(lock["schema"] == 1 and lock["target"] == p.TARGET and lock["mode"] == "offline-reviewed-build-waves-v1",
             "Unexpected planning lock")
+    affinity = lock.get("group_by_exact_release_references", False)
+    require(type(affinity) is bool, "Exact release-reference grouping must be explicitly Boolean")
     group_size, concurrency = lock["max_group_size"], lock["max_parallel_groups"]
     require(type(group_size) is int and 1 <= group_size <= 12 and
             type(concurrency) is int and 1 <= concurrency <= 12, "Use wave/group bounds between one and twelve")
@@ -199,6 +254,8 @@ def plan(lock, inv, catalog, evidence, quarantine, shortlist=None):
                        "tools": sorted(set(graph[n]["host_tools"]) - hosts.keys())}
     drafts = {}
     phases = []
+    affinity_totals = [[0, 0, 0], [0, 0, 0]]
+    improved_layers = 0
     for layer in layers:
         ready = []
         for n in layer:
@@ -246,28 +303,33 @@ def plan(lock, inv, catalog, evidence, quarantine, shortlist=None):
             ready.append(n)
         # Independent groups are disposable runners, never background jobs
         # sharing one Homebrew. Partition incompatible roles before grouping.
-        groups = []
-        for n in sorted(ready, key=lambda k: (k not in order_hints, k)):
-            row = drafts[n]
-            targets, tooling = set(row["target_closure"]), set(row["host_closure"])
-            for g in groups:
-                if len(g["jobs"]) < group_size and not (targets & g["host"] or tooling & g["target"]):
-                    break
-            else:
-                g = {"jobs": [], "target": set(), "host": set()}
-                groups.append(g)
-            g["jobs"].append(n)
-            g["target"].update(targets)
-            g["host"].update(tooling)
+        order = sorted(ready, key=lambda k: (k not in order_hints, k))
+        groups, original_cost, new_cost = preferred_groups(order, drafts, group_size, affinity)
+        if affinity:
+            for total, row in zip(affinity_totals, (original_cost, new_cost)):
+                for i, n in enumerate(row):
+                    total[i] += n
+            improved_layers += int(original_cost != new_cost)
         phases.extend([[{"formulas": g["jobs"]} for g in groups[i:i+concurrency]]
                        for i in range(0, len(groups), concurrency)])
     compact = [{"wave": w, "groups": phase}
                for w, phase in enumerate(phases, 1)]
-    return {"schema": 1, "status": "offline-draft-only-live-resolution-and-review-required",
+    output = {"schema": 1, "status": "offline-draft-only-live-resolution-and-review-required",
             "core_revision": lock["core_revision"], "target": p.TARGET, "roots": sorted(roots),
             "source_candidates": drafts, "resolved_input_states": info, "waves": compact,
             "unmeasured_inventory_count": len(paths.keys() - graph.keys()),
             "build_or_release_authorized": False, "monterey_abi_verified": False, "native_runtime_verified": False}
+    if affinity:
+        keys = ("groups", "recorded_manifest_references_per_group_total", "recorded_bottle_references_per_group_total")
+        output["release_reference_grouping"] = {
+            "status": "draft-affinity-only-not-stage-admission",
+            "improved_topological_layers": improved_layers,
+            "first_fit": dict(zip(keys, affinity_totals[0])),
+            "chosen": dict(zip(keys, affinity_totals[1])),
+            "independent_original_stage_validation_required": True,
+            "cache_reuse_admitted": False,
+        }
+    return output
 
 
 if __name__ == "__main__":

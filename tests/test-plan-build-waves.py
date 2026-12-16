@@ -129,6 +129,45 @@ class Waves(unittest.TestCase):
         self.assertEqual(out["resolved_input_states"]["wrong"]["category"], "host-target-role-collision")
         self.assertEqual(out["resolved_input_states"]["nested"]["category"], "unresolved-required-dependency")
 
+    def test_exact_release_affinity_saves_duplicate_per_runner_preparation_without_admission(self):
+        self.formula("one")
+        self.formula("two")
+        self.release("one", run=100)
+        self.release("two", run=101)
+        for name, dep in (("alpha", "one"), ("beta", "two"), ("charlie", "one"), ("delta", "two")):
+            self.formula(name, deps=[dep])
+        baseline = self.plan("alpha", "beta", "charlie", "delta")
+        self.assertEqual(self.wave_sets(baseline), [[["alpha", "beta"], ["charlie", "delta"]]])
+        self.assertNotIn("release_reference_grouping", baseline)
+        self.lock["group_by_exact_release_references"] = True
+        out = self.plan("delta", "alpha", "beta", "charlie")
+        self.assertEqual(self.wave_sets(out), [[["alpha", "charlie"], ["beta", "delta"]]])
+        self.assertEqual(out["source_candidates"], baseline["source_candidates"])
+        self.assertEqual(out["resolved_input_states"], baseline["resolved_input_states"])
+        stats = out["release_reference_grouping"]
+        self.assertEqual(stats["first_fit"]["recorded_manifest_references_per_group_total"], 4)
+        self.assertEqual(stats["chosen"]["recorded_manifest_references_per_group_total"], 2)
+        self.assertEqual(stats["chosen"]["recorded_bottle_references_per_group_total"], 2)
+        self.assertEqual(stats["chosen"]["groups"], stats["first_fit"]["groups"])
+        self.assertFalse(stats["cache_reuse_admitted"])
+        self.assertTrue(stats["independent_original_stage_validation_required"])
+        self.assertFalse(out["build_or_release_authorized"])
+
+    def test_affinity_never_bypasses_host_roles_or_measured_edges(self):
+        self.formula("one")
+        self.formula("alpha", deps=["one"])
+        self.formula("beta", deps=["one"], build=["alpha"])
+        self.formula("gamma", deps=["alpha"])
+        self.release("one")
+        self.lock.update(group_by_exact_release_references=True, reviewed_host_closures={"alpha": ["alpha"]})
+        out = self.plan("gamma", "beta")
+        self.assertEqual(self.wave_sets(out), [[["alpha"], ["beta"]], [["gamma"]]])
+        self.assertEqual(out["source_candidates"]["gamma"]["requires_prior_draft_success_and_exact_artifacts"], ["alpha"])
+        self.assertEqual(out["release_reference_grouping"]["improved_topological_layers"], 0)
+        with self.assertRaisesRegex(ValueError, "Boolean"):
+            self.lock["group_by_exact_release_references"] = "true"
+            self.plan("alpha")
+
     def test_stale_catalog_target_core_and_bytes_refused(self):
         self.formula("a")
         lock = copy.deepcopy(self.lock)
