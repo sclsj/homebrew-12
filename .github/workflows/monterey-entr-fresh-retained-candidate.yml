@@ -56,6 +56,8 @@ jobs:
     needs: entr-official-source
     runs-on: macos-15
     timeout-minutes: 35
+    outputs:
+      final-refusal: ${{ steps.final-refusal.outputs.code }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -300,11 +302,37 @@ jobs:
           test "$(/usr/bin/git -C /opt/homebrew rev-parse HEAD)" = "$legacy"
 
           phase=retain-only-qualified-public-layout
-          "$py" "$helper" complete "${named[@]}" --native-network-proof "$canary" \
-            --test-log "$private/legacy-test.log" --retain "$keeper" > "$private/legacy-proof.json"
+          if ! "$py" "$helper" complete "${named[@]}" --native-network-proof "$canary" \
+            --test-log "$private/legacy-test.log" --retain "$keeper" > "$private/legacy-proof.json" \
+            2> "$private/final-retain.stderr"; then
+            code="$(sed -n 's/^entr-final-refusal=//p' "$private/final-retain.stderr")"
+            case "$code" in
+              prepared-candidate-drift|candidate-input-refused|native-control-log-unavailable|native-control-binding-refused|original-formula-log-unavailable|original-test-marker-absent|named-pour-recheck-refused|candidate-output-refused|final-helper-unclassified) ;;
+              *) code=final-helper-unclassified ;;
+            esac
+            printf '%s\n' "$code" > "$RUNNER_TEMP/entr-final-refusal-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            printf '::error title=entr final retention refused::%s\n' "$code" >&2
+            exit 1
+          fi
           cp "$private/legacy-proof.json" "$evidence/legacy-proof.json"
           test -f "$keeper/assets/entr-5.9.arm64_monterey.bottle.tar.gz"
           printf 'retained=yes\n' >> "$GITHUB_OUTPUT"
+
+      - id: final-refusal
+        name: Read back only the exact final-helper refusal enum
+        if: always() && steps.build.outcome == 'failure'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          file="$RUNNER_TEMP/entr-final-refusal-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -e "$file" || exit 0
+          test -f "$file" && test ! -L "$file"
+          code="$(cat "$file")"
+          case "$code" in
+            prepared-candidate-drift|candidate-input-refused|native-control-log-unavailable|native-control-binding-refused|original-formula-log-unavailable|original-test-marker-absent|named-pour-recheck-refused|candidate-output-refused|final-helper-unclassified) ;;
+            *) exit 1 ;;
+          esac
+          printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
 
       - name: Retain only the exact four reviewed public candidate files; no release
         id: candidate
@@ -357,3 +385,20 @@ jobs:
         if: always()
         shell: bash
         run: rm -rf -- "$RUNNER_TEMP/entr-retained-public-candidate"
+  entr-final-refusal:
+    needs: entr-macos-hosted-candidate
+    if: always() && needs.entr-macos-hosted-candidate.result == 'failure' && needs.entr-macos-hosted-candidate.outputs.final-refusal != ''
+    name: Entr final candidate refused ${{ needs.entr-macos-hosted-candidate.outputs.final-refusal }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Confirm fixed diagnostic class only
+        shell: bash
+        env:
+          CODE: ${{ needs.entr-macos-hosted-candidate.outputs.final-refusal }}
+        run: |
+          case "$CODE" in
+            prepared-candidate-drift|candidate-input-refused|native-control-log-unavailable|native-control-binding-refused|original-formula-log-unavailable|original-test-marker-absent|named-pour-recheck-refused|candidate-output-refused|final-helper-unclassified) ;;
+            *) exit 1 ;;
+          esac

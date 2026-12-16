@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from contextlib import redirect_stderr, redirect_stdout
 import gzip
 import importlib.util
 import io
@@ -115,6 +116,38 @@ class EntrNamed(unittest.TestCase):
             with patch.object(g,"verify_named_pour",side_effect=ValueError("wrong freshly poured bottle")):
                 with self.assertRaisesRegex(ValueError,"freshly poured bottle"):
                     g.pretest(spec)
+
+    def test_final_refusal_classifies_native_and_test_reads_separately(self):
+        private=ValueError("private path /Users/runner/secret and complete error")
+        for stage,error,expected in (
+            ("candidate-inputs",private,"candidate-input-refused"),
+            ("candidate-inputs",ValueError("fresh-candidate-changed-before-proof"),"prepared-candidate-drift"),
+            ("native-log",private,"native-control-log-unavailable"),
+            ("native-binding",private,"native-control-binding-refused"),
+            ("formula-log",private,"original-formula-log-unavailable"),
+            ("named-proof",ValueError("ordinary-original-legacy-test-not-observed"),"original-test-marker-absent"),
+            ("named-proof",private,"named-pour-recheck-refused"),
+            ("retain-output",private,"candidate-output-refused"),
+            ("unknown",private,"final-helper-unclassified"),
+        ):
+            with self.subTest(stage=stage):
+                self.assertEqual(g.final_refusal(stage,error),expected)
+
+    def test_complete_cli_fails_and_never_emits_raw_exceptions(self):
+        args=["gate","complete","--run-id","99"]
+        for n in ("layout","result","prepared","cache","info","receipt","loopback-recipe","served",
+                  "legacy-binary","http-log","test-log","native-network-proof","retain"):
+            args+=["--"+n,"/synthetic-fixture"]
+        def refuse(_args,stage):
+            stage("formula-log")
+            raise OSError("secret actual location or raw contents")
+        stderr,stdout=io.StringIO(),io.StringIO()
+        with patch("sys.argv",args),patch.object(g,"complete",side_effect=refuse),redirect_stderr(stderr),redirect_stdout(stdout):
+            with self.assertRaises(SystemExit) as denied:
+                g.main()
+        self.assertEqual(denied.exception.code,1)
+        self.assertEqual(stderr.getvalue(),"entr-final-refusal=original-formula-log-unavailable\n")
+        self.assertEqual(stdout.getvalue(),"")
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

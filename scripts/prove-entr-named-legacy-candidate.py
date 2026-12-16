@@ -246,11 +246,18 @@ def pretest(a):
             "loopback_recipe_sha256":prepared["loopback_recipe_sha256"]}
 
 
-def complete(a):
+def complete(a, stage=lambda _name: None):
+    stage("candidate-inputs")
     data,digest,prepared,inputs=checked_named_inputs(a)
+    stage("native-log")
     native=raw(a.native_network_proof,65536)
+    stage("native-binding")
     verify_native_test_proof(native,prepared)
-    verify_named(inputs|{"test_log":raw(a.test_log)},prepared)
+    stage("formula-log")
+    test_log=raw(a.test_log)
+    stage("named-proof")
+    verify_named(inputs|{"test_log":test_log},prepared)
+    stage("retain-output")
     need(not a.retain.exists() and not a.retain.is_symlink(),"retained-output-path-must-be-fresh")
     for path,contents in data.items():
         dest=a.retain/path
@@ -268,6 +275,23 @@ def complete(a):
             "full_monterey_abi_verified":False,"native_monterey_verified":False,"publication_authorized":False}
 
 
+def final_refusal(stage, error):
+    if stage=="candidate-inputs":
+        if isinstance(error, ValueError) and error.args==("fresh-candidate-changed-before-proof",):
+            return "prepared-candidate-drift"
+        return "candidate-input-refused"
+    if stage=="named-proof":
+        if isinstance(error, ValueError) and error.args==("ordinary-original-legacy-test-not-observed",):
+            return "original-test-marker-absent"
+        return "named-pour-recheck-refused"
+    return {
+        "native-log":"native-control-log-unavailable",
+        "native-binding":"native-control-binding-refused",
+        "formula-log":"original-formula-log-unavailable",
+        "retain-output":"candidate-output-refused",
+    }.get(stage,"final-helper-unclassified")
+
+
 def main():
     cli=argparse.ArgumentParser(description=__doc__)
     sub=cli.add_subparsers(dest="action",required=True)
@@ -282,8 +306,20 @@ def main():
         for arg in names:
             p.add_argument("--"+arg,required=True,type=Path)
     a=cli.parse_args()
+    if a.action=="complete":
+        current="start"
+        def stage(name):
+            nonlocal current
+            current=name
+        try:
+            print(json.dumps(complete(a,stage=stage),sort_keys=True))
+        except Exception as e:
+            # This command boundary only changes the failure text. Never print
+            # source/log contents or a traceback, and never turn failure green.
+            cli.exit(1,"entr-final-refusal="+final_refusal(current,e)+"\n")
+        return
     try:
-        fn={"prepare":prepare,"pretest":pretest,"complete":complete}[a.action]
+        fn={"prepare":prepare,"pretest":pretest}[a.action]
         print(json.dumps(fn(a),sort_keys=True))
     except ValueError as e:
         cli.exit(1,"entr named candidate gate refused: "+str(e)+"\n")
