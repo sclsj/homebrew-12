@@ -116,6 +116,11 @@ class VariantDropTest(unittest.TestCase):
                 target.parent.mkdir(parents=True,exist_ok=True)
                 target.write_bytes(b)
                 target.chmod(mode)
+            # The fixture models stock Brew's 0755 keg directories. Hosted
+            # orchestration deliberately has umask 077; the temporary root
+            # stays private. Set only fixture descendants, not the runner.
+            for directory in (p for p in keg.rglob("*") if p.is_dir()):
+                directory.chmod(0o755)
             r=receipt()
             r.update({"poured_from_bottle":True,"time":1250})
             r["source"]["path"]=str(ARCHIVE)
@@ -123,6 +128,10 @@ class VariantDropTest(unittest.TestCase):
             def check():
                 M["repour_snapshot"](data,keg,SOURCE_RECIPE,ARCHIVE,1249,1300,lambda _:WITNESS)
             check()
+            (keg/"bin").chmod(0o700)
+            with self.assertRaisesRegex(M["Refusal"],"repour-directory-mode"):
+                check()
+            (keg/"bin").chmod(0o755)
             M["fresh_payload_snapshot"](data,keg)
             changed=keg/"bin/hxindex"
             original=changed.read_bytes()

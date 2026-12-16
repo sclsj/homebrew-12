@@ -4,7 +4,7 @@ a125b9be3986dd05ce07382e92b433244d04331e6fc79f2a30dfd234138b5f89  scripts/classi
 c0c633b51a8184979be1f074b406d3d18fcf79647061eeb4c4e024d4e3bae53b  scripts/inspect-keg.py
 67bbdedc8045ea6e97411fa72d4a1ff83a0a9b351c0622579dc578915b710029  scripts/macho-paths.py
 29b7a14a66f71d6a03a1a3531ef26f65a9a2810b734dcabb50ff1e2f7cd05060  tests/test-html-xml-utils88-apple-iconv-ab.py
-63c73382715c40a8c777f92040a909ae6761fb92ca584cdfc5dee9de2d806b13  tests/test-html-xml-utils88-variant-drop.py
+ad39fdb731c59a274b2afb30541a8f25ce143e7e9f0906bcfffd12f0e8605909  tests/test-html-xml-utils88-variant-drop.py
 c63a48f8fb25513797853ea166af80f44d0fb3a8fcb8e87062e05a727fb3886e  docs/proofs/html-xml-utils88-variant/NOTICE.txt
 039998b933bf3083a24017408d7885b106d73c0d14bd2d4f8447abc19685e77a  docs/proofs/html-xml-utils88-variant/RECIPE.patch
 ee0948e804946563f083c960eed0bf2ed8bd12c1317ebcfe97fa53c531925ba3  docs/proofs/html-xml-utils88-variant/provenance.json

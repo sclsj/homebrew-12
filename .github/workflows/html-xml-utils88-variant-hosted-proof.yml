@@ -139,11 +139,15 @@ jobs:
             test "$(/usr/bin/git -C "$core" diff --name-only)" = "$2"
           }
 
-          phase=diagnostic-fixtures-and-baseline-sandbox
+          phase=baseline-classifier-exact-identity
           test "$(digest "$ca_helper")" = a125b9be3986dd05ce07382e92b433244d04331e6fc79f2a30dfd234138b5f89
+          phase=proof-runtime-manifest-checksums
           (cd "$root"; /usr/bin/shasum -a 256 -c "$proof_inputs/SHA256SUMS.runtime") >"$work/$phase.log" 2>&1
+          phase=synthetic-original-ab-fixtures
           quiet "${system_clean[@]}" /usr/bin/python3 -I -S -B tests/test-html-xml-utils88-apple-iconv-ab.py
+          phase=synthetic-variant-drop-fixtures
           quiet "${system_clean[@]}" /usr/bin/python3 -I -S -B tests/test-html-xml-utils88-variant-drop.py
+          phase=baseline-network-sandbox-probe
           quiet "${system_clean[@]}" /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
           phase=fixed-apple-toolchain-and-sdk-stubs
           toolchain >"$work/toolchain-initial" 2>>"$work/$phase.log"
