@@ -44,6 +44,9 @@ jobs:
                       else:
                           print("::notice title=Completed formulas::"+json.dumps(sorted(d)))
           lines=(build+"\n"+Path("job.log").read_text(errors="replace")).splitlines()
+          clean=[re.sub(r"\x1b\[[0-9;]*[mK]","",line) for line in build.splitlines()]
+          summary=[line[:300] for line in clean if re.search(r"(FAIL:|XPASS:|# FAIL:|# XPASS:|Testsuite summary|ld: |Undefined symbols|^make(?:\[\d+\])?:|Stop\.|ld64)",line,re.I) and not re.search(r"(Authorization|Bearer|GH_TOKEN|password|token=)",line,re.I)]
+          print("::notice title=Specific libunistring test evidence::"+"\n".join(summary[-24:])[-5000:].replace("%","%25").replace("\n","%0A").replace("\r","%0D"))
           relevant=[]
           for line in lines:
               line=re.sub(r"\x1b\[[0-9;]*[mK]","",line)
