@@ -95,17 +95,21 @@ jobs:
           quiet "${cleanenv[@]}" "HOMEBREW_CACHE=$work/bootstrap-cache" \
             "$brew" install-bundler-gems --add-groups=formula_test
           phase=pinned-brew-version-check
+          printf '::notice title=Official CA started::pinned-brew-version-check\n'
           test "$(stock --version 2>>"$work/logs/$phase.log" | /usr/bin/sed -n '1p')" = 'Homebrew 7.0.19'
 
           phase=stock-sandbox-availability
+          printf '::notice title=Official CA started::stock-sandbox-availability\n'
           quiet "${cleanenv[@]}" /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
           phase=fresh-prefix-and-cache
           for path in "$prefix/Cellar/ca-certificates" "$prefix/opt/ca-certificates" "$prefix/etc/ca-certificates" "$cache/downloads"; do
             test ! -e "$path" && test ! -L "$path"
           done
           phase=normal-named-fetch
+          printf '::notice title=Official CA started::normal-named-fetch\n'
           quiet stock fetch "$name"
           phase=verify-stock-cache-and-empty-ca
+          printf '::notice title=Official CA started::verify-stock-cache-and-empty-ca\n'
           quiet verify before "$prefix" "$cache" "$work/records"
 
           # Prevent Curl's standard proxy route from making a second request. This is not
@@ -117,11 +121,14 @@ jobs:
           cold() { "${cleanenv[@]}" "${coldproxy[@]}" "HOMEBREW_CACHE=$cache" "$brew" "$@"; }
 
           phase=normal-named-pour-with-default-post-install
+          printf '::notice title=Official CA started::normal-named-pour-with-default-post-install\n'
           quiet cold install "$name"
           /usr/bin/grep -Fq 'Pouring ca-certificates--2026-12-03.all.bottle.tar.gz' "$work/logs/$phase.log"
           phase=generated-bundle-and-exact-receipt
+          printf '::notice title=Official CA started::generated-bundle-and-exact-receipt\n'
           quiet verify after-install "$prefix" "$cache" "$work/records"
           phase=ordinary-named-recipe-test
+          printf '::notice title=Official CA started::ordinary-named-recipe-test\n'
           quiet cold test "$name"
           phase=final-private-state-readback
           test "$(/usr/bin/git -C "$prefix" rev-parse HEAD)" = "$brew_sha"
