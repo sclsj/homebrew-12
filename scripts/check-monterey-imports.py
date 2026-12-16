@@ -157,7 +157,13 @@ def parse(data):
             _,_,bo,bs,wo,ws,lo,ls,_,_=fields("<10I",b,8)
             if ws:
                 take(data,wo,ws)
-                incomplete.append("weak/coalesced classic bind stream not audited")
+                try:
+                    weak_report=weak_bind_structure_image(data)
+                except Unsupported as exc:
+                    incomplete.append(str(exc))
+                else:
+                    incomplete.append("weak-bind stream structure checked; runtime coalescing not verified")
+                    incomplete.extend(weak_report["unverified_reasons"])
             for off,length,lazy in ((bo,bs,False),(lo,ls,True)):
                 if length:
                     imports.extend(bindings(take(data,off,length),lazy))
@@ -406,6 +412,149 @@ def chained_bind_walk(image):
             "overlapping chained segment start records")
     return {"format":"DYLD_CHAINED_PTR_64_OFFSET","referenced_import_rows":sorted(refs),
             "imports":imports,"word_count":words,"unverified_rebase_targets":rebases}
+
+
+
+# Uses the import module's Unsupported, require, take, fields, cstr and leb.
+WEAK_LOOKUP_ORDINAL=-3
+WEAK_IMPORT_FLAG=0x1
+NON_WEAK_DEFINITION_FLAG=0x8
+
+def weak_bind_structure(stream, segments=None, linkedit_index=None):
+    """Parse bounded 64-bit classic coalesced targets and strong declarations.
+
+    segments are (vm_size, writable, executable) in load-command order.
+    Presence of a strong declaration is not evidence that it won process-wide
+    lookup. Successful parsing always leaves runtime coalescing unverified.
+    """
+    p=0
+    segment=None
+    offset=0
+    name=None
+    weak=False
+    addend=0
+    done=False
+    strong=[]
+    targets=[]
+    reasons=["process-wide weak symbol coalescing is not audited"]
+    if segments is None:
+        reasons.append("segment mappings unavailable; bind target bounds not audited")
+    max_u64=(1<<64)-1
+
+    def advance(delta):
+        nonlocal offset
+        require(delta<=max_u64-offset,"weak bind offset arithmetic overflows")
+        offset+=delta
+
+    def apply():
+        require(segment is not None and name is not None,"incomplete coalesced bind target")
+        if len(targets)>=100000:
+            raise Unsupported("weak bind target count exceeds budget")
+        if segments is not None:
+            require(segment<len(segments) and (linkedit_index is None or segment<linkedit_index),
+                    "weak bind segment does not precede __LINKEDIT")
+            size,writable,executable=segments[segment]
+            require(offset<=size and 8<=size-offset,"weak bind pointer exceeds segment VM bounds")
+            require(writable,"weak bind pointer targets non-writable segment")
+            if executable:
+                raise Unsupported("executable segment weak pointer bind not audited")
+        targets.append({"ordinal":WEAK_LOOKUP_ORDINAL,"symbol":name,"weak_import":weak,
+                        "segment":segment,"vm_offset":offset,"pointer_width":8,"addend":addend})
+
+    if len(stream)>16*1024*1024:
+        raise Unsupported("weak bind stream exceeds byte budget")
+    while p<len(stream):
+        op,imm=stream[p]&0xf0,stream[p]&0x0f
+        p+=1
+        if op==0:
+            require(imm==0 and not any(stream[p:]),"invalid weak bind DONE or nonzero trailing bytes")
+            done=True
+            break
+        if op in (0x10,0x20,0x30):
+            raise ValueError("unexpected explicit dylib ordinal in coalesced weak_bind stream")
+        if op==0x40:
+            if imm&~(WEAK_IMPORT_FLAG|NON_WEAK_DEFINITION_FLAG):
+                raise Unsupported(f"unsupported coalesced symbol flags {imm:#x}")
+            name,p=cstr(stream,p)
+            weak=bool(imm&WEAK_IMPORT_FLAG)
+            if imm&NON_WEAK_DEFINITION_FLAG:
+                if len(strong)>=100000:
+                    raise Unsupported("strong declaration count exceeds budget")
+                strong.append(name)
+        elif op==0x50:
+            if imm not in (1,2,3):
+                raise ValueError(f"invalid coalesced bind type {imm}")
+            if imm!=1:
+                raise Unsupported("classic text-relocation weak binds not audited")
+        elif op==0x60:
+            addend,p=leb(stream,p,True)
+        elif op==0x70:
+            segment=imm
+            offset,p=leb(stream,p)
+        elif op==0x80:
+            delta,p=leb(stream,p)
+            advance(delta)
+        elif op in (0x90,0xa0,0xb0,0xc0):
+            if op==0xc0:
+                count,p=leb(stream,p)
+                skip,p=leb(stream,p)
+                if count>100000-len(targets):
+                    raise Unsupported("weak bind repetition exceeds target budget")
+            else:
+                count=1
+                skip=0
+                if op==0xa0:
+                    skip,p=leb(stream,p)
+                elif op==0xb0:
+                    skip=imm*8
+            for _ in range(count):
+                apply()
+                advance(8+skip)
+        else:
+            raise Unsupported(f"unknown or threaded weak-bind opcode {op:#x}")
+    require(done or not stream,"missing coalesced weak bind DONE")
+    return {"structure":"checked", "status":"unverified",
+            "unverified_reasons":reasons,"strong_declarations":sorted(set(strong)),
+            "coalesced_targets":targets}
+
+def weak_bind_structure_image(image):
+    """Map the actual weak stream and load-command segments before auditing it."""
+    magic,cpu,sub,kind,n,span,_,_=fields("<8I",image)
+    if magic!=0xfeedfacf or cpu!=0x0100000c or sub&0xffffff not in (0,1) or kind not in (2,6,8):
+        raise Unsupported("requires a thin non-arm64e ARM64 linked Mach-O")
+    cmds=take(image,32,span)
+    p=0
+    parts=[]
+    linkedit=[]
+    weak_info=None
+    for _ in range(n):
+        cmd,size=fields("<II",cmds,p)
+        require(size>=8 and size%8==0,"invalid weak bind image load command size")
+        c=take(cmds,p,size)
+        p+=size
+        if cmd==0x19:
+            name,va,vs,fo,fs,_,initprot,nsects,_=fields("<16s4Q4I",c,8)
+            require(size==72+80*nsects,"bad LC_SEGMENT_64 section count")
+            require(fs<=vs and fo+fs<=len(image) and va+vs<=1<<64,
+                    "invalid weak bind segment mapping")
+            if name.rstrip(b"\0")==b"__LINKEDIT":
+                linkedit.append((len(parts),fo,fs))
+            parts.append((vs,bool(initprot&2),bool(initprot&4)))
+        elif cmd in (0x22,0x80000022):
+            require(weak_info is None and size==48,"invalid or duplicate classic dyld info")
+            weak_info=fields("<II",c,24)
+    require(p==len(cmds),"trailing unread image load commands")
+    if weak_info is None:
+        raise Unsupported("classic dyld info unavailable")
+    off,size=weak_info
+    if not size:
+        return {"structure":"absent","status":"absent","strong_declarations":[],
+                "coalesced_targets":[],"unverified_reasons":[]}
+    if len(linkedit)!=1:
+        raise Unsupported("unambiguous __LINKEDIT mapping unavailable")
+    i,start,length=linkedit[0]
+    require(start<=off and off+size<=start+length,"weak bind stream outside __LINKEDIT")
+    return weak_bind_structure(take(image,off,size),parts,i)
 
 
 def main():

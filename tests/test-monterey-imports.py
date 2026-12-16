@@ -166,5 +166,87 @@ class ChainedWalkTest(unittest.TestCase):
             chained_bind_walk(format6_image({0:1<<63})[:-4])
 
 
+weak_bind_structure = audit_module.weak_bind_structure
+weak_bind_structure_image = audit_module.weak_bind_structure_image
+
+import unittest
+
+def weak_image(stream,*,prot=3,target_va_size=4096,weak_offset=8192):
+    import struct
+    def seg(name,offset,vm_size,file_size,prot):
+        return struct.pack("<II16s4Q4I",0x19,72,name,0x100000000+offset,vm_size,
+                           offset,file_size,7,prot,0,0)
+    cmds=seg(b"__TEXT",0,4096,4096,5)+seg(b"__DATA",4096,target_va_size,4096,prot)
+    cmds+=seg(b"__LINKEDIT",8192,4096,len(stream),1)
+    cmds+=struct.pack("<12I",0x80000022,48,0,0,0,0,weak_offset,len(stream),0,0,0,0)
+    head=struct.pack("<8I",0xfeedfacf,0x0100000c,0,2,4,len(cmds),0x80,0)+cmds
+    return head.ljust(8192,b"\0")+stream
+
+class WeakBindTest(unittest.TestCase):
+    def test_strong_declaration_is_not_a_bind_or_weak_import(self):
+        r=weak_bind_structure(b"\x48_definition\0\0")
+        self.assertEqual(r["strong_declarations"],["_definition"])
+        self.assertEqual(r["coalesced_targets"],[])
+        self.assertEqual(r["status"],"unverified")
+
+    def test_both_flags_are_independent_and_bind_has_weak_lookup_ordinal(self):
+        r=weak_bind_structure_image(weak_image(b"\x49_symbol\0\x71\x08\x60\x7f\x90\0"))
+        self.assertEqual(r["strong_declarations"],["_symbol"])
+        self.assertEqual(r["coalesced_targets"],[{
+            "ordinal":-3,"symbol":"_symbol","weak_import":True,
+            "segment":1,"vm_offset":8,"pointer_width":8,"addend":-1,
+        }])
+        self.assertEqual(r["status"],"unverified")
+        self.assertNotIn("mappings unavailable",str(r["unverified_reasons"]))
+
+    def test_unflagged_lookup_is_not_weak_import(self):
+        r=weak_bind_structure(b"\x40_symbol\0\x70\0\x90\0")
+        self.assertEqual((r["coalesced_targets"][0]["ordinal"],
+                          r["coalesced_targets"][0]["weak_import"]),(-3,False))
+        self.assertIn("mappings unavailable",str(r["unverified_reasons"]))
+
+    def test_add_and_repeat_strides(self):
+        r=weak_bind_structure_image(weak_image(
+            b"\x40_symbol\0\x71\0\x80\x08\xb2\xa0\x10\xc0\x02\x08\x90\0"))
+        self.assertEqual([e["vm_offset"] for e in r["coalesced_targets"]],[8,32,56,72,88])
+
+    def test_explicit_ordinal_in_any_encoding_is_malformed(self):
+        for opcode in (b"\x11",b"\x20\x01",b"\x3d"):
+            with self.assertRaisesRegex(ValueError,"explicit dylib ordinal"):
+                weak_bind_structure(opcode+b"\0")
+
+    def test_unknown_opcodes_flags_and_text_relocations_unverified(self):
+        for s in (b"\xd0\0",b"\xe0\0",b"\x42_symbol\0\0",b"\x52\0"):
+            with self.assertRaises(Unsupported):
+                weak_bind_structure(s)
+
+    def test_linkedit_and_missing_segment_are_not_valid_targets(self):
+        for s in (b"\x40_symbol\0\x72\0\x90\0",b"\x40_symbol\0\x90\0"):
+            with self.assertRaises(ValueError):
+                weak_bind_structure_image(weak_image(s))
+
+    def test_bad_stream_extent_and_non_writable_segment(self):
+        s=b"\x40_symbol\0\x71\0\x90\0"
+        with self.assertRaisesRegex(ValueError,"outside __LINKEDIT"):
+            weak_bind_structure_image(weak_image(s,weak_offset=4096))
+        with self.assertRaisesRegex(ValueError,"non-writable"):
+            weak_bind_structure_image(weak_image(s,prot=1))
+
+    def test_truncated_missing_done_and_vm_extent_fail(self):
+        cases=(b"\x40_symbol",b"\x40_symbol\0",
+               b"\x40_symbol\0\x71\xfc\x1f\x90\0")
+        for s in cases:
+            with self.assertRaises(ValueError):
+                weak_bind_structure_image(weak_image(s))
+
+    def test_absent_weak_stream_does_not_add_unverified_status(self):
+        r=weak_bind_structure_image(weak_image(b""))
+        self.assertEqual(r["status"],"absent")
+
+    def test_target_repetition_budget(self):
+        with self.assertRaisesRegex(Unsupported,"repetition"):
+            weak_bind_structure(b"\x40_symbol\0\x70\0\xc0\xa1\x8d\x06\0\0")
+
+
 if __name__ == "__main__":
     unittest.main()
