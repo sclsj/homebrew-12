@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Conservative static gate for a keg; runtime testing is still mandatory."""
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
 from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("paths", Path(__file__).with_name("macho-paths.py"))
+paths = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(paths)
 
 p = argparse.ArgumentParser()
 p.add_argument("keg", type=Path)
@@ -40,17 +45,28 @@ for f in sorted(keg.rglob("*")):
     platforms = re.findall(r"^\s*platform\s+(\S+)", item["build"], re.M)
     if not targets or any(version(v) > (12, 0, 0) for v in targets) or platforms != ["MACOS"]:
         errors.append(f"{f}: incompatible or missing build target")
+    load_commands = run("otool", "-l", str(f))
+    try:
+        item["rpaths"] = paths.rpaths(load_commands)
+    except ValueError as exc:
+        errors.append(f"{f}: {exc}")
+        item["rpaths"] = []
+    item["relative_path_checks"] = {}
+    for path in item["rpaths"]:
+        state = paths.classify(path, str(f), str(keg), allowed, runpath=True)
+        if state is None:
+            errors.append(f"{f}: unexpected LC_RPATH {path}")
+        elif "needs runtime" in state:
+            item["relative_path_checks"][path] = state
     for line in item["linkage"].splitlines()[1:]:
         if not line.strip() or "(compatibility version" not in line:
             continue
         dep = line.strip().split(" (", 1)[0]
-        # The dylib ID may appear here too. Relative paths need later runtime
-        # resolution; brew linkage and the real Monterey test remain mandatory.
-        if dep.startswith(("/usr/lib/", "/System/Library/", "@rpath/", "@loader_path/", "@executable_path/")):
-            continue
-        if any(dep.startswith(("/opt/homebrew/opt/" + d + "/", "/opt/homebrew/Cellar/" + d + "/")) for d in allowed):
-            continue
-        errors.append(f"{f}: unexpected linkage {dep}")
+        state = paths.classify(dep, str(f), str(keg), allowed)
+        if state is None:
+            errors.append(f"{f}: unexpected linkage {dep}")
+        elif "needs runtime" in state:
+            item["relative_path_checks"][dep] = state
 if not report:
     errors.append("No Mach-O files found")
 print(json.dumps({"formula": args.formula, "files": report, "errors": errors}, indent=2))

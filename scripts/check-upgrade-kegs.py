@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 
 
@@ -15,7 +16,7 @@ def snapshot(keg):
     receipt = json.loads((keg / "INSTALL_RECEIPT.json").read_text())
     require(receipt["poured_from_bottle"] is True, f"Not poured from a bottle: {keg}")
     # Brew may legitimately update receipt bookkeeping. Verify the payload.
-    return {str(p.relative_to(keg)): ("symlink", str(p.readlink())) if p.is_symlink()
+    return {str(p.relative_to(keg)): ("symlink", os.readlink(p)) if p.is_symlink()
             else ("sha256", hashlib.sha256(p.read_bytes()).hexdigest())
             for p in sorted(keg.rglob("*"))
             if (p.is_symlink() or p.is_file()) and p.name != "INSTALL_RECEIPT.json"}

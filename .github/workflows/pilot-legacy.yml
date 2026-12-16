@@ -7,6 +7,9 @@ on:
       - '.github/workflows/pilot-legacy.yml'
       - 'scripts/export-pilot-release.py'
       - 'scripts/verify-pilot-release.py'
+      - 'scripts/inspect-keg.py'
+      - 'scripts/macho-paths.py'
+      - 'tests/test-macho-paths.py'
       - 'tests/test-pilot-release.py'
       - 'scripts/prepare-pilot-overlay.py'
       - 'locks/pilot-legacy.json'
@@ -203,6 +206,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/test-pilot-release.py -v
+          python3 tests/test-macho-paths.py -v
           mkdir release-preview
           python3 scripts/verify-pilot-release.py release-layout | tee release-preview/verification.json
       - uses: actions/checkout@v4
