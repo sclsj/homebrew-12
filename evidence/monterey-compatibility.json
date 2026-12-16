@@ -679,6 +679,28 @@
         "sha256": "63138e72af3f53738d325c5d1dee49ee7652a65f0921826dc2564d5ea6682b39",
         "version": "0.1.5"
       }
+    },
+    "closed-cohort-49907253402": {
+      "libjodycode": {
+        "dependencies": {},
+        "sha256": "36e2567760e8131fee8743b9ad2872b7fb1949e57a7cca7727965d9b6484cad0",
+        "version": "4.2"
+      },
+      "marisa": {
+        "dependencies": {},
+        "sha256": "14834d67a05e6bb8046100d7720c47a544b4cfaaa0db5bc9112341fe0cf744ad",
+        "version": "0.3.1"
+      },
+      "pystring": {
+        "dependencies": {},
+        "sha256": "62e8d3f9c682694efb21e392fb5bebcc71c921b47d159a32fb094921883ad293",
+        "version": "1.2.0"
+      },
+      "reliable": {
+        "dependencies": {},
+        "sha256": "b0bf07b9a9ec2398f6af003f2528c5058fa3e572115a91f19e7c96ec15873c04",
+        "version": "1.4.6"
+      }
     }
   },
   "events": [
@@ -1401,6 +1423,22 @@
       "release_manifest_sha256": "5501eb427d2e426121f54d4680de5bf04a5ecada0cc415ca096c7a5b2588f663",
       "scope": "Fresh exact hosted source builds, corresponding sources and notices, ordinary legacy Brew pours and formula tests, every public HTTPS asset independently verified. No native or full Monterey ABI proof.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49907072510",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49907253402",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "libjodycode",
+        "marisa",
+        "pystring",
+        "reliable"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49907253402",
+      "release_manifest_sha256": "627f7e80a48fd19d6e235409be8b0e8b243163aa71fe0c752657f67e5f8c1bf3",
+      "scope": "Fresh exact hosted source builds, corresponding sources and notices, ordinary legacy Brew pours and formula tests, every public HTTPS asset independently verified. No native or full Monterey ABI proof.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49908267478",
       "target": "arm64_monterey"
     }
   ],

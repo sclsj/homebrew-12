@@ -2,18 +2,19 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49904733805",
-  "core_sha": "d910c283e29e3d2cf26b03bb475a529871388be5",
-  "baseline": "9ca72842c7411b84dc64bba7930832518db4702a",
+  "core_ref": "monterey-arm64-ci-preview-49907253402",
+  "core_sha": "77ca8a8db9dda3f761afc9b2c63399bf21359d57",
+  "baseline": "d910c283e29e3d2cf26b03bb475a529871388be5",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49904733805",
-      "manifest_sha256": "5501eb427d2e426121f54d4680de5bf04a5ecada0cc415ca096c7a5b2588f663",
+      "tag": "monterey-arm64-batch-49907253402",
+      "manifest_sha256": "627f7e80a48fd19d6e235409be8b0e8b243163aa71fe0c752657f67e5f8c1bf3",
       "recipes": {
-        "nbytes": "Formula/n/nbytes.rb",
-        "enkits": "Formula/e/enkits.rb",
-        "cpu_features": "Formula/c/cpu_features.rb"
+        "libjodycode": "Formula/lib/libjodycode.rb",
+        "pystring": "Formula/p/pystring.rb",
+        "reliable": "Formula/r/reliable.rb",
+        "marisa": "Formula/m/marisa.rb"
       }
     }
   ]
