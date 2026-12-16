@@ -1,0 +1,93 @@
+name: Diagnose exact Chibi fixed public-layout intake without release permissions
+on:
+  push:
+    branches: [dot/monterey-chibi-public-layout-diagnose]
+    paths: ['.github/workflows/monterey-chibi-public-layout-diagnose.yml']
+permissions: {}
+concurrency:
+  group: publish-reviewed-chibi-scheme-49847607135
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-chibi-public-layout-diagnose'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    env:
+      REPO: sclsj/homebrew-12
+      TAG: monterey-arm64-batch-49847607135
+      TARGET: 42f37ccba44221c98a452900f5cc695e89bb15fc
+      ARTIFACT: '17027865894'
+      ZIP_SHA: 542f224a9831e00526db675a550ac79369b1925701d83c0ac3dd98164f1570e4
+      MANIFEST_SHA: 3928dcf0b3d94bdf27897faa68c76a442faad3140473c47c158d34025dbf5f53
+      SUMS_SHA: 8a7c6fe9f6662df51eb024ac3acad855295fb8be105b308f9025eef2cd0c5813
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 42f37ccba44221c98a452900f5cc695e89bb15fc
+          persist-credentials: false
+      - name: Verify original fresh proof package against all reviewed pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          phase=identity
+          trap 'printf "::error title=Chibi layout intake::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          gh api "repos/$REPO/actions/runs/49857660929/attempts/1" |
+            jq -e --arg head "$TARGET" '.status == "completed" and .conclusion == "success" and .run_attempt == 1 and .head_sha == $head and .path == ".github/workflows/monterey-fixed-chibi-scheme-package.yml"'
+          phase=artifact-metadata
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT" |
+            jq -e --arg h "$TARGET" --arg sha "$ZIP_SHA" '.name == "exact-fixed-chibi-scheme-ci-layout-NOT-PUBLISHED" and .expired == false and .digest == ("sha256:"+$sha) and .workflow_run.id == 49857660929 and .workflow_run.head_sha == $h'
+          phase=artifact-download
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT/zip" > fixed.zip
+          phase=archive-sha
+          printf '%s  fixed.zip\n' "$ZIP_SHA" | sha256sum --strict -c
+          phase=strict-layout
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, stat
+          root=Path("release-assets")
+          root.mkdir()
+          names={"chibi-scheme-0.12.arm64_monterey.bottle.tar.gz","chibi-scheme-0.12-source.tar.gz","chibi-scheme-0.12-build-recipe.rb.txt","chibi-scheme-0.12-hosted-tested-recipe.rb.txt","chibi-scheme-0.12-release-recipe.rb.txt","chibi-scheme-0.12-COPYING.txt","chibi-scheme-0.12-hosted-proof.json","manifest.json","source-manifest.json","SHA256SUMS"}
+          with zipfile.ZipFile("fixed.zip") as z:
+              files=[x for x in z.infolist() if not x.is_dir()]
+              actual={x.filename for x in files}
+              assert actual=={"assets/"+n for n in names}|{"core/Formula/c/chibi-scheme.rb"} and len(files)==len(actual)
+              for name in names:
+                  m=z.getinfo("assets/"+name)
+                  assert stat.S_IFMT(m.external_attr >> 16) in (0,stat.S_IFREG) and 0<m.file_size<=8388608
+                  (root/name).write_bytes(z.read(m))
+              assert z.read("core/Formula/c/chibi-scheme.rb")== (root/"chibi-scheme-0.12-release-recipe.rb.txt").read_bytes()
+          PY
+          phase=exact-manifest-digests
+          printf '%s  release-assets/manifest.json\n%s  release-assets/SHA256SUMS\n' "$MANIFEST_SHA" "$SUMS_SHA" | sha256sum --strict -c
+          phase=exact-public-checksums
+          (cd release-assets && sha256sum --strict -c SHA256SUMS)
+          phase=exact-fixed-policy
+          python3 - <<'PY'
+          from pathlib import Path
+          import importlib.util,json
+          p=Path("release-assets")
+          s=importlib.util.spec_from_file_location("package", "scripts/package-fixed-chibi-scheme.py")
+          m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+          manifest=json.loads((p/"manifest.json").read_text())
+          assert manifest["schema"]==1 and manifest["status"]=="ci-only-candidate-layout" and manifest["target"]=="arm64_monterey"
+          assert manifest["run_id"]==49847607135 and manifest["release_root_url"]==m.ROOT and manifest["verification"]==m.verification()
+          assert manifest["external_dependencies"]=={} and set(manifest["bottles"])=={"chibi-scheme"}
+          assert set(q.name for q in p.iterdir())==m.CANDIDATE_ASSET_FILENAMES
+          row=manifest["bottles"]["chibi-scheme"]
+          assert row["version"]=="0.12" and row["dependencies"]=={} and row["bottle_constraints"]==m.CONSTRAINTS
+          assert row["filename"]==m.BOTTLE and row["sha256"]==m.proof.APPROVED["archive_sha256"]
+          assert row["source_recipe_sha256"]==m.c.RECIPE_SHA
+          for file,sha in ((m.BOTTLE,row["sha256"]),(m.SOURCE,m.c.SOURCE_SHA),(m.NOTICE,m.c.COPYING_SHA),
+                           (m.ORIGINAL_RECIPE,m.c.RECIPE_SHA),(m.TESTED_RECIPE,row["hosted_tested_recipe_sha256"]),
+                           (m.RELEASE_RECIPE,row["release_recipe_sha256"])):
+              m.proof.plain(p/file,sha)
+          assert m.recipe_route((p/m.ORIGINAL_RECIPE).read_bytes(),(p/m.TESTED_RECIPE).read_bytes())==(p/m.RELEASE_RECIPE).read_bytes()
+          anchors=json.loads((p/m.PROOF_DIGESTS).read_text())
+          assert anchors["anchors"]==m.RUNS and anchors["legacy_location_eligibility"]==m.CONTROLS
+          assert anchors["original_brew_metadata_sha256"]==m.proof.APPROVED["metadata_sha256"]
+          PY
