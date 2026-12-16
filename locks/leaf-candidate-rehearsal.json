@@ -1,45 +1,43 @@
 {
   "schema": 1,
-  "run_id": 49901519369,
+  "run_id": 49904733805,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": {
-    "libsais": {
-      "recipe": "Formula/lib/libsais.rb",
-      "version": "2.12.3",
-      "url": "https://github.com/IlyaGrebnov/libsais/archive/refs/tags/v2.12.3.tar.gz",
-      "sha256": "ebb0c2ef810290642fa16dbea1824608cb42b46447bdadb24a6b252ee7153b2a",
+    "nbytes": {
+      "recipe": "Formula/n/nbytes.rb",
+      "version": "0.1.5",
+      "url": "https://github.com/nodejs/nbytes/archive/refs/tags/v0.1.5.tar.gz",
+      "sha256": "5158c92a34b02f54778ae7367dab77cc02861c69f4d8cfd4eeed608d586ca900",
       "source_extension": "tar.gz",
       "notices": {
-        "libsais-Apache-2.0-with-LLVM.txt": "libsais-2.12.3/LICENSE"
+        "nbytes-LICENSE.txt": "nbytes-0.1.5/LICENSE"
       }
     },
-    "spatialindex": {
-      "recipe": "Formula/s/spatialindex.rb",
-      "version": "2.1.0",
-      "url": "https://github.com/libspatialindex/libspatialindex/releases/download/2.1.0/spatialindex-src-2.1.0.tar.bz2",
-      "sha256": "c59932395e98896038d59199f2e2453595df6d730ffbe09d69df2a661bcb619b",
-      "source_extension": "tar.bz2",
+    "enkits": {
+      "recipe": "Formula/e/enkits.rb",
+      "version": "1.12",
+      "url": "https://github.com/dougbinks/enkiTS/archive/refs/tags/v1.12.tar.gz",
+      "sha256": "8373b6199d56816bd3ba58432eae74e2ebd5afcfdffb723073cc34730b189fd5",
+      "source_extension": "tar.gz",
       "notices": {
-        "spatialindex-COPYING.txt": "spatialindex-src-2.1.0/COPYING",
-        "spatialindex-AUTHORS.txt": "spatialindex-src-2.1.0/AUTHORS",
-        "spatialindex-2002-copyright-source.txt": "spatialindex-src-2.1.0/src/rtree/Statistics.cc",
-        "spatialindex-2003-copyright-source.txt": "spatialindex-src-2.1.0/include/spatialindex/TPRTree.h",
-        "spatialindex-2004-copyright-source.txt": "spatialindex-src-2.1.0/src/tools/Tools.cc",
-        "spatialindex-2009-copyright-source.txt": "spatialindex-src-2.1.0/src/capi/Index.cc",
-        "spatialindex-2009-build-copyright-source.txt": "spatialindex-src-2.1.0/src/CMakeLists.txt",
-        "spatialindex-2010-m-copyright-source.txt": "spatialindex-src-2.1.0/src/capi/CustomStorage.cc",
-        "spatialindex-2010-l-copyright-source.txt": "spatialindex-src-2.1.0/src/capi/CountVisitor.cc",
-        "spatialindex-2011-copyright-source.txt": "spatialindex-src-2.1.0/include/spatialindex/tools/rand48.h",
-        "spatialindex-2014-copyright-source.txt": "spatialindex-src-2.1.0/include/spatialindex/capi/sidx_export.h",
-        "spatialindex-2023-copyright-source.txt": "spatialindex-src-2.1.0/src/spatialindex/Ball.cc",
-        "spatialindex-Birgmeier-copyright-source.txt": "spatialindex-src-2.1.0/src/tools/rand48.cc"
+        "enkits-LICENSE.txt": "enkiTS-1.12/License.txt"
+      }
+    },
+    "cpu_features": {
+      "recipe": "Formula/c/cpu_features.rb",
+      "version": "0.11.0",
+      "url": "https://github.com/google/cpu_features/archive/refs/tags/v0.11.0.tar.gz",
+      "sha256": "ab2463f2d38fcaff1ce806be8e4c91333449931f5e02009d543b2569a3fa471a",
+      "source_extension": "tar.gz",
+      "notices": {
+        "cpu_features-LICENSE.txt": "cpu_features-0.11.0/LICENSE"
       }
     }
   },
   "ci_artifact": {
-    "id": 17046084596,
+    "id": 17048024742,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "c4efee2b0479590b415b5433da9359692f533a6b59ebd430a9cc45b9fc03531c",
+    "sha256": "03b0a1ca01f4203bc5610322286b7a03b639a8526f7ed99868d8aeb3d705f16d",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   }
 }
