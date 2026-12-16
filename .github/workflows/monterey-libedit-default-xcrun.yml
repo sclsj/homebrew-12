@@ -1,0 +1,86 @@
+name: Requalify same-run libedit provider and default xcrun without a build
+on:
+  push:
+    branches: [dot/monterey-libedit-pinned-app-provider]
+    paths:
+      - '.github/workflows/monterey-libedit-default-xcrun.yml'
+      - 'scripts/probe-libedit-default-xcrun.py'
+      - 'tests/test-probe-libedit-default-xcrun.py'
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-pinned-app-provider'
+    runs-on: macos-15
+    timeout-minutes: 7
+    outputs:
+      status: ${{ steps.check.outputs.status }}
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check default-selection refusal fixtures
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-probe-libedit-default-xcrun.py
+      - id: check
+        name: Repeat exact app/provider then compare unmodified default SDK and clang
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-default-xcrun.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          compgen -e | /usr/bin/python3 -I -S -B scripts/probe-libedit-default-xcrun.py \
+            > "$work/report.json" 2> "$work/private.stderr" || rc=$?
+          /usr/bin/python3 -I -S -B - "$work/report.json" "$rc" <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert not p.is_symlink() and 0<p.stat().st_size<1000
+          raw=p.read_bytes()
+          r=json.loads(raw)
+          status=r["status"]
+          if status=="same-run-provider-default-xcrun-exact":
+              negatives=("compiled_or_built","libedit_built_or_loaded","monterey_abi_verified",
+                         "native_monterey_verified","publication_admitted")
+              pins={"provider_report_sha256":"465a8fdef922d3c395a9659fe59bf5b70acc577db16d4fbc5821120ad44a1296",
+                    "default_clang_sha256":"4c458256bcdf913774de1bb4a37768244d3b41f32ad55afb2dfec3432f46f4fe",
+                    "sdk_settings_sha256_not_full_sdk":"58a133735f0a55a624a1703067059f6e78925e51725ec6e1f966072e142c9c42",
+                    "sdk_version":"15.5"}
+              assert sys.argv[2]=="0" and set(r)=={"status",*pins,*negatives}
+              assert all(r[k]==v for k,v in pins.items()) and all(r[k] is False for k in negatives)
+              digest=hashlib.sha256(raw).hexdigest()
+          else:
+              assert sys.argv[2]!="0" and set(r)=={"status"} and status in {
+                  "reviewed-provider-source-not-exact","same-run-provider-not-exact","fixed-toolchain-not-exact",
+                  "default-xcrun-call-refused","default-xcrun-sdk-not-exact","default-xcrun-clang-not-exact",
+                  "default-xcrun-dispatch-not-exact","default-xcrun-stability-not-exact","private-operation-refused"}
+              digest="none"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              print("status="+status,file=f)
+              print("digest="+digest,file=f)
+          PY
+          test "$rc" = 0
+  observation:
+    needs: proof
+    if: always() && needs.proof.outputs.status != ''
+    name: libedit default xcrun ${{ needs.proof.outputs.status }} digest ${{ needs.proof.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check fixed bounded result shape
+        shell: bash
+        env:
+          STATUS: ${{ needs.proof.outputs.status }}
+          DIGEST: ${{ needs.proof.outputs.digest }}
+        run: |
+          [[ "$STATUS" =~ ^[a-z-]{8,55}$ ]]
+          if [[ "$STATUS" == same-run-provider-default-xcrun-exact ]]; then
+            [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          else
+            [[ "$DIGEST" == none ]]
+          fi
