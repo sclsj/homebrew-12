@@ -2,16 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49918637156",
-  "core_sha": "6ebe92c018b3b8d3cf058e8a8957458c67274dc1",
-  "baseline": "eac77731c792513d898aac5a60f291617799ff0c",
+  "core_ref": "monterey-arm64-ci-preview-49918250308",
+  "core_sha": "f03d96077590d92fdb1f61122bf9805ff3126b60",
+  "baseline": "6ebe92c018b3b8d3cf058e8a8957458c67274dc1",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49918637156",
-      "manifest_sha256": "62052f693f48b2063986a37f226ba681d2031f0eed30b8bd04cf58470f87bec7",
+      "tag": "monterey-arm64-batch-49918250308",
+      "manifest_sha256": "d64cb01712d541093a93ae96561095d6c53558dd38649cada09b8cd8f35ca1cf",
       "recipes": {
-        "geographiclib": "Formula/g/geographiclib.rb"
+        "libstatgrab": "Formula/lib/libstatgrab.rb",
+        "b43-fwcutter": "Formula/b/b43-fwcutter.rb"
       }
     }
   ]
