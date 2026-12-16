@@ -6,47 +6,37 @@
   "official_dependencies": {},
   "reviewed_system_build_tools": {},
   "roots": [
-    "bzip2",
-    "dos2unix",
-    "gnu-which",
-    "gperf",
-    "hello"
+    "tinyxml2",
+    "yaml-cpp",
+    "c-ares"
   ],
   "formulas": {
-    "bzip2": {
-      "path": "Formula/b/bzip2.rb",
-      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
-      "version": "1.0.8",
+    "tinyxml2": {
+      "path": "Formula/t/tinyxml2.rb",
+      "sha256": "ffc0f40a66d566df305e8e0a4b2095b547ad33c1a67bb75d8d926c659a77a90a",
+      "version": "11.0.0",
       "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     },
-    "dos2unix": {
-      "path": "Formula/d/dos2unix.rb",
-      "sha256": "12c704bb9ff3ac332e8a042b94f5a18c3a49ecc39c7a23181e73592157a91fe1",
-      "version": "7.5.8",
+    "yaml-cpp": {
+      "path": "Formula/y/yaml-cpp.rb",
+      "sha256": "0f1da367ab2c7e4f0b95c288ceae06e45e08231beab0cb57f27fe625753465de",
+      "version": "0.9.0",
       "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     },
-    "gnu-which": {
-      "path": "Formula/g/gnu-which.rb",
-      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
-      "version": "2.26",
+    "c-ares": {
+      "path": "Formula/c/c-ares.rb",
+      "sha256": "0333215da48f7535df348dfae6457431446fdb7a2f3c1de375641a85469e3a9a",
+      "version": "1.34.9",
       "dependencies": [],
-      "host_tools": []
-    },
-    "gperf": {
-      "path": "Formula/g/gperf.rb",
-      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
-      "version": "3.3",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "hello": {
-      "path": "Formula/h/hello.rb",
-      "sha256": "2a003a319028369ab54ff7c974885c149a40346a28d01d60084e446826c42167",
-      "version": "2.12.3",
-      "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     }
   }
 }
