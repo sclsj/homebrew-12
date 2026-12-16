@@ -1,0 +1,191 @@
+name: Historical-to-current legacy upgrade
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pilot-upgrade.yml'
+      - 'scripts/prepare-upgrade-baseline.py'
+      - 'scripts/check-upgrade-kegs.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pilot-upgrade
+  cancel-in-progress: false
+jobs:
+  legacy:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_EMOJI: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      CURRENT_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      LEGACY_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
+      LEGACY_BREW: '4.4.17'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49701705724
+          name: pilot-verified-staging-input
+          path: staging
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49701705724
+          name: generic-pilot-batch-candidates
+          path: pilot
+      - name: Prepare checked-out core and local overlay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then /usr/bin/git -C "$core" init; fi
+          if /usr/bin/git -C "$core" remote get-url origin; then
+            /usr/bin/git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            /usr/bin/git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$CURRENT_CORE"
+          /usr/bin/git -C "$core" checkout --detach FETCH_HEAD
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$LEGACY_CORE"
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git "refs/tags/$LEGACY_BREW"
+          legacy_brew="$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)"
+          printf '%s  staging/manifest.json\n' 349a51cf3ddc4773235aab705b45636c05661031e4067ebc289bff639954ae87 | shasum -a 256 -c -
+          /usr/bin/python3 scripts/prepare-pilot-overlay.py
+          /usr/bin/python3 scripts/prepare-upgrade-baseline.py
+          brew trust homebrew/core
+          for formula in squashfs jq brotli zstd oniguruma lzo lz4 xz; do
+            if [ -d "/opt/homebrew/Cellar/$formula" ]; then
+              brew uninstall --ignore-dependencies --force "$formula"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$formula"
+          done
+          /usr/bin/git -C "$core" checkout --detach "$LEGACY_CORE"
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$LEGACY_CORE"
+          for recipe in baseline/recipes/*.rb; do
+            name="$(basename "$recipe" .rb)"
+            cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
+          done
+          /usr/bin/git -C /opt/homebrew checkout --detach "$legacy_brew"
+      - name: Install historical bottles and upgrade in two phases
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euxo pipefail
+          brew config
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory overlay/serve > overlay/http.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in {1..20}; do
+            if /usr/bin/curl -fsS http://127.0.0.1:8765/ >/dev/null; then break; fi
+            sleep 1
+          done
+          brew install squashfs jq brotli 2>&1 | tee overlay/baseline-install.log
+          /usr/bin/python3 scripts/check-upgrade-kegs.py before
+          # Compile a consumer against the historical headers and opt-path
+          # dylibs. It will not be recompiled after upgrading either library.
+          cat > overlay/consumer.c <<'C'
+          #include <stdio.h>
+          #include <string.h>
+          #include <lzma.h>
+          #include <zstd.h>
+          int main(void) {
+            const char input[] = "historical ABI consumer";
+            unsigned char packed[1024], result[1024];
+            size_t n = ZSTD_compress(packed, sizeof packed, input, sizeof input, 1);
+            if (ZSTD_isError(n)) return 1;
+            size_t m = ZSTD_decompress(result, sizeof result, packed, n);
+            if (m != sizeof input || memcmp(input, result, m)) return 2;
+            size_t out = 0, in = 0, decoded = 0;
+            uint64_t limit = UINT64_MAX;
+            if (lzma_easy_buffer_encode(1, LZMA_CHECK_CRC64, NULL,
+                (const unsigned char *)input, sizeof input, packed, &out, sizeof packed) != LZMA_OK) return 3;
+            if (lzma_stream_buffer_decode(&limit, 0, NULL, packed, &in, out,
+                result, &decoded, sizeof result) != LZMA_OK) return 4;
+            if (decoded != sizeof input || memcmp(input, result, decoded)) return 5;
+            printf("XZ %s; Zstd %s\n", lzma_version_string(), ZSTD_versionString());
+            return 0;
+          }
+          C
+          xcrun clang -mmacosx-version-min=12.0 overlay/consumer.c \
+            -I/opt/homebrew/opt/xz/include -I/opt/homebrew/opt/zstd/include \
+            -L/opt/homebrew/opt/xz/lib -L/opt/homebrew/opt/zstd/lib \
+            -llzma -lzstd -o overlay/consumer
+          otool -L overlay/consumer | tee overlay/consumer-linkage.txt
+          grep '/opt/homebrew/opt/xz/' overlay/consumer-linkage.txt
+          grep '/opt/homebrew/opt/zstd/' overlay/consumer-linkage.txt
+          test "$(overlay/consumer)" = 'XZ 5.6.2; Zstd 1.5.6'
+          consumer_sha="$(shasum -a 256 overlay/consumer | cut -d' ' -f1)"
+          smoke() {
+            test "$(printf '"abc123"' | "$(brew --prefix jq)/bin/jq" -r 'match("[0-9]+").string')" = 123
+            test "$(printf 'ABI smoke test' | "$(brew --prefix zstd)/bin/zstd" -c | "$(brew --prefix zstd)/bin/zstd" -dc)" = 'ABI smoke test'
+            tmp="$(mktemp -d)"
+            mkdir "$tmp/input"
+            printf 'upgrade smoke test\n' > "$tmp/input/file.txt"
+            for format in xz lz4 lzo zstd; do
+              "$(brew --prefix squashfs)/bin/mksquashfs" "$tmp/input" "$tmp/$format.sqfs" -noappend -no-progress -comp "$format"
+              "$(brew --prefix squashfs)/bin/unsquashfs" -d "$tmp/out-$format" "$tmp/$format.sqfs"
+              diff -r "$tmp/input" "$tmp/out-$format"
+            done
+            rm -rf "$tmp"
+            for formula in jq zstd squashfs; do brew linkage --test "$formula"; done
+          }
+          smoke
+          core="$(brew --repository homebrew/core)"
+          for recipe in overlay/recipes/*.rb; do
+            name="$(basename "$recipe" .rb)"
+            cp "$recipe" "$core/Formula/$(printf %.1s "$name")/$name.rb"
+          done
+          # Explicitly isolate the scoped experiment from unrelated runner
+          # dependents. Production must not disable that check by default.
+          brew upgrade xz lz4 oniguruma 2>&1 | tee overlay/phase-one.log
+          /usr/bin/python3 scripts/check-upgrade-kegs.py partial
+          test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.5.6'
+          smoke
+          brew upgrade zstd squashfs jq brotli 2>&1 | tee overlay/phase-two.log
+          /usr/bin/python3 scripts/check-upgrade-kegs.py after
+          test "$(overlay/consumer)" = 'XZ 5.8.5; Zstd 1.6.0'
+          test "$(shasum -a 256 overlay/consumer | cut -d' ' -f1)" = "$consumer_sha"
+          smoke
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          old = json.loads(Path("baseline/expected.json").read_text())
+          new = json.loads(Path("overlay/expected.json").read_text())
+          log = Path("overlay/http.log").read_text()
+          for name in old:
+              for version in {old[name]["version"], new[name]["version"]}:
+                  assert f"GET /{name}-{version}.arm64_monterey.bottle.tar.gz HTTP/1.1\" 200" in log, (name, version)
+          PY
+          brew list --versions squashfs jq brotli zstd oniguruma lzo lz4 xz
+      - name: Upload scoped upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-upgrade-evidence
+          path: |
+            overlay/*.json
+            overlay/*.log
+            overlay/*.txt
+            baseline/expected.json
+          if-no-files-found: warn
+          retention-days: 14
