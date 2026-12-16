@@ -1,0 +1,34 @@
+{
+  "allowed_formulae": [
+    "chibi-scheme"
+  ],
+  "brew": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
+  "candidate": {
+    "artifact": 17027865894,
+    "attempt": 1,
+    "head": "42f37ccba44221c98a452900f5cc695e89bb15fc",
+    "run": 49857660929,
+    "sha256": "542f224a9831e00526db675a550ac79369b1925701d83c0ac3dd98164f1570e4"
+  },
+  "core_branch": "dot/monterey-chibi-fixed-https-pending",
+  "core_parent": "b2a80a6241d08e4e04e5de03721e51bb4c4fc65c",
+  "core_remote": "https://github.com/sclsj/homebrew-core.git",
+  "core_sha": "a09f5635493f11ea94fd0c42c1347ec3bb74fdcb",
+  "fixed_cellar": {
+    "cellar": "/opt/homebrew/Cellar",
+    "mode": "fixed-cellar",
+    "prefix": "/opt/homebrew",
+    "relocation_allowed": false
+  },
+  "manifest_sha256": "3928dcf0b3d94bdf27897faa68c76a442faad3140473c47c158d34025dbf5f53",
+  "mode": "chibi-scheme-fixed-cellar-anonymous-public-preview-v1",
+  "original_bottle_sha256": "58c3ea8a8cf373fae135f508818053151fbac97dc15bee852c749ad6130836c7",
+  "recipe_path": "Formula/c/chibi-scheme.rb",
+  "release_recipe_sha256": "eeadbd3a14d08122a03a9d10952f5c7d557ef47c6ada4993f7c71e30135cf371",
+  "release_root_url": "https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-49847607135",
+  "release_tag": "monterey-arm64-batch-49847607135",
+  "schema": 1,
+  "state": "ready",
+  "sums_sha256": "8a7c6fe9f6662df51eb024ac3acad855295fb8be105b308f9025eef2cd0c5813",
+  "target": "arm64_monterey"
+}

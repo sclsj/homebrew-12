@@ -1,0 +1,58 @@
+name: Verify Chibi Scheme fixed Cellar preview through anonymous HTTPS
+on:
+  push:
+    branches: [dot/monterey-fixed-chibi-scheme-public-preview]
+    paths: [locks/chibi-scheme-fixed-public-preview.json]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-chibi-scheme-public-preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    outputs:
+      state: ${{ steps.lock.outputs.state }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate the exact dedicated preview lock
+        id: lock
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 tests/test-check-fixed-chibi-scheme-public-preview.py -v
+          state="$(python3 scripts/check-fixed-chibi-scheme-public-preview.py preflight --lock locks/chibi-scheme-fixed-public-preview.json)"
+          [[ "$state" =~ ^(pending|ready)$ ]]
+          printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
+  preview:
+    needs: preflight
+    if: needs.preflight.outputs.state == 'ready'
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.preview.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise exact named standard fixed public HTTPS bottle without source fallback
+        id: preview
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        run: /bin/bash scripts/hosted-fixed-chibi-scheme-public-preview.sh
+  checkpoint:
+    needs: preview
+    if: needs.preview.result == 'success'
+    name: Chibi fixed public HTTPS preview only proof sha256 ${{ needs.preview.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check read-only hosted evidence digest
+        shell: bash
+        env:
+          DIGEST: ${{ needs.preview.outputs.digest }}
+        run: '[[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]'
