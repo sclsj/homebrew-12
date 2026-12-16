@@ -153,7 +153,7 @@ class ChainedWalkTest(unittest.TestCase):
             chained_bind_walk(format6_image({},start=4092))
 
     def test_multi_start_and_other_format_unverified(self):
-        for options in ({"start":0x8001},{"fmt":2},{"page_size":8192}):
+        for options in ({"start":0x8001},{"fmt":9},{"page_size":8192}):
             with self.assertRaises(Unsupported):
                 chained_bind_walk(format6_image({},**options))
 
@@ -347,6 +347,75 @@ class WholeReexportTest(unittest.TestCase):
         self.assertEqual((witness["provider"],witness["ordinal"]),
                          ("/usr/lib/libPilot.dylib",1))
         self.assertEqual(witness["resolved_export"]["library"],"/usr/lib/libOther.dylib")
+
+
+class FormatTwoWalkTest(unittest.TestCase):
+    def test_format_two_uses_64bit_stride_four_and_sorts_import_rows(self):
+        # Word at page+4 is available because the format has a 4-byte stride;
+        # the next link is +8 bytes, so the two 8-byte words do not overlap.
+        a=format6_image({4:(1<<63)|(2<<51)|1,12:1<<63},fmt=2,start=4)
+        r=chained_bind_walk(a)
+        self.assertEqual(r["format"],"DYLD_CHAINED_PTR_64")
+        self.assertEqual(r["rebase_target_encoding"],"preferred-unslid-vm-address")
+        self.assertEqual(r["referenced_import_rows"],[0,1])
+        self.assertEqual(r["word_count"],2)
+
+    def test_rebase_encoding_label_tag_count_does_not_certify_target(self):
+        target=0x100000018
+        for fmt,semantic in ((2,"preferred-unslid-vm-address"),(6,"image-relative-vm-offset")):
+            r=chained_bind_walk(format6_image({0:target|(0xA5<<36)},fmt=fmt))
+            self.assertEqual(r["rebase_target_encoding"],semantic)
+            self.assertEqual(r["tagged_rebase_targets"],1)
+            self.assertEqual(r["unverified_rebase_targets"],1)
+
+    def test_format_two_rejects_malformed_bind_or_start(self):
+        for args,message in [
+            (({0:(1<<63)|2},), "ordinal out of range"),
+            (({0:(1<<63)|(1<<50)},), "reserved"),
+            (({0:(1<<63)|(1<<51)},), "overlaps pointer"),
+        ]:
+            with self.assertRaisesRegex(ValueError,message):
+                chained_bind_walk(format6_image(*args,fmt=2))
+        with self.assertRaises(Unsupported):
+            chained_bind_walk(format6_image({},fmt=2,start=0x8001))
+
+    def test_walk_drives_real_import_row_selection_but_leaves_runtime_unverified(self):
+        a=bytearray(format6_image({0:1<<63},fmt=2))
+        count,size=struct.unpack_from("<2I",a,16)
+        extra=(library("/usr/lib/libPilot.dylib")+library("/usr/lib/libOther.dylib")+
+               lc(0x32,struct.pack("<4I",1,0xc0000,0xf0000,0)))
+        a[32+size:32+size+len(extra)]=extra
+        struct.pack_into("<2I",a,16,count+3,size+len(extra))
+        verified=audit(bytes(a),db())
+        self.assertEqual(verified["status"],"unverified")
+        self.assertEqual(verified["import_count"],1)  # unused weak row not promoted
+        self.assertEqual(verified["verified_imports"][0]["symbol"],"_old")
+        self.assertIn("DYLD_CHAINED_PTR_64 chain traversal checked",
+                      " ".join(verified["unverified_reasons"]))
+        missing=db()
+        missing["providers"]["/usr/lib/libPilot.dylib"]["exports"].remove("_old")
+        self.assertEqual(audit(bytes(a),missing)["status"],"fail")
+
+    def test_mixed_format_segments_rejected(self):
+        blob=struct.pack("<7I",0,28,96,100,1,1,0)
+        blob+=struct.pack("<5I",4,0,20,44,0)
+        for fmt,offset in ((2,4096),(6,8192)):
+            blob+=struct.pack("<IHHQIHH",24,4096,fmt,offset,0,1,0)
+        blob+=struct.pack("<I",1)+b"_old\0"
+        def seg(name,offset,file_size):
+            return struct.pack("<II16s4Q4I",0x19,72,name,0x100000000+offset,4096,
+                               offset,file_size,7,5,0,0)
+        cmds=(seg(b"__TEXT",0,4096)+seg(b"__DATA",4096,4096)+
+              seg(b"__DATA_CONST",8192,4096)+seg(b"__LINKEDIT",12288,len(blob))+
+              struct.pack("<4I",0x80000034,16,12288,len(blob)))
+        head=struct.pack("<8I",0xfeedfacf,ARM64,0,2,5,len(cmds),0x80,0)+cmds
+        with self.assertRaisesRegex(ValueError,"uniform across all segments"):
+            chained_bind_walk(head.ljust(12288,b"\0")+blob)
+
+    def test_row_count_budget_applies_before_allocation(self):
+        blob=struct.pack("<7I",0,28,32,36,1_000_001,1,0)
+        with self.assertRaisesRegex(Unsupported,"audit budget"):
+            audit_module.chained_imports(blob)
 
 
 if __name__ == "__main__":

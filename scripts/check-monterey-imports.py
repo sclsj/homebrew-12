@@ -101,6 +101,9 @@ def chained_imports(payload):
     version,starts,it,st,n,fmt,sfmt=fields("<7I",payload)
     if version or sfmt or fmt not in (1,2,3):
         raise Unsupported("unsupported chained import table version, format or symbol compression")
+    # Declared count is untrusted input; do not allocate an unbounded row table.
+    if n>1_000_000:
+        raise Unsupported("chained import rows exceed audit budget")
     width={1:4,2:8,3:16}[fmt]
     require(28<=starts<it<=st<=len(payload) and n*width<=st-it,
             "out-of-range chained starts/import/symbol tables")
@@ -180,7 +183,7 @@ def parse(data):
             else:
                 require(walk["imports"]==table,"chained walk/table mismatch")
                 imports.extend(table[i] for i in walk["referenced_import_rows"])
-                incomplete.append("format-6 chain traversal checked; rebase targets and runtime pointer semantics not certified")
+                incomplete.append(f"{walk['format']} chain traversal checked; rebase targets and runtime pointer semantics not certified")
     require(p==len(block),"trailing unread load commands")
     require(len(versions)==1 and versions[0][0]==1 and 0<versions[0][1]<=MAC12,
             "missing/ambiguous macOS target or deployment target above 12.0")
@@ -344,7 +347,7 @@ def decode_export_trie(blob, dependencies):
 
 # This helper expects the existing require/take/fields/Unsupported bindings.
 def chained_bind_walk(image):
-    """Walk on-disk format-6 (DYLD_CHAINED_PTR_64_OFFSET) single-start chains.
+    """Walk format-2 (DYLD_CHAINED_PTR_64) or format-6 (_64_OFFSET) chains.
 
     Return import-table *row indices*, not dylib ordinals. The caller looks
     each row up through chained_imports() to resolve the provider ordinal.
@@ -404,6 +407,10 @@ def chained_bind_walk(image):
     refs=set()
     words=0
     rebases=0
+    tagged_rebases=0
+    formats={2:("DYLD_CHAINED_PTR_64","preferred-unslid-vm-address"),
+             6:("DYLD_CHAINED_PTR_64_OFFSET","image-relative-vm-offset")}
+    chosen=None
     for idx,seg in enumerate(segments):
         relative,=fields("<I",blob,starts+4+4*idx)
         if not relative:
@@ -414,8 +421,11 @@ def chained_bind_walk(image):
         require(22+2*page_count<=entry_size and start+entry_size<=imp_off,
                 "out-of-bounds chained page start array")
         ranges.append((start,start+entry_size))
-        if fmt!=6 or page_size not in (4096,16384) or max_pointer:
+        if fmt not in formats or page_size not in (4096,16384) or max_pointer:
             raise Unsupported(f"unsupported chained pointer format or page policy: {fmt}")
+        require(chosen is None or chosen==fmt,
+                "chained pointer format must be uniform across all segments")
+        chosen=fmt
         name,va,vs,fo,fs=seg
         if name in (b"__PAGEZERO",b"__LINKEDIT"):
             raise Unsupported("fixup starts in a segment outside ordinary data")
@@ -444,8 +454,12 @@ def chained_bind_walk(image):
                     refs.add(ordinal)
                 else:
                     require(((word>>44)&0x7f)==0,"nonzero reserved chained rebase bits")
-                    # Do not assert that a VM rebase target is valid here.
+                    # Both formats reserve bits 44..50; target low36 means an
+                    # unslid preferred address for format 2 and an image offset
+                    # for format 6. high8 can carry a top-byte tag. Neither
+                    # target resolution nor tagging semantics are certified.
                     rebases+=1
+                    tagged_rebases+=bool((word>>36)&0xff)
                 step=((word>>51)&0xfff)*4
                 if not step:
                     break
@@ -453,10 +467,12 @@ def chained_bind_walk(image):
                 at+=step
     require(all(first[1]<=second[0] for first,second in zip(sorted(ranges),sorted(ranges)[1:])),
             "overlapping chained segment start records")
-    return {"format":"DYLD_CHAINED_PTR_64_OFFSET","referenced_import_rows":sorted(refs),
-            "imports":imports,"word_count":words,"unverified_rebase_targets":rebases}
-
-
+    if chosen is None:
+        raise Unsupported("no known on-disk chained segment format observed")
+    format_name,target_encoding=formats[chosen]
+    return {"format":format_name,"rebase_target_encoding":target_encoding,
+            "referenced_import_rows":sorted(refs),"imports":imports,"word_count":words,
+            "tagged_rebase_targets":tagged_rebases,"unverified_rebase_targets":rebases}
 
 # Uses the import module's Unsupported, require, take, fields, cstr and leb.
 WEAK_LOOKUP_ORDINAL=-3
