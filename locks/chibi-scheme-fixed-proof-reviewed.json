@@ -1,0 +1,21 @@
+{
+  "archive_sha256": "58c3ea8a8cf373fae135f508818053151fbac97dc15bee852c749ad6130836c7",
+  "artifact_id": 17023566601,
+  "artifact_sha256": "7395e71d7012d2535c709fd781b5608d95f43ac130c9f4f64c5777498193c0e6",
+  "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "formula": "chibi-scheme",
+  "fresh_run_id": 49847607135,
+  "metadata_sha256": "5325a8050387431874ecee133097299e3d074615d3c027e69dd103899a2c0b80",
+  "mode": "fresh-standard-cellar-diagnosis-only-v1",
+  "recipe_path": "Formula/c/chibi-scheme.rb",
+  "recipe_sha256": "1582bf7cb5d88c999bb12bdbfaf78ed33ab6669238b9f834ac97bdc650eec184",
+  "rejected_run_id": 49844683156,
+  "run_attempt": 1,
+  "schema": 1,
+  "source_sha256": "b70a1147bc70a0f90df3fb6081bc99808237fd17a9accf9ee7a2cc20d95a4df0",
+  "source_url": "https://github.com/ashinn/chibi-scheme/archive/refs/tags/0.12.tar.gz",
+  "target": "arm64_monterey",
+  "version": "0.12",
+  "workflow_head": "69a73719c12289ebcb377e41f20e5a1c428e16a6"
+}

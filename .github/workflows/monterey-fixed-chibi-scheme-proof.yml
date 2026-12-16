@@ -1,0 +1,211 @@
+name: Prove the exact chibi-scheme 0.12 standard fixed Cellar bottle
+on:
+  push:
+    branches: [dot/monterey-fixed-chibi-scheme-proof]
+    paths: ['locks/chibi-scheme-fixed-proof-reviewed.json']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-chibi-scheme-proof'
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      bottle_sha: ${{ steps.final-proof.outputs.bottle_sha }}
+    env:
+      CORE: /opt/homebrew/Library/Taps/homebrew/homebrew-core
+      CORE_SHA: a3533922a798949706845bbaf0a03f642ef1f7da
+      LEGACY: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+      BREW: /opt/homebrew/bin/brew
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the exact fresh successful original and corresponding open source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          phase=runner
+          trap 'printf "::error title=Chibi fixed proof input::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$("$BREW" --prefix)" = /opt/homebrew
+          test "$("$BREW" --cellar)" = /opt/homebrew/Cellar
+          /usr/bin/python3 tests/test-prove-fixed-chibi-legacy.py -v
+          mkdir inputs proof-evidence
+          lock=locks/chibi-scheme-fixed-proof-reviewed.json
+          run="$(jq -er .fresh_run_id "$lock")"
+          attempt="$(jq -er .run_attempt "$lock")"
+          aid="$(jq -er .artifact_id "$lock")"
+          test "$run:$attempt:$aid" = 49847607135:1:17023566601
+          get() {
+            /usr/bin/curl --disable --silent --show-error --fail --location --max-redirs 4               --connect-timeout 12 --max-time 100 --proto '=https' --proto-redir '=https'               --max-filesize 8388608 --header "Authorization: Bearer $GH_TOKEN"               --header 'Accept: application/vnd.github+json' --output "$2"               "https://api.github.com/repos/$GITHUB_REPOSITORY/$1"
+          }
+          phase=original-actions-transport
+          get "actions/runs/$run/attempts/$attempt" inputs/run.json
+          get "actions/artifacts/$aid" inputs/artifact.json
+          get "actions/artifacts/$aid/zip" inputs/original.zip
+          test "$(/usr/bin/stat -f %z inputs/original.zip)" = 5137796
+          printf '%s  %s\n' '7395e71d7012d2535c709fd781b5608d95f43ac130c9f4f64c5777498193c0e6' inputs/original.zip | shasum -a 256 -c -
+          phase=core-and-source
+          mkdir -p "$CORE"
+          git -C "$CORE" init -q
+          remote=https://github.com/sclsj/homebrew-core.git
+          if git -C "$CORE" remote get-url origin >/dev/null 2>&1; then git -C "$CORE" remote set-url origin "$remote"; else git -C "$CORE" remote add origin "$remote"; fi
+          git -C "$CORE" fetch --depth=1 origin "$CORE_SHA"
+          test "$(git -C "$CORE" rev-parse FETCH_HEAD)" = "$CORE_SHA"
+          git -C "$CORE" checkout --detach "$CORE_SHA"
+          "$BREW" trust homebrew/core
+          /usr/bin/curl --disable -fsSL --retry 2 --max-time 100 --proto '=https' --proto-redir '=https'             'https://github.com/ashinn/chibi-scheme/archive/refs/tags/0.12.tar.gz' -o inputs/chibi-scheme-source.tar.gz
+          /usr/bin/python3 scripts/prove-fixed-chibi-legacy.py prepare --review "$lock"             --run inputs/run.json --artifact inputs/artifact.json --archive inputs/original.zip             --source inputs/chibi-scheme-source.tar.gz --core "$CORE" --output proof-layout | tee proof-evidence/render.json
+          cp -R proof-layout/original-materials proof-evidence/
+          cp proof-layout/chibi-scheme.rb proof-evidence/hosted-tested-chibi-scheme.rb
+          phase=legacy-brew
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$LEGACY"
+          test ! -e /opt/homebrew/Cellar/chibi-scheme && test ! -L /opt/homebrew/Cellar/chibi-scheme
+          test ! -e /opt/homebrew/opt/chibi-scheme && test ! -L /opt/homebrew/opt/chibi-scheme
+          git -C /opt/homebrew checkout --detach "$LEGACY"
+          bootstrap="$RUNNER_TEMP/chibi-legacy-brew-test-bootstrap"
+          test ! -e "$bootstrap"
+          HOMEBREW_CACHE="$bootstrap" "$BREW" ruby -e 'require "utils/gems"; Homebrew.install_bundler_gems!(groups: ["formula_test"], setup_path: false)'             > proof-evidence/legacy-test-bootstrap.log 2>&1
+      - name: Real legacy Brew selectors independently reject wrong prefix and Cellar
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          HOMEBREW_DEVELOPER: '1'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          phase=positive-and-negative-legacy-selector
+          trap 'printf "::error title=Chibi fixed selector::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(git -C /opt/homebrew rev-parse HEAD)" = "$LEGACY"
+          test -z "${HOMEBREW_RELOCATE_BUILD_PREFIX+x}"
+          alias=/opt/homebrew/bin/chibi-scheme-alternate-cellar-brew
+          physical_temp="$(cd "$RUNNER_TEMP" && pwd -P)"
+          alternate="$physical_temp/chibi-alternate-legacy-repo"
+          wrongprefix="$physical_temp/chibi-wrong-prefix-only"
+          test ! -e "$alias" && test ! -L "$alias"
+          git clone --quiet --depth=1 --branch 4.4.17 https://github.com/Homebrew/brew.git "$alternate"
+          test "$(git -C "$alternate" rev-parse HEAD)" = "$LEGACY"
+          mkdir -p "$alternate/Cellar" "$wrongprefix/bin"
+          ln -s "$alternate/bin/brew" "$alias"
+          trap 'if [ "$(readlink "$alias" || true)" = "$alternate/bin/brew" ]; then rm -- "$alias"; fi' EXIT
+          ln -s /opt/homebrew/bin/brew "$wrongprefix/bin/brew"
+          # Keep the launcher from rewriting the intended wrong prefix to
+          # /usr/local when some images have an unrelated legacy bin link.
+          ln -s /opt/homebrew/Cellar "$wrongprefix/Cellar"
+          export CHIBI_PROOF_RECIPE="$PWD/proof-layout/chibi-scheme.rb"
+          export HOMEBREW_CACHE="$RUNNER_TEMP/chibi-selector-only-cache"
+          probe() {
+            local role="$1" client="$2" pref="$3" cel="$4" decision="$5"
+            phase="$role"
+            test "$("$client" --prefix)" = "$pref"
+            test "$("$client" --cellar)" = "$cel"
+            CHIBI_PROOF_EXPECT_PREFIX="$pref" CHIBI_PROOF_EXPECT_CELLAR="$cel" CHIBI_PROOF_EXPECT_POUR="$decision"               "$client" ruby tests/fixed-chibi-legacy-selector.rb > "proof-evidence/$role-selector.txt"
+            tail -n 1 "proof-evidence/$role-selector.txt" > "proof-evidence/$role.json"
+          }
+          probe standard "$BREW" /opt/homebrew /opt/homebrew/Cellar yes
+          probe wrong-cellar "$alias" /opt/homebrew "$alternate/Cellar" no
+          probe wrong-prefix "$wrongprefix/bin/brew" "$wrongprefix" /opt/homebrew/Cellar no
+          probe wrong-both "$alternate/bin/brew" "$alternate" "$alternate/Cellar" no
+          /usr/bin/python3 scripts/prove-fixed-chibi-legacy.py selectors --evidence proof-evidence
+      - name: Pour exact named bottle at the standard location and run unchanged formula tests
+        id: final-proof
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        run: |
+          set -Eeuo pipefail
+          phase=standard-proof-setup
+          trap 'printf "::error title=Chibi fixed legacy proof::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          for key in HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_FORCE_BOTTLE HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH; do
+            if /usr/bin/printenv "$key" >/dev/null; then exit 1; fi
+          done
+          test "$(git -C /opt/homebrew rev-parse HEAD)" = "$LEGACY"
+          test "$("$BREW" --prefix)" = /opt/homebrew
+          test "$("$BREW" --cellar)" = /opt/homebrew/Cellar
+          export HOMEBREW_CACHE="$RUNNER_TEMP/chibi-standard-loopback-proof"
+          test ! -e "$HOMEBREW_CACHE"
+          test ! -e /opt/homebrew/Cellar/chibi-scheme && test ! -L /opt/homebrew/Cellar/chibi-scheme
+          "$BREW" list --versions | LC_ALL=C sort > proof-evidence/before.txt
+          "$BREW" config > proof-evidence/brew-config.txt
+          cp proof-layout/chibi-scheme.rb "$CORE/Formula/c/chibi-scheme.rb"
+          cmp -s proof-layout/chibi-scheme.rb "$CORE/Formula/c/chibi-scheme.rb"
+          "$BREW" info --json=v2 chibi-scheme > proof-evidence/info.json
+          /usr/bin/python3 scripts/prove-fixed-chibi-legacy.py metadata --info proof-evidence/info.json
+          test ! -d "$HOMEBREW_CACHE/downloads"
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory proof-layout/serve > proof-evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..20}; do /usr/bin/curl --disable -fsS http://127.0.0.1:8765/ >/dev/null 2>&1 && break; sleep 1; done
+          /usr/bin/curl --disable -fsS http://127.0.0.1:8765/ >/dev/null
+          phase=normal-named-bottle-pour
+          # No non-loopback source fallback is allowed; a bottle receipt and
+          # exact cache digest below are still compulsory.
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+          export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+          "$BREW" install chibi-scheme 2>&1 | tee proof-evidence/install.log
+          keg=/opt/homebrew/Cellar/chibi-scheme/0.12
+          cp "$keg/INSTALL_RECEIPT.json" proof-evidence/receipt.json
+          /usr/bin/python3 scripts/prove-fixed-chibi-legacy.py poured --cache "$HOMEBREW_CACHE"             --receipt proof-evidence/receipt.json --http proof-evidence/http.log
+          phase=unchanged-formula-and-loader-tests
+          test -x /usr/bin/sandbox-exec
+          /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
+          export HOMEBREW_FORMULA_TEST_NETWORK=deny
+          "$BREW" test chibi-scheme 2>&1 | tee proof-evidence/formula-test.log
+          "$BREW" linkage --test chibi-scheme | tee proof-evidence/linkage.log
+          /usr/bin/python3 scripts/inspect-keg.py "$keg" --formula chibi-scheme > proof-evidence/macho.json
+          DYLD_PRINT_LIBRARIES=1 "$keg/bin/chibi-scheme" -mchibi -e "(for-each write '(0 1 2 3 4 5 6 7 8 9))"             > proof-evidence/runtime.txt 2> proof-evidence/dyld.log
+          test "$(cat proof-evidence/runtime.txt)" = 0123456789
+          grep -E '/opt/homebrew/(Cellar/chibi-scheme/0\.12|opt/chibi-scheme)/lib/libchibi-scheme\.0\.12\.0\.dylib([[:space:]]|$)' proof-evidence/dyld.log
+          "$BREW" list --versions | LC_ALL=C sort > proof-evidence/after.txt
+          diff -u proof-evidence/before.txt <(grep -vE '^chibi-scheme 0\.12$' proof-evidence/after.txt)
+          test "$("$BREW" --prefix)" = /opt/homebrew
+          test "$("$BREW" --cellar)" = /opt/homebrew/Cellar
+          python=/usr/bin/python3
+          "$python" scripts/prove-fixed-chibi-legacy.py selectors --evidence proof-evidence > proof-evidence/selection-results.json
+          a="$(jq -er '.original.archive_sha256' proof-evidence/render.json)"
+          m="$(jq -er '.original.metadata_sha256' proof-evidence/render.json)"
+          jq -n --arg a "$a" --arg m "$m" '{status:"hosted-fixed-chibi-legacy-pour-and-negative-selection-proof-only",bottle_sha256:$a,original_metadata_sha256:$m,publication_admitted:false,monterey_abi_verified:false,native_runtime_verified:false}' > proof-evidence/result.json
+          printf 'bottle_sha=%s\n' "$a" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: fixed-chibi-hosted-legacy-proof-NOT-PUBLISHABLE
+          path: proof-evidence/
+          if-no-files-found: error
+          retention-days: 14
+  evidence-checkpoint:
+    needs: proof
+    if: needs.proof.result == 'success'
+    name: "Chibi fixed standard legacy pour + wrong locations refused SHA ${{ needs.proof.outputs.bottle_sha }}"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check exact Jobs API proof identity
+        shell: bash
+        env:
+          SHA: ${{ needs.proof.outputs.bottle_sha }}
+        run: |
+          set -Eeuo pipefail
+          test "$SHA" = 58c3ea8a8cf373fae135f508818053151fbac97dc15bee852c749ad6130836c7
