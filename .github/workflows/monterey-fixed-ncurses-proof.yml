@@ -238,6 +238,12 @@ jobs:
           test ! -e /opt/homebrew/Cellar/ncurses
           cp layout/ncurses.rb "$recipe"
           /usr/bin/git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          # Provision the pinned legacy client's own test gems in a separate
+          # cache before isolating the package installation and formula tests.
+          bootstrap_cache="$RUNNER_TEMP/legacy-brew-test-bootstrap"
+          test ! -e "$bootstrap_cache"
+          HOMEBREW_CACHE="$bootstrap_cache" /opt/homebrew/bin/brew ruby -e 'require "utils/gems"; Homebrew.install_bundler_gems!(groups: ["formula_test"], setup_path: false)' \
+            > proof-evidence/legacy-test-bootstrap.log 2>&1
       - name: Ordinary selection, bottle pour, test and exact dependency evidence
         env:
           HOMEBREW_FAKE_MACOS: '12.0'
