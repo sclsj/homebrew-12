@@ -10,8 +10,8 @@ inventory=()
 case "$3" in
   --build-proof) test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-reviewed-source-build-proof ;;
   --inventory-proof)
-    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-bottle-content-review
-    test "$GITHUB_RUN_ID" -gt 49874944079
+    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-receipt-schema-diagnostic
+    test "$GITHUB_RUN_ID" -gt 49876984625
     inventory=(--inventory-proof) ;;
   *) exit 1 ;;
 esac
@@ -105,13 +105,14 @@ if [ "$3" = --inventory-proof ]; then
   summary="$("$python" - "$work/private-content-review.json" <<'PY2'
 import json,sys
 j=json.load(open(sys.argv[1]))
-print(f"{j['result']} {j['recipe']} {j['receipt']} {j['sbom']}")
+print(f"{j['result']} {j['recipe']} {j['receipt']} {j['sbom']} {j['receipt_stage']}")
 PY2
 )"
-  read -r result recipe_enum receipt_enum sbom_enum <<< "$summary"
+  read -r result recipe_enum receipt_enum sbom_enum receipt_stage <<< "$summary"
   [[ "$result" =~ ^(content-reviewed|review-refused)$ && "$recipe_enum" =~ ^(exact-stock|unassessed)$ &&
     "$receipt_enum" =~ ^(approved-schema|schema-refused|unassessed)$ && "$sbom_enum" =~ ^(exact-stock|schema-refused|unassessed)$ ]]
+  [[ "$receipt_stage" =~ ^r[0-9]$ ]]
   hash="$(shasum -a 256 "$work/private-content-review.json" | cut -d ' ' -f 1)"
   [[ "$hash" =~ ^[a-f0-9]{64}$ ]]
-  printf 'result=%s\nrecipe=%s\nreceipt=%s\nsbom=%s\ninventory=%s\n' "$result" "$recipe_enum" "$receipt_enum" "$sbom_enum" "$hash" >> "$GITHUB_OUTPUT"
+  printf 'result=%s\nrecipe=%s\nreceipt=%s\nsbom=%s\ninventory=%s\nreceipt_stage=%s\n' "$result" "$recipe_enum" "$receipt_enum" "$sbom_enum" "$hash" "$receipt_stage" >> "$GITHUB_OUTPUT"
 fi

@@ -18,6 +18,24 @@ m=old.modern
 r=old.r
 
 
+# Use exact internal guard outcomes only: never echo exception messages,
+# JSON field names, paths, values, or member hashes into a public diagnostic.
+RECEIPT_CODES={
+    "duplicate-embedded-metadata-key":"r1",
+    "wrong-embedded-metadata-shape":"r1",
+    "unknown-original-receipt-keys":"r2",
+    "unexpected-nonpublic-receipt-build-values":"r3",
+    "unexpected-receipt-options-relocation-or-closure":"r4",
+    "unexpected-receipt-source-provenance":"r5",
+    "unexpected-receipt-source-version":"r6",
+    "unexpected-private-or-unknown-receipt-host-values":"r7",
+}
+
+
+def receipt_code(error):
+    return RECEIPT_CODES.get(str(error),"r8")
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("work","cache","recipe"):
@@ -53,7 +71,7 @@ def main():
 
     result={"result":"review-refused","recipe":"unassessed","receipt":"unassessed","sbom":"unassessed",
             "identity":identity,"archive_sha256":ad,"metadata_sha256":md,"source_sha256":source_sha,
-            "retention_admitted":False,"publication_admitted":False,"ordinary_legacy_verified":False}
+            "receipt_stage":"r9","retention_admitted":False,"publication_admitted":False,"ordinary_legacy_verified":False}
     try:
         files=audit.archives_match(raw,exact_recipe,source)
         result["recipe"]="exact-stock"
@@ -64,9 +82,11 @@ def main():
     try:
         audit.receipt_attestation(files[audit.RECEIPT])
         result["receipt"]="approved-schema"
+        result["receipt_stage"]="r0"
         result["embedded_receipt_sha256"]=audit.h(files[audit.RECEIPT])
-    except (KeyError,ValueError,OSError,TypeError,AttributeError):
+    except (KeyError,ValueError,OSError,TypeError,AttributeError) as e:
         result["receipt"]="schema-refused"
+        result["receipt_stage"]=receipt_code(e)
     try:
         audit.sbom_attestation(files[audit.SBOM])
         result["sbom"]="exact-stock"

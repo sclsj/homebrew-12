@@ -124,7 +124,7 @@ def identity(spec, env, host, *, build_proof=False, inventory_proof=False):
     filename,branch=(BUILD_WORKFLOW,BUILD_BRANCH) if build_proof else (spec["workflow"],spec["branch"])
     need(not inventory_proof or build_proof,"inventory-requires-unchanged-modern-build")
     if inventory_proof:
-        filename,branch=(".github/workflows/monterey-qbe-fresh-bottle-content-review.yml","refs/heads/dot/qbe-fresh-bottle-content-review")
+        filename,branch=(".github/workflows/monterey-qbe-fresh-receipt-schema-diagnostic.yml","refs/heads/dot/qbe-fresh-receipt-schema-diagnostic")
     workflow=f"{REPO}/{filename}@{branch}"
     sha_=env.get("GITHUB_SHA","")
     run=env.get("GITHUB_RUN_ID","");attempt=env.get("GITHUB_RUN_ATTEMPT","")

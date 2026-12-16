@@ -78,5 +78,17 @@ class Review(unittest.TestCase):
             with self.subTest(fields=list(tamper)),self.assertRaises(ValueError):
                 m.receipt_attestation(json.dumps({**receipt,**tamper}).encode())
 
+    def test_first_refusal_has_fixed_vocab_and_suppresses_unreviewed_strings(self):
+        source=Path(__file__).resolve().parents[1]/"scripts/hosted-qbe-bottle-content-review.py"
+        spec=importlib.util.spec_from_file_location("content",source)
+        c=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(c)
+        for label,code in c.RECEIPT_CODES.items():
+            self.assertEqual(c.receipt_code(ValueError(label)), code)
+            self.assertRegex(code,r"^r[1-7]$")
+        for er in (ValueError("private raw marker"), KeyError("private_unknown"),
+                   ValueError("unknown-original-receipt-keys: raw")):
+            self.assertEqual(c.receipt_code(er),"r8")
+
 if __name__=="__main__":
     unittest.main()

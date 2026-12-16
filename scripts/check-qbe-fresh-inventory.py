@@ -16,8 +16,8 @@ loader=importlib.util.spec_from_file_location("modern",Path(__file__).with_name(
 modern=importlib.util.module_from_spec(loader); loader.loader.exec_module(modern)
 r=modern.source
 PIN=re.compile(r"[0-9a-f]{64}")
-BRANCH="refs/heads/dot/qbe-fresh-bottle-content-review"
-WF=".github/workflows/monterey-qbe-fresh-bottle-content-review.yml"
+BRANCH="refs/heads/dot/qbe-fresh-receipt-schema-diagnostic"
+WF=".github/workflows/monterey-qbe-fresh-receipt-schema-diagnostic.yml"
 ROOT=("qbe","1.3")
 ARM64=b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
 MAX_FILE=4*1024**2
@@ -34,7 +34,7 @@ def scope(work):
          env.get("GITHUB_SHA")==env.get("GITHUB_WORKFLOW_SHA") and r.PIN.fullmatch(env.get("GITHUB_SHA","")),
          "not-exact-fresh-inventory-workflow")
     run,attempt=int(env["GITHUB_RUN_ID"]),int(env["GITHUB_RUN_ATTEMPT"])
-    need(run>49874944079 and attempt>0,"not-fresh-new-qbe-inventory-job")
+    need(run>49876984625 and attempt>0,"not-fresh-new-qbe-inventory-job")
     expected=Path(env["RUNNER_TEMP"]).resolve()/f"qbe-hosted-source-replay-{run}-{attempt}"
     need(work.is_dir() and not work.is_symlink() and work.resolve(strict=True)==expected,"not-same-run-private-work")
     return {"run":run,"attempt":attempt,"head":env["GITHUB_SHA"]}

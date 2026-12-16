@@ -15,8 +15,8 @@ case "$#:$*" in
     test "$GITHUB_RUN_ID" -gt 49867847478
     mode=(--build-proof) ;;
   1:--inventory-proof)
-    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-bottle-content-review
-    test "$GITHUB_RUN_ID" -gt 49874944079
+    test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-receipt-schema-diagnostic
+    test "$GITHUB_RUN_ID" -gt 49876984625
     mode=(--build-proof --inventory-proof) ;;
   *) exit 1 ;;
 esac
