@@ -87,8 +87,8 @@ class FixedCellarTests(unittest.TestCase):
     def synthetic_build(self):
         run_id, head = 1234, "a" * 40
         plan = {"schema": 1, "target": fixed.TARGET, "status": "pilot-plan-only", "core_revision": fixed.CORE,
-                "roots": ["ncurses"], "jobs": [{"name": "ncurses", "version": "6.6", "action": "build",
-                                               "dependencies": []}],
+                "roots": ["ncurses"], "host_tools": [], "reviewed_system_build_tools": {}, "jobs": [{"name": "ncurses", "version": "6.6", "action": "build",
+                                               "dependencies": [], "host_tools": []}],
                 "counts": {"build": 1, "staged": 0, "official": 0}}
         execution = {"ncurses": {"version": "6.6", "action": "build", "sha256": self.digest, "dependencies": {}}}
         audit = {"formula": "ncurses", "files": [{"path": "bin/ncurses6-config"}], "errors": []}
@@ -108,7 +108,7 @@ class FixedCellarTests(unittest.TestCase):
         run = {"id": run_id, "head_sha": head, "status": "completed", "conclusion": "success",
                "repository": {"full_name": fixed.stage.REPO}, "head_repository": {"full_name": fixed.stage.REPO},
                "path": fixed.WORKFLOW}
-        artifact = {"id": 777, "digest": "sha256:" + review["artifact_sha256"],
+        artifact = {"id": 777, "name": fixed.ARTIFACT_NAME, "digest": "sha256:" + review["artifact_sha256"],
                     "workflow_run": {"id": run_id, "head_sha": head}}
         return archive, review, run, artifact
 

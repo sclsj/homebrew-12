@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": ["ncurses"],
+  "formulas": {
+    "ncurses": {
+      "path": "Formula/n/ncurses.rb",
+      "sha256": "c3d7586f72b7af949e6d0b325a4f71e3fbda057cbfe10fb8ed9175eb4fc23b81",
+      "version": "6.6",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}

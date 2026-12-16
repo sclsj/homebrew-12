@@ -1,0 +1,117 @@
+name: Build fresh ncurses for standard fixed Cellar, no export
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths: ['.github/workflows/monterey-fixed-ncurses-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixed-ncurses-build:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      CORE_SHA: a3533922a798949706845bbaf0a03f642ef1f7da
+      BREW_SHA: b8443ca5951c6e793802490f83ebfab3c45aa338
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin hosted standard prefix, Brew and core
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX
+          /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$(brew --prefix)" "$(brew --cellar)"
+          mkdir results
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin https://github.com/sclsj/homebrew-core.git
+          else
+            git -C "$core" remote add origin https://github.com/sclsj/homebrew-core.git
+          fi
+          git -C "$core" fetch --depth=1 origin "$CORE_SHA"
+          git -C "$core" checkout --detach "$CORE_SHA"
+          test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          brew trust homebrew/core
+          brew config > results/host-config.txt
+      - name: Keep ambient runner gettext out of the reviewed environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(brew --prefix)" = /opt/homebrew
+          if test -d /opt/homebrew/Cellar/gettext; then
+            brew unlink gettext | tee results/ambient-gettext.txt
+          fi
+          for path in /opt/homebrew/include/libintl.h /opt/homebrew/lib/libintl*.dylib; do
+            test ! -e "$path"
+          done
+      - name: Resolve, fetch, compile, test and re-pour the original ncurses recipe
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          phase=resolve
+          trap 'printf "::error title=Fixed ncurses build::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX
+          /usr/bin/python3 scripts/resolve-reviewed-cohort.py --lock locks/fixed-ncurses-review.json             --core /opt/homebrew/Library/Taps/homebrew/homebrew-core --core-revision "$CORE_SHA"             --metadata-out results/target-metadata.json > results/plan.json
+          /usr/bin/python3 scripts/stage-bottles.py prepare locks/fixed-ncurses-review.json staging --sources .
+          phase=source
+          brew fetch --build-from-source homebrew/core/ncurses
+          source_archive="$(brew --cache --build-from-source homebrew/core/ncurses)"
+          printf '%s  %s\n' 355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11             "$source_archive" | shasum -a 256 -c - > results/source-hash.txt
+          phase=build-test-repour
+          /usr/bin/python3 scripts/execute-batch.py results/plan.json staging locks/fixed-ncurses-review.json results             2>&1 | tee results/execute.log
+          phase=original-fixed-cellar-proof
+          /usr/bin/python3 - <<'PY'
+          import importlib.util
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("fixed", "scripts/fixed-cellar-lane.py")
+          fixed = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(fixed)
+          root = Path("results")
+          archive = root / (fixed.STEM + ".tar.gz")
+          metadata = root / (fixed.STEM + ".json")
+          digest = fixed.public.hash_file(archive)
+          def read(name):
+              return fixed.public.parse((root / name).read_bytes())
+          fixed.original_metadata(metadata.read_bytes(), digest)
+          fixed.verify_plan_records(read("plan.json"), read("execution.json"),
+              [read("ncurses-source-audit.json"), read("ncurses-poured-audit.json")], digest)
+          print("Fresh original fixed-cellar bytes and checks match; no export/publish")
+          PY
+          cp locks/fixed-ncurses-review.json fixed-review-provenance.json
+          shasum -a 256 results/ncurses--6.6.arm64_monterey.bottle.{tar.gz,json}
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: monterey-fresh-fixed-ncurses-originals-NOT-PUBLISHABLE
+          # Include a top-level file so the Actions ZIP retains the results/ prefix.
+          path: |
+            fixed-review-provenance.json
+            results/*.json
+            results/*.log
+            results/*.txt
+            results/*.tar.gz
+          if-no-files-found: error

@@ -27,6 +27,8 @@ TARGET = "arm64_monterey"
 CORE = "a3533922a798949706845bbaf0a03f642ef1f7da"
 RECIPE = "c3d7586f72b7af949e6d0b325a4f71e3fbda057cbfe10fb8ed9175eb4fc23b81"
 WORKFLOW = ".github/workflows/monterey-fixed-ncurses-build.yml"
+ARTIFACT_NAME = "monterey-fresh-fixed-ncurses-originals-NOT-PUBLISHABLE"
+SOURCE_SHA = "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11"
 QUARANTINED = {49818130175, 49819679463}
 STEM = f"{NAME}--{VERSION}.{TARGET}.bottle"
 CONVENTIONAL = f"{NAME}-{VERSION}.{TARGET}.bottle.tar.gz"
@@ -65,7 +67,8 @@ def verified_review(review, run, artifact):
     locations(review["prefix"], review["cellar"])
     require(type(review["run_id"]) is int and review["run_id"] > 0 and review["run_id"] not in QUARANTINED and
             all(public.HEX.fullmatch(review[k]) for k in ("archive_sha256", "metadata_sha256")) and
-            run["path"] == WORKFLOW, "Requires a fresh specifically reviewed successful ncurses build workflow")
+            run["path"] == WORKFLOW and artifact["name"] == ARTIFACT_NAME,
+            "Requires a fresh specifically reviewed successful ncurses build workflow and named artifact")
     stage.verified_run(run, artifact, {"run_id": review["run_id"]}, review["artifact_id"],
                        review["artifact_sha256"], review["workflow_head"])
 
@@ -73,11 +76,11 @@ def verified_review(review, run, artifact):
 def verify_plan_records(plan, execution, audit, archive_sha):
     require(plan["schema"] == 1 and plan["status"] == "pilot-plan-only" and plan["target"] == TARGET and
             plan["core_revision"] == CORE and plan["roots"] == [NAME] and len(plan["jobs"]) == 1 and
-            plan["counts"] == {"build": 1, "staged": 0, "official": 0},
+            plan["host_tools"] == [] and plan["reviewed_system_build_tools"] == {} and plan["counts"] == {"build": 1, "staged": 0, "official": 0},
             "Not the isolated reviewed source build")
     job, = plan["jobs"]
     require(job["name"] == NAME and job["version"] == VERSION and job["action"] == "build" and
-            job["dependencies"] == [] and set(execution) == {NAME} and
+            job["dependencies"] == [] and job["host_tools"] == [] and set(execution) == {NAME} and
             execution[NAME] == {"action": "build", "version": VERSION, "dependencies": {}, "sha256": archive_sha},
             "Incomplete exact fixed-cellar execution")
     for check in audit:
@@ -123,7 +126,7 @@ def render(archive, review, run, artifact, recipe, output):
         (bundle / f"{NAME}.rb").write_text(rendered)
         proof = {"schema": 1, "status": "fixed-cellar-hosted-proof-layout-only", "formula": NAME,
                  "version": VERSION, "prefix": PREFIX, "cellar": CELLAR, "target": TARGET,
-                 "core_revision": CORE, "source_recipe_sha256": RECIPE,
+                 "core_revision": CORE, "source_recipe_sha256": RECIPE, "source_sha256": SOURCE_SHA,
                  "bottle_sha256": review["archive_sha256"], "original_metadata_sha256": review["metadata_sha256"],
                  "rendered_recipe_sha256": hashlib.sha256(rendered.encode()).hexdigest(),
                  "original_artifact_sha256": review["artifact_sha256"], "build_run_id": review["run_id"],
