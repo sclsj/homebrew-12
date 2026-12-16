@@ -1,0 +1,105 @@
+name: Observe static topology of the exact Xcode Python framework app
+on:
+  push:
+    branches: [dot/monterey-libedit-app-topology]
+    paths:
+      - '.github/workflows/monterey-libedit-app-topology.yml'
+      - 'scripts/probe-libedit-app-topology.py'
+      - 'tests/test-probe-libedit-app-topology.py'
+permissions:
+  contents: read
+jobs:
+  topology:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-app-topology'
+    runs-on: macos-15
+    timeout-minutes: 6
+    outputs:
+      status: ${{ steps.read.outputs.status }}
+      resources: ${{ steps.read.outputs.resources }}
+      app: ${{ steps.read.outputs.app }}
+      contents: ${{ steps.read.outputs.contents }}
+      macos: ${{ steps.read.outputs.macos }}
+      plist: ${{ steps.read.outputs.plist }}
+      python: ${{ steps.read.outputs.python }}
+      python3: ${{ steps.read.outputs.python3 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: read
+        name: Check bounded exact app directory and Apple static signatures only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Do not run the Apple /usr/bin/python3 shim or either observed app binary.
+          # Use only an already-installed separate Actions ARM64 CPython 3.12;
+          # the stat-only selector never follows a tool outside the tool cache.
+          static_python="$(/usr/bin/perl -MCwd=realpath -e '
+            my $root=realpath($ENV{"RUNNER_TOOL_CACHE"} || "");
+            die unless defined $root && $root =~ m{^/} && $root !~ m{^/Applications/};
+            my $home=$root."/Python/3.12.10/arm64";
+            my $f=realpath($home."/bin/python3.12");
+            die unless defined $f && index($f,$home."/")==0 && -f $f && -x $f;
+            print "$f\n";
+          ' 2>/dev/null)" || {
+            printf 'status=static-tool-unavailable\n' >> "$GITHUB_OUTPUT"
+            for k in resources app contents macos plist python python3; do printf '%s=uninspected\n' "$k"; done >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+          "$static_python" -I -S -B tests/test-probe-libedit-app-topology.py
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-app-topology.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          compgen -e | "$static_python" -I -S -B scripts/probe-libedit-app-topology.py \
+            > "$work/result.json" 2> "$work/private.stderr" || rc=$?
+          "$static_python" -I -S -B - "$work/result.json" "$rc" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert not p.is_symlink() and 0<p.stat().st_size<800
+          r=json.loads(p.read_bytes())
+          status=r["status"]
+          dirs=("resources","app","contents","macos")
+          paths={"directory","regular","symlink","missing","other","unavailable","uninspected"}
+          fields=dirs+("plist","python","python3")
+          if status=="static-topology-observed":
+              assert sys.argv[2]=="0" and set(r)=={"status",*fields}
+              assert all(r[k] in paths for k in dirs)
+              assert r["plist"] in paths|{"Python","Python3","no-field","other-value"}
+              allowed=paths|{"regular-changed","regular-apple-exec","regular-apple-noexec",
+                             "regular-apple-not-proven-exec","regular-apple-not-proven-noexec"}
+              assert all(r[k] in allowed for k in ("python","python3"))
+          else:
+              assert sys.argv[2]!="0" and set(r)=={"status"} and status in {
+                  "host-not-exact","reviewed-code-not-exact","toolchain-not-exact","framework-root-not-exact"}
+              r.update({k:"uninspected" for k in fields})
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              for k in ("status",*fields):
+                  print(f"{k}={r[k]}",file=out)
+          PY
+          test "$rc" = 0
+  observation:
+    needs: topology
+    if: always() && needs.topology.outputs.status != ''
+    name: app-topology ${{ needs.topology.outputs.status }} R=${{ needs.topology.outputs.resources }} A=${{ needs.topology.outputs.app }} C=${{ needs.topology.outputs.contents }} M=${{ needs.topology.outputs.macos }} plist=${{ needs.topology.outputs.plist }} P=${{ needs.topology.outputs.python }} P3=${{ needs.topology.outputs.python3 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Bound the metadata without accessing the runner image
+        shell: bash
+        env:
+          RESULT: ${{ needs.topology.outputs.status }}
+          R: ${{ needs.topology.outputs.resources }}
+          A: ${{ needs.topology.outputs.app }}
+          C: ${{ needs.topology.outputs.contents }}
+          M: ${{ needs.topology.outputs.macos }}
+          PLIST: ${{ needs.topology.outputs.plist }}
+          P: ${{ needs.topology.outputs.python }}
+          P3: ${{ needs.topology.outputs.python3 }}
+        run: |
+          for value in "$RESULT" "$R" "$A" "$C" "$M" "$PLIST" "$P" "$P3"; do
+            [[ "$value" =~ ^[a-zA-Z3-]{2,40}$ ]] || exit 1
+          done
