@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "policy": "ncurses-6.6-fixed-cellar-public-preview-v1",
+  "state": "ready",
+  "core_repo": "https://github.com/sclsj/homebrew-core.git",
+  "core_ref": "monterey-arm64-fixed-ncurses-preview",
+  "core_sha": "949da6c4366e4c9e01750b58a70be43da68f4bae",
+  "core_parent": "885d32ab960dcf1c09ebfef14d3d0b149bb2b8f6",
+  "recipe_path": "Formula/n/ncurses.rb",
+  "recipe_sha256": "14bbbc036de8b65eefa098704d9407af6a2ff43947fe4e34c393f1d0b528c04d",
+  "release_tag": "monterey-arm64-batch-49821129554",
+  "manifest_sha256": "c131646a1721652f33d8a1abc1341fd6a9017d27aac1861cc108db0382ce5ccb",
+  "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
+  "bottle_constraints": {
+    "mode": "fixed-cellar",
+    "prefix": "/opt/homebrew",
+    "cellar": "/opt/homebrew/Cellar",
+    "relocation_allowed": false
+  },
+  "allowed_formulas": [
+    "ncurses"
+  ]
+}

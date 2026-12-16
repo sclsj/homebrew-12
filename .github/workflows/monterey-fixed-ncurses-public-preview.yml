@@ -1,0 +1,153 @@
+name: Verify the fixed ncurses preview over public HTTPS
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-fixed-ncurses-public-preview.yml'
+      - 'scripts/check-fixed-ncurses-public-preview.py'
+      - 'locks/fixed-ncurses-public-preview.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      state: ${{ steps.lock.outputs.state }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check lock scope without touching a release
+        id: lock
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          state="$(python3 scripts/check-fixed-ncurses-public-preview.py preflight --lock locks/fixed-ncurses-public-preview.json)"
+          printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
+          if [ "$state" = pending ]; then
+            echo "::notice title=Fixed ncurses preview not run::No independently pinned candidate branch/commit/parent/recipe yet."
+          fi
+  preview:
+    if: github.repository == 'sclsj/homebrew-12' && needs.preflight.outputs.state == 'ready'
+    needs: preflight
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin the public branch, manifest, legacy Brew and clean test environment
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        run: |
+          set -Eeuo pipefail
+          phase=runner
+          trap 'printf "::error title=Fixed ncurses public preview::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_DOMAIN DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          brew=/opt/homebrew/bin/brew
+          /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$("$brew" --prefix)" "$("$brew" --cellar)"
+          lock=locks/fixed-ncurses-public-preview.json
+          mkdir evidence
+          /usr/bin/python3 scripts/check-fixed-ncurses-public-preview.py preflight --lock "$lock" | /usr/bin/grep -Fx ready
+          phase=manifest
+          tag="$(jq -er .release_tag "$lock")"
+          /usr/bin/curl --disable -fsSL --max-time 60 --max-filesize 1048576 --retry 2 --proto '=https' --proto-redir '=https' \
+            "https://github.com/sclsj/homebrew-12/releases/download/$tag/manifest.json" > evidence/manifest.json
+          phase=core-candidate
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          /usr/bin/git -C "$core" init -q
+          remote="$(jq -er .core_repo "$lock")"
+          ref="$(jq -er .core_ref "$lock")"
+          rev="$(jq -er .core_sha "$lock")"
+          brew_rev="$(jq -er .brew_sha "$lock")"
+          if /usr/bin/git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            /usr/bin/git -C "$core" remote set-url origin "$remote"
+          else
+            /usr/bin/git -C "$core" remote add origin "$remote"
+          fi
+          /usr/bin/git -C "$core" fetch --depth=2 origin "refs/heads/$ref"
+          test "$(/usr/bin/git -C "$core" rev-parse FETCH_HEAD)" = "$rev"
+          /usr/bin/git -C "$core" checkout --detach "$rev"
+          /usr/bin/python3 scripts/check-fixed-ncurses-public-preview.py recipes --lock "$lock" --manifest evidence/manifest.json \
+            --core "$core" --prefix "$("$brew" --prefix)" --cellar "$("$brew" --cellar)"
+          phase=runner-cleanup
+          cleanup_core=a3533922a798949706845bbaf0a03f642ef1f7da
+          /usr/bin/git -C "$core" fetch --depth=1 origin "$cleanup_core"
+          test "$(/usr/bin/git -C "$core" rev-parse FETCH_HEAD)" = "$cleanup_core"
+          /usr/bin/git -C "$core" checkout --detach "$cleanup_core"
+          "$brew" trust homebrew/core
+          /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$brew_rev"
+          if test -d /opt/homebrew/Cellar/ncurses; then "$brew" uninstall --ignore-dependencies --force ncurses; fi
+          test ! -e /opt/homebrew/Cellar/ncurses
+          /usr/bin/git -C "$core" checkout --detach "$rev"
+          /usr/bin/git -C /opt/homebrew checkout --detach "$brew_rev"
+          phase=bootstrap-legacy-test-tools
+          bootstrap_cache="$RUNNER_TEMP/fixed-ncurses-public-test-bootstrap"
+          test ! -e "$bootstrap_cache"
+          HOMEBREW_CACHE="$bootstrap_cache" "$brew" ruby -e 'require "utils/gems"; Homebrew.install_bundler_gems!(groups: ["formula_test"], setup_path: false)' \
+            > evidence/legacy-test-bootstrap.log 2>&1
+      - name: Normal Brew HTTPS selection, receipt, cache and fixed Cellar verification
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        shell: /bin/bash --noprofile --norc -eo pipefail {0}
+        run: |
+          set -Eeuo pipefail
+          phase=brew-metadata
+          trap 'printf "::error title=Fixed ncurses public preview::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_DOMAIN HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          export HOMEBREW_CACHE="$RUNNER_TEMP/ncurses-public-package-cache"
+          test ! -e "$HOMEBREW_CACHE"
+          brew=/opt/homebrew/bin/brew
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse HEAD)" = 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          prefix="$("$brew" --prefix)"
+          cellar="$("$brew" --cellar)"
+          check=(/usr/bin/python3 scripts/check-fixed-ncurses-public-preview.py --lock locks/fixed-ncurses-public-preview.json \
+                 --manifest evidence/manifest.json --core "$core" --prefix "$prefix" --cellar "$cellar")
+          "$brew" config > evidence/brew-config.txt
+          "$brew" info --json=v2 ncurses > evidence/info.json
+          "${check[@]}" metadata --metadata evidence/info.json
+          test ! -d "$HOMEBREW_CACHE/downloads"
+          "$brew" list --formula --versions | sed -E '/^ncurses( |$)/d' | LC_ALL=C sort > evidence/collateral-before.txt
+          phase=public-https-pour
+          "$brew" install ncurses 2>&1 | tee evidence/install.log
+          "${check[@]}" pours --metadata evidence/info.json --cache "$HOMEBREW_CACHE" \
+             --install-log evidence/install.log | tee evidence/public-pour.json
+          cp /opt/homebrew/Cellar/ncurses/6.6/INSTALL_RECEIPT.json evidence/receipt.json
+          phase=network-denied-formula-test
+          test -x /usr/bin/sandbox-exec
+          /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+          export HOMEBREW_FORMULA_TEST_NETWORK=deny
+          "$brew" test ncurses 2>&1 | tee evidence/formula-test.log
+          "$brew" linkage --test ncurses | tee evidence/linkage.log
+          /usr/bin/python3 scripts/inspect-keg.py /opt/homebrew/Cellar/ncurses/6.6 --formula ncurses > evidence/macho.json
+          DYLD_PRINT_LIBRARIES=1 /opt/homebrew/Cellar/ncurses/6.6/bin/tput -T xterm colors > evidence/tput.txt 2> evidence/dyld.log
+          grep -qE '^[0-9]+$' evidence/tput.txt
+          grep -E '/opt/homebrew/(Cellar/ncurses/6\.6|opt/ncurses)/lib/libncursesw\.6' evidence/dyld.log
+          "$brew" list --formula --versions | sed -E '/^ncurses( |$)/d' | LC_ALL=C sort > evidence/collateral-after.txt
+          diff -u evidence/collateral-before.txt evidence/collateral-after.txt
+          printf '%s\n' 'Hosted CI on macOS 15, not Monterey ABI or native runtime verification.' > evidence/scope.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fixed-ncurses-public-https-ci-evidence-NO-BOTTLES
+          path: evidence/
+          if-no-files-found: warn
