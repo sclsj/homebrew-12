@@ -1,0 +1,124 @@
+name: Measure direct signed Apple toolchain for libedit without building
+on:
+  push:
+    branches: [dot/monterey-libedit-direct-toolchain-preflight]
+    paths: [.github/workflows/monterey-libedit-direct-toolchain-preflight.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-direct-toolchain-preflight'
+    runs-on: macos-15
+    timeout-minutes: 5
+    outputs:
+      status: ${{ steps.label.outputs.status }}
+      mask: ${{ steps.label.outputs.mask }}
+      digest: ${{ steps.label.outputs.digest }}
+      python_sha256: ${{ steps.label.outputs.python_sha256 }}
+      python_framework_sha256: ${{ steps.label.outputs.python_framework_sha256 }}
+      clang_sha256: ${{ steps.label.outputs.clang_sha256 }}
+      sdk_sha256: ${{ steps.label.outputs.sdk_settings_sha256_not_full_sdk }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise synthetic path, strict mask and Apple load path tests
+        shell: bash
+        run: /usr/bin/python3 tests/test-probe-libedit-direct-toolchain.py -v
+      - id: probe
+        name: Validate one direct interpreter and pin SDK/clang identity without compiling
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          compgen -e | /usr/bin/python3 -I -S -B scripts/probe-libedit-direct-toolchain.py > "$RUNNER_TEMP/libedit-direct-toolchain-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+      - id: label
+        if: always() && (steps.probe.outcome == 'success' || steps.probe.outcome == 'failure')
+        name: Expose fixed classification and path-free toolchain digest only
+        shell: bash
+        env:
+          PROBE: ${{ steps.probe.outcome }}
+        run: |
+          set -Eeuo pipefail
+          file="$RUNNER_TEMP/libedit-direct-toolchain-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          test -f "$file" && test ! -L "$file"
+          /usr/bin/python3 -I -S -B - "$file" "$PROBE" <<'PY'
+          import hashlib, json, os, re, sys
+          from pathlib import Path
+          f=Path(sys.argv[1]); assert 0 < f.stat().st_size < 2000
+          raw=f.read_bytes(); r=json.loads(raw); status=r["status"]
+          allowed={"not-hosted-reviewed-arm64","unsafe-outer-environment","xcode-not-reviewed-build",
+              "direct-python-framework-unavailable","interpreter-not-apple-signed","python-framework-not-apple-signed",
+              "compiler-not-apple-signed","sdk-not-reviewed","unreviewed-python-load-surface","toolchain-identity-drift",
+              "direct-python-not-exact-zero","direct-python-launch-failed","direct-python-exact-zero","toolchain-probe-unavailable"}
+          assert status in allowed
+          yes=status=="direct-python-exact-zero"
+          assert yes==(sys.argv[2]=="success")
+          fields={"sdk_settings_sha256_not_full_sdk","python_sha256","python_framework_sha256","clang_sha256"}
+          if yes:
+              assert set(r)=={"status","direct_mask","xcode_build","sdk_name"}|fields and r["direct_mask"]=="0000000"
+              assert r["xcode_build"]=="16F6" and r["sdk_name"]=="macosx15.5"
+              assert all(re.fullmatch(r"[a-f0-9]{64}",r[k]) for k in fields)
+          else:
+              assert set(r)=={"status"}
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print(f"status={status}",file=out)
+              print(f"mask={'0000000' if yes else 'not-attested'}",file=out)
+              print(f"digest={hashlib.sha256(raw).hexdigest() if yes else 'none'}",file=out)
+              if yes:
+                  for k in sorted(fields):
+                      print(f"{k}={r[k]}",file=out)
+          # Only fixed fields/hashes, never paths, env or codesign output.
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+              out.write("### No-build Apple toolchain preflight\n\n```json\n"+raw.decode()+"```\n")
+          PY
+  checkpoint:
+    needs: measure
+    if: always() && needs.measure.outputs.status != ''
+    name: libedit direct launcher no-build ${{ needs.measure.outputs.status }} mask ${{ needs.measure.outputs.mask }} digest ${{ needs.measure.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Verify fixed terminal output shape
+        shell: bash
+        env:
+          STATUS: ${{ needs.measure.outputs.status }}
+          MASK: ${{ needs.measure.outputs.mask }}
+          DIGEST: ${{ needs.measure.outputs.digest }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$STATUS" =~ ^[a-z-]{10,45}$ ]]
+          if [[ "$STATUS" == direct-python-exact-zero ]]; then
+            [[ "$MASK" == 0000000 && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          else
+            [[ "$MASK" == not-attested && "$DIGEST" == none ]]
+          fi
+  python-identity:
+    needs: measure
+    if: needs.measure.result == 'success' && needs.measure.outputs.status == 'direct-python-exact-zero'
+    name: libedit no-build Python ${{ needs.measure.outputs.python_sha256 }} framework ${{ needs.measure.outputs.python_framework_sha256 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Check fixed SHA-only identities
+        shell: bash
+        env:
+          FIRST: ${{ needs.measure.outputs.python_sha256 }}
+          SECOND: ${{ needs.measure.outputs.python_framework_sha256 }}
+        run: '[[ "$FIRST" =~ ^[a-f0-9]{64}$ && "$SECOND" =~ ^[a-f0-9]{64}$ ]]'
+  sdk-identity:
+    needs: measure
+    if: needs.measure.result == 'success' && needs.measure.outputs.status == 'direct-python-exact-zero'
+    name: libedit no-build Clang ${{ needs.measure.outputs.clang_sha256 }} SDK-settings ${{ needs.measure.outputs.sdk_sha256 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Check fixed SHA-only identities
+        shell: bash
+        env:
+          FIRST: ${{ needs.measure.outputs.clang_sha256 }}
+          SECOND: ${{ needs.measure.outputs.sdk_sha256 }}
+        run: '[[ "$FIRST" =~ ^[a-f0-9]{64}$ && "$SECOND" =~ ^[a-f0-9]{64}$ ]]'
