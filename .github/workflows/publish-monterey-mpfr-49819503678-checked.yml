@@ -1,0 +1,37 @@
+name: Publish the checked exact CI-only MPFR prerelease
+on:
+  push:
+    branches: [dot/publish-monterey-mpfr-49819503678]
+    paths: ['.github/workflows/publish-monterey-mpfr-49819503678-checked.yml']
+permissions: {}
+concurrency:
+  group: publish-reviewed-monterey-mpfr-49819503678
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/publish-monterey-mpfr-49819503678'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 24
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify runner and exact publication script input
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash -n scripts/publish-reviewed-mpfr-checked.sh
+      - name: Check exact package, remote absence, draft bytes, then anonymous public bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/publish-reviewed-mpfr-checked.sh --authorized-prerelease \
+            '52e42c5bf72995182db73f017ba4e14b2a99909857dddc83145249e445f5d8d1' \
+            '6791562cd9a05faa24fb9c494ec433abb048cf412145ae5966b1fd7284efffa0' \
+            "$RUNNER_TEMP/mpfr-checked-publication"
