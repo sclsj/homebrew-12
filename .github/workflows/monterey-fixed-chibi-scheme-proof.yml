@@ -166,7 +166,7 @@ jobs:
           export HOMEBREW_CACHE="$RUNNER_TEMP/chibi-standard-loopback-proof"
           test ! -e "$HOMEBREW_CACHE"
           test ! -e /opt/homebrew/Cellar/chibi-scheme && test ! -L /opt/homebrew/Cellar/chibi-scheme
-          "$BREW" list --versions | LC_ALL=C sort > proof-evidence/before.txt
+          "$BREW" list --formula --versions | LC_ALL=C sort > proof-evidence/before.txt
           "$BREW" config > proof-evidence/brew-config.txt
           cp proof-layout/chibi-scheme.rb "$CORE/Formula/c/chibi-scheme.rb"
           cmp -s proof-layout/chibi-scheme.rb "$CORE/Formula/c/chibi-scheme.rb"
@@ -198,7 +198,7 @@ jobs:
           DYLD_PRINT_LIBRARIES=1 "$keg/bin/chibi-scheme" -mchibi -e "(for-each write '(0 1 2 3 4 5 6 7 8 9))"             > proof-evidence/runtime.txt 2> proof-evidence/dyld.log
           test "$(cat proof-evidence/runtime.txt)" = 0123456789
           grep -E '/opt/homebrew/(Cellar/chibi-scheme/0\.12|opt/chibi-scheme)/lib/libchibi-scheme\.0\.12\.0\.dylib([[:space:]]|$)' proof-evidence/dyld.log
-          "$BREW" list --versions | LC_ALL=C sort > proof-evidence/after.txt
+          "$BREW" list --formula --versions | LC_ALL=C sort > proof-evidence/after.txt
           diff -u proof-evidence/before.txt <(grep -vE '^chibi-scheme 0\.12$' proof-evidence/after.txt)
           test "$("$BREW" --prefix)" = /opt/homebrew
           test "$("$BREW" --cellar)" = /opt/homebrew/Cellar
