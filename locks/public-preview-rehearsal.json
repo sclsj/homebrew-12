@@ -2,25 +2,25 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49832539072",
-  "core_sha": "d69a8d203939d7953a302396629bcd9df5a01d23",
-  "baseline": "55b3fb8b00366dc02e3f6ec2e56cd5c8d72b0254",
+  "core_ref": "monterey-arm64-ci-preview-49835591900",
+  "core_sha": "32b81d3f98549f3985e47a121a68ec5ed7d497fb",
+  "baseline": "d69a8d203939d7953a302396629bcd9df5a01d23",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49832539072",
-      "manifest_sha256": "29927e7d698a73dd9ed6df8d359b4ab2ceb2f126f494fd6cce759bc2009c9a82",
+      "tag": "monterey-arm64-batch-49835591900",
+      "manifest_sha256": "02062d224199816cda60e4b068a11adc8699a77c2a15e79ca825ebc9dd369918",
       "recipes": {
-        "libffi": "Formula/lib/libffi.rb",
-        "libyaml": "Formula/lib/libyaml.rb"
+        "tinyxml2": "Formula/t/tinyxml2.rb",
+        "yaml-cpp": "Formula/y/yaml-cpp.rb",
+        "c-ares": "Formula/c/c-ares.rb"
       }
     },
     {
-      "tag": "monterey-arm64-batch-49832552627",
-      "manifest_sha256": "bab55dfbd082855a31fc0fde23c0b651089277e8ce41552520175da0fd4a0b2a",
+      "tag": "monterey-arm64-batch-49835605605",
+      "manifest_sha256": "89e7320ec05c65426600612df0491e98af251c1e288039fbf87074d26e47c517",
       "recipes": {
-        "cpio": "Formula/c/cpio.rb",
-        "libidn": "Formula/lib/libidn.rb"
+        "jpeg-turbo": "Formula/j/jpeg-turbo.rb"
       }
     }
   ]
