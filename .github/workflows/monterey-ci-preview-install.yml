@@ -1,0 +1,157 @@
+name: Install Monterey CI-only preview bottles from public HTTPS
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths: [.github/workflows/monterey-ci-preview-install.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-install:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CORE_REPO: https://github.com/sclsj/homebrew-core.git
+      CORE_BRANCH: monterey-arm64-ci-preview
+      CORE_SHA: 4e0a090fb18bd439f12ae33a1a6af76e6de91f24
+      BASE: 49fdce8f403aebd1a7785c10de88faf583fcbc70
+      BREW_SHA: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+      RELEASE_ROOT: https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-49789011838
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare a disposable standard-prefix runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          export HOMEBREW_CACHE="$RUNNER_TEMP/monterey-ci-preview-cache"
+          printf 'HOMEBREW_CACHE=%s\n' "$HOMEBREW_CACHE" >> "$GITHUB_ENV"
+          test ! -e "$HOMEBREW_CACHE"
+          mkdir evidence
+          /usr/bin/curl -fsSL --proto '=https' --proto-redir '=https' "$RELEASE_ROOT/manifest.json" > evidence/manifest.json
+          printf '%s  evidence/manifest.json\n' 6361ac7dedf0f1f8ad96a647d05f93ac4f5fccafdb1de8b6e8d330c70237330d | shasum -a 256 -c -
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          git -C "$core" init
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin "$CORE_REPO"
+          else
+            git -C "$core" remote add origin "$CORE_REPO"
+          fi
+          git -C "$core" fetch --depth=2 origin "refs/heads/$CORE_BRANCH"
+          test "$(git -C "$core" rev-parse FETCH_HEAD)" = "$CORE_SHA"
+          git -C "$core" checkout --detach "$CORE_SHA"
+          test "$(git -C "$core" rev-parse HEAD^)" = "$BASE"
+          /usr/bin/python3 - "$core" <<'PY'
+          import hashlib, json, subprocess, sys
+          from pathlib import Path
+          core = Path(sys.argv[1])
+          m = json.loads(Path("evidence/manifest.json").read_text())
+          expected = {f"Formula/{n[0]}/{n}.rb": v["release_recipe_sha256"]
+                      for n, v in m["bottles"].items()}
+          changed = subprocess.check_output(
+              ["git", "-C", str(core), "diff", "--name-only", "HEAD^", "HEAD"], text=True)
+          if set(changed.splitlines()) != set(expected):
+              raise SystemExit("Unexpected fork changes")
+          for file, digest in expected.items():
+              if hashlib.sha256((core / file).read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"Recipe digest mismatch: {file}")
+          PY
+          brew trust homebrew/core
+          # Prepare legacy client and remove only pilot kegs on this runner.
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          for formula in tree xxhash; do
+            if [ -d "/opt/homebrew/Cellar/$formula" ]; then
+              brew uninstall --ignore-dependencies --force "$formula"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$formula"
+          done
+          git -C /opt/homebrew checkout --detach "$BREW_SHA"
+      - name: Install ordinary formula names from HTTPS and verify the bytes and receipts
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        run: |
+          set -euo pipefail
+          test "$(git -C /opt/homebrew rev-parse HEAD)" = "$BREW_SHA"
+          test ! -d "$HOMEBREW_CACHE/downloads"
+          brew config > evidence/brew-config.txt
+          brew info --json=v2 tree xxhash > evidence/metadata.json
+          /usr/bin/python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          m = json.loads(Path("evidence/manifest.json").read_text())["bottles"]
+          fs = json.loads(Path("evidence/metadata.json").read_text())["formulae"]
+          if {x["name"] for x in fs} != set(m):
+              raise SystemExit("Unexpected bottle closure")
+          for x in fs:
+              r = m[x["name"]]
+              bottle = x["bottle"]["stable"]
+              v = x["versions"]["stable"] + ("_" + str(x["revision"]) if x["revision"] else "")
+              tag = bottle["files"]["arm64_monterey"]
+              if (v != r["version"] or bottle["root_url"] != os.environ["RELEASE_ROOT"] or
+                  tag["sha256"] != r["sha256"] or
+                  set(x.get("dependencies", []) + x.get("recommended_dependencies", [])) != set(r["dependencies"])):
+                  raise SystemExit(f"Unexpected selected metadata for {x['name']}")
+          PY
+          brew install tree xxhash 2>&1 | tee evidence/install.log
+          /usr/bin/python3 - <<'PY'
+          import hashlib, json, os, subprocess, sys
+          from pathlib import Path
+          m = json.loads(Path("evidence/manifest.json").read_text())["bottles"]
+          cache = Path(os.environ["HOMEBREW_CACHE"])
+          for n, r in m.items():
+              keg = Path("/opt/homebrew/Cellar", n, r["version"])
+              receipt = json.loads((keg / "INSTALL_RECEIPT.json").read_text())
+              if receipt.get("poured_from_bottle") is not True:
+                  raise SystemExit(f"{n} did not pour a bottle")
+              matches = [p for p in cache.rglob("*" + r["filename"]) if p.is_file()]
+              if not matches or any(hashlib.sha256(p.read_bytes()).hexdigest() != r["sha256"] for p in matches):
+                  raise SystemExit(f"Missing or unexpected HTTPS cache bytes for {n}")
+              allowed, todo = set(), list(r["dependencies"])
+              while todo:
+                  dep = todo.pop()
+                  if dep not in allowed:
+                      allowed.add(dep)
+                      todo.extend(m[dep]["dependencies"])
+              cmd = [sys.executable, "scripts/inspect-keg.py", str(keg), "--formula", n]
+              for dep in sorted(allowed):
+                  cmd += ["--allow-dep", dep]
+              Path(f"evidence/{n}-audit.json").write_text(subprocess.check_output(cmd, text=True))
+              print(f"Verified public HTTPS bottle: {n} {r['version']}")
+          PY
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir "$tmp/input"
+          printf '%s' "No computer should be without one!" > "$tmp/input/leaflet.txt"
+          "$(brew --prefix tree)/bin/tree" -n "$tmp/input" | grep -F leaflet.txt
+          "$(brew --prefix xxhash)/bin/xxhsum" "$tmp/input/leaflet.txt" | grep '^67bc7cc242ebc50a'
+          keg="$(brew --prefix xxhash)"
+          while IFS= read -r -d '' file; do
+            if /usr/bin/python3 scripts/check-monterey-archive.py "$file" > "evidence/$(basename "$file").json"; then
+              exit 1
+            else
+              test "$?" -eq 2
+            fi
+          done < <(find "$keg/" -type f -name '*.a' -print0)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-monterey-ci-preview-evidence
+          path: evidence/
+          if-no-files-found: warn
