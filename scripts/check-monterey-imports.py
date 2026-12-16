@@ -737,6 +737,10 @@ def linked_provider_record(data):
     p=0
     lib_id=None
     dependencies=[]
+    loader_deps=[]
+    rpaths=[]
+    load_kinds={0xc:"load",0x80000018:"weak",0x8000001f:"reexport",
+                0x80000023:"upward",0x20:"lazy"}
     umbrella=[]
     linkedit=[]
     attempts=set()
@@ -754,8 +758,13 @@ def linked_provider_record(data):
                 lib_id=path
             else:
                 dependencies.append(path)
+                loader_deps.append({"name":path,"kind":load_kinds[cmd]})
                 if cmd==0x8000001f:
                     umbrella.append(path)
+        elif cmd==0x8000001c:  # LC_RPATH, in command order
+            off,=fields("<I",c,8)
+            require(off>=12,"invalid LC_RPATH offset in provider")
+            rpaths.append(cstr(c,off)[0])
         elif cmd in DYLD_INFO:
             require(size==48,"invalid classic dyld-info length in provider")
             offset,length=fields("<II",c,40)
@@ -784,7 +793,8 @@ def linked_provider_record(data):
     direct,aliases,flags=decode_export_trie(take(data,offset,length),dependencies)
     return {"install_name":lib_id,"sha256":sha256(data).hexdigest(),"complete":True,
             "exports":sorted(direct),"reexports":aliases,"reexport_libraries":umbrella,
-            "export_attributes":flags}
+            "export_attributes":flags,
+            "loader_metadata":{"dependencies":loader_deps,"rpaths":rpaths}}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

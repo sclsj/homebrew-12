@@ -81,6 +81,11 @@ def bound_audit(image,inventory,export_db):
     images=inventory["images"]
     errors,missing,weak_missing,verified=[],[],[],[]
 
+    def declared_loader_metadata(path):
+        return {"dependencies":[{"name":d["name"],"kind":d["kind"]}
+                                  for d in images[path].get("dependencies",[])],
+                "rpaths":images[path].get("rpaths",[])}
+
     validated_cache={}
     def lookup_record(path,selected):
         record=providers.get(path)
@@ -97,10 +102,7 @@ def bound_audit(image,inventory,export_db):
             actual=identities.from_cache_record(record,export_db.get("provenance"))
             if actual!=selected:
                 raise ValueError(f"cache provenance differs from bound provider: {path}")
-            expected_meta={"dependencies":[{"name":d["name"],"kind":d["kind"]}
-                                            for d in images[path].get("dependencies",[])],
-                           "rpaths":images[path].get("rpaths",[])}
-            if record.get("loader_metadata")!=expected_meta:
+            if record.get("loader_metadata")!=declared_loader_metadata(path):
                 raise Unverified(f"cached image load metadata differs from pinned graph: {path}")
             validated_cache[path]=selected
             return record
@@ -146,6 +148,13 @@ def bound_audit(image,inventory,export_db):
         if identity["kind"]==identities.FILE:
             current["sha256"]=identity["sha256"]
 
+        def require_measured_reexport_loader():
+            # Legacy standalone records can witness a direct export from
+            # matching bytes, but not a traversal through an unmeasured
+            # provider runpath or dependency declaration.
+            if identity["kind"]==identities.FILE and rec.get("loader_metadata")!=declared_loader_metadata(path):
+                raise Unverified(f"standalone re-export loader metadata missing or differs from pinned graph: {path}")
+
         def follow(edge,sym):
             if not edge.get("provider"):
                 raise Unverified(f"weak or unresolved re-export target in {path}")
@@ -163,6 +172,7 @@ def bound_audit(image,inventory,export_db):
             target_symbol=target.get("symbol",symbol)
             if not isinstance(target_symbol,str) or not target_symbol:
                 raise Unverified(f"invalid explicit re-export symbol: {path}")
+            require_measured_reexport_loader()
             return follow(by_name(path,target["library"]),target_symbol)
         if symbol in exports:
             return {**current,"path":[current]}
@@ -171,6 +181,8 @@ def bound_audit(image,inventory,export_db):
                            if x["kind"]=="reexport"]
         if umbrellas!=declared_umbrella:
             raise Unverified(f"export record and bound graph disagree on ordered umbrella loads: {path}")
+        if umbrellas:
+            require_measured_reexport_loader()
         for name in umbrellas:
             match=follow(by_name(path,name,"reexport"),symbol)
             if match is not None:

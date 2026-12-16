@@ -49,7 +49,65 @@ def declare(root,search,first=True):
     }}
     return image,inv,db
 
+def provider_fixture(path, symbol, terminal, dependency=None, rpaths=()):
+    """Thin ARM64 MH_DYLIB with measured ordered load commands + export trie."""
+    commands=[loadcmd(0xd,path,24)]
+    if dependency is not None:
+        commands.append(loadcmd(0xc,dependency,24))
+    commands.extend(loadcmd(0x8000001c,item,12) for item in rpaths)
+    label=symbol.encode()+b"\0"
+    trie=b"\x00\x01"+label+bytes([3+len(label),len(terminal)])+terminal+b"\0"
+    commands.extend((struct.pack("<II16s4Q4I",0x19,72,b"__LINKEDIT",0x100001000,4096,
+                                 4096,len(trie),1,1,0,0),
+                     struct.pack("<4I",0x80000033,16,4096,len(trie))))
+    binary=b"".join(commands)
+    return (struct.pack("<8I",0xfeedfacf,0x0100000c,0,6,len(commands),len(binary),0x80,0)+binary).ljust(4096,b"\0")+trie
+
+
+def measured_reexport(explicit_alias, measured_order, declared_order):
+    app,inv,db=declare("/A/bin/app",["/first","/second"])
+    raw="@rpath/libterminal.dylib"
+    right="/right/libterminal.dylib"
+    wrong="/wrong/libterminal.dylib"
+    imported="_renamed" if explicit_alias else "_need"
+    encode=_b["macho"].linked_provider_record
+    records={
+        FIRST:encode(provider_fixture(FIRST,"_need",
+                      b"\x08\x01"+(imported.encode() if explicit_alias else b"")+b"\0",raw,measured_order)),
+        right:encode(provider_fixture(right,imported,b"\x00\x01")),
+        wrong:encode(provider_fixture(wrong,"_unrelated",b"\x00\x01")),
+    }
+    db["providers"].update(records)
+    inv["images"][inv["root"]]["dependencies"][0]["expected_sha256"]=records[FIRST]["sha256"]
+    for path,record in records.items():
+        inv["images"][path]={"sha256":record["sha256"],"type":"dylib","dependencies":[]}
+    selected=declared_order[0]+"/libterminal.dylib"
+    inv["images"][FIRST]["rpaths"]=list(declared_order)
+    inv["images"][FIRST]["dependencies"]=[{"name":raw,"kind":"load","expected_sha256":records[selected]["sha256"]}]
+    return app,inv,db,right,wrong,imported
+
+
 class BoundImportTest(unittest.TestCase):
+    def test_actual_standalone_reexport_cannot_be_redirected_by_unmeasured_runpath(self):
+        for explicit_alias in (False,True):
+            with self.subTest(explicit_alias=explicit_alias):
+                wrong_first=("/wrong","/right")
+                right_first=("/right","/wrong")
+                args=measured_reexport(explicit_alias,wrong_first,wrong_first)
+                faithful=bound_audit(*args[:3])
+                self.assertEqual(faithful["status"],"fail")
+                self.assertEqual(faithful["missing_mandatory"][0]["symbol"],"_need")
+                args=measured_reexport(explicit_alias,right_first,right_first)
+                positive=bound_audit(*args[:3])
+                self.assertEqual(positive["status"],"pass_bound_import_slice")
+                resolution=positive["verified_imports"][0]["resolved_export"]
+                self.assertEqual((resolution["provider"],resolution["symbol"]),(args[3],args[5]))
+                args=measured_reexport(explicit_alias,wrong_first,right_first)
+                mismatch=bound_audit(*args[:3])
+                self.assertEqual(mismatch["status"],"unverified")
+                self.assertIn("standalone re-export loader metadata",mismatch["unverified_reasons"][0])
+                self.assertFalse(mismatch["verified_imports"])
+
     def test_executable_embedded_path_override_is_not_a_bound_ordinal_proof(self):
         search=["/second","/first"]
         ordinary,inv,db=declare("/B/bin/app",search,False)
@@ -120,6 +178,7 @@ class BoundImportTest(unittest.TestCase):
             {"name":LEAF,"kind":"reexport","expected_sha256":H3})
         inv["images"][LEAF]={"sha256":H3,"type":"dylib","dependencies":[]}
         db["providers"][FIRST]["reexport_libraries"]=[LEAF]
+        db["providers"][FIRST]["loader_metadata"]={"dependencies":[{"name":LEAF,"kind":"reexport"}],"rpaths":[]}
         db["providers"][LEAF]={"sha256":H3,"complete":True,"exports":["_need"]}
         r=bound_audit(img,inv,db)
         self.assertEqual(r["status"],"pass_bound_import_slice")
@@ -133,6 +192,7 @@ class BoundImportTest(unittest.TestCase):
     def test_missing_explicit_alias_edge_remains_unverified(self):
         img,inv,db=declare("/A/bin/app",["/first","/second"])
         db["providers"][FIRST]["reexports"]={"_need":{"library":LOAD}}
+        db["providers"][FIRST]["loader_metadata"]={"dependencies":[],"rpaths":[]}
         r=bound_audit(img,inv,db)
         self.assertEqual(r["status"],"unverified")
         self.assertIn("unbound",r["unverified_reasons"][0])
@@ -176,6 +236,7 @@ class BoundImportTest(unittest.TestCase):
         inv["images"][FIRST]["dependencies"]=[{"name":raw,"kind":"reexport","expected_sha256":H3}]
         inv["images"][path]={"sha256":H3,"type":"dylib","dependencies":[]}
         db["providers"][FIRST]["reexport_libraries"]=[raw]
+        db["providers"][FIRST]["loader_metadata"]={"dependencies":[{"name":raw,"kind":"reexport"}],"rpaths":[]}
         db["providers"][path]={"sha256":H3,"complete":True,"exports":["_need"]}
         r=bound_audit(img,inv,db)
         self.assertEqual(r["status"],"pass_bound_import_slice")
