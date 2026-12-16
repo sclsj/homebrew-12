@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": ["lout"],
+  "formulas": {
+    "lout": {
+      "path": "Formula/l/lout.rb",
+      "sha256": "465b3fcd1356ba5de22014b3141049f50590cfa7e7600064b0a92a715f41d9af",
+      "version": "3.43.5",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}

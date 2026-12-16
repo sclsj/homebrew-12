@@ -1,0 +1,40 @@
+name: Verify fresh Lout 3.43.5 fixed Cellar readiness only
+on:
+  push:
+    branches: [dot/monterey-fixed-lout-readiness]
+    paths: [locks/lout-3.43.5-fixed-readiness-cohort.json, .github/workflows/monterey-lout-fixed-readiness.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-fixed-lout-readiness'
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      state: ${{ steps.probe.outputs.state }}
+      archive: ${{ steps.probe.outputs.archive }}
+      metadata: ${{ steps.probe.outputs.metadata }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: probe
+        name: Read exact source, build and repour standard Lout, classify original Cellar only
+        shell: bash
+        run: /bin/bash scripts/hosted-lout-fixed-readiness.sh
+  checkpoint:
+    needs: readiness
+    if: needs.readiness.result == 'success'
+    name: Lout ${{ needs.readiness.outputs.state }} readiness only archive ${{ needs.readiness.outputs.archive }} metadata ${{ needs.readiness.outputs.metadata }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Require fixed proof-only enum and hashes
+        shell: bash
+        env:
+          STATE: ${{ needs.readiness.outputs.state }}
+          ARCHIVE: ${{ needs.readiness.outputs.archive }}
+          METADATA: ${{ needs.readiness.outputs.metadata }}
+        run: '[[ "$STATE" == fixed-standard && "$ARCHIVE" =~ ^[0-9a-f]{64}$ && "$METADATA" =~ ^[0-9a-f]{64}$ ]]'
