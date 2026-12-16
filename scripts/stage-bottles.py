@@ -7,9 +7,24 @@ checked against it. Only the named bottles enter the release.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import shutil
 from pathlib import Path
+
+def reuse_guard(lock):
+    if "reuse_policy" not in lock:
+        if (lock.get("stage") == "reviewed-published-ci-reuse" or
+            any("artifact_sha256" in item for item in lock["sources"])):
+            raise ValueError("An exact published CI lock cannot be downgraded to legacy staging")
+        return None
+    spec = importlib.util.spec_from_file_location(
+        "verified_reuse", Path(__file__).with_name("verified-cohort-staging.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.validate_lock(lock)  # Reject unknown or weakened explicit reuse policies.
+    return mod
+
 
 def sha(path):
     h = hashlib.sha256()
@@ -20,6 +35,7 @@ def sha(path):
 
 def prepare(lock_path, source_root, output):
     lock = json.loads(lock_path.read_text())
+    reuse = reuse_guard(lock)
     assert lock["schema"] == 1 and lock["target"] == "arm64_monterey"
     output.mkdir(parents=True, exist_ok=False)
     entries = {}
@@ -30,6 +46,12 @@ def prepare(lock_path, source_root, output):
             stem = f"{name}--{spec['version']}.{lock['target']}.bottle"
             archive = directory / (stem + ".tar.gz")
             meta = directory / (stem + ".json")
+            if reuse:
+                reuse.require(directory.is_dir() and not directory.is_symlink() and
+                              all(p.is_file() and not p.is_symlink() for p in (archive, meta)),
+                              f"{name}: unexpected original input path")
+                reuse.require(sha(archive) == spec["sha256"], f"{name}: original archive hash mismatch")
+                reuse.verify_original_metadata(meta.read_bytes(), name, spec)
             entry, = json.loads(meta.read_text()).values()
             assert entry["formula"]["name"] == name
             assert entry["formula"]["pkg_version"] == spec["version"]
@@ -51,7 +73,17 @@ def prepare(lock_path, source_root, output):
 
 def verify(lock_path, output):
     lock = json.loads(lock_path.read_text())
+    reuse = reuse_guard(lock)
+    if reuse:
+        reuse.register_stage_files(lock, output)
     manifest = json.loads((output / "manifest.json").read_text())
+    if reuse:
+        reuse.require(manifest["schema"] == 1 and
+                      manifest["status"] == "experimental-ci-validated-not-production" and
+                      manifest["lock_sha256"] == sha(lock_path) and
+                      manifest["core_revision"] == lock["core_revision"] and
+                      manifest["target"] == lock["target"] and
+                      manifest["official_dependencies"] == {}, "Strict stage manifest identity mismatch")
     assert manifest["schema"] == 1 and manifest["status"] == "experimental-ci-validated-not-production"
     assert manifest["lock_sha256"] == sha(lock_path)
     assert manifest["core_revision"] == lock["core_revision"]

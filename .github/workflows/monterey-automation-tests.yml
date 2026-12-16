@@ -30,6 +30,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Require Apple Clang to reject an unguarded newer API
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/probe-monterey-sdk.py --compiler "$(xcrun --find clang)" --diagnostics-only
       - name: Link and audit positive and deliberately incompatible ARM64 fixtures
         shell: bash
         run: |

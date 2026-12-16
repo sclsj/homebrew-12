@@ -1,0 +1,44 @@
+name: Check original Homebrew metadata for exact published-bottle reuse
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths: ['.github/workflows/monterey-staged-reuse-proof.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-foundation-closure:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      RUN_ID: '49803756297'
+      RUN_HEAD: ecbc1024dc18509773a4b1504edc5b509267bce7
+      ARTIFACT_ID: '17003853431'
+      ARTIFACT_SHA256: 496bcfef8af2e66ee973a1425b0ad7551fbe6115675fdbb426827f050adaaf36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify pinned original Nettle and GMP metadata and bottle bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg h "$RUN_HEAD" '.status == "completed" and .conclusion == "success" and
+            .path == ".github/workflows/monterey-closed-cohort.yml" and .head_sha == $h' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          jq -e --arg digest "$ARTIFACT_SHA256" '.expired == false and
+            .name == "monterey-closed-cohort-evidence" and .digest == ("sha256:" + $digest)' artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > original.zip
+          python3 scripts/verified-cohort-staging.py --evidence evidence/monterey-compatibility.json \
+            --baseline "closed-cohort-$RUN_ID" --run-record run.json --artifact-record artifact.json \
+            --archive original.zip --artifact-id "$ARTIFACT_ID" --artifact-digest "$ARTIFACT_SHA256" \
+            --workflow-head "$RUN_HEAD" --output admission nettle
+          python3 scripts/stage-bottles.py prepare admission/staging-lock.json stage --sources admission
+          python3 -O scripts/stage-bottles.py verify admission/staging-lock.json stage
+          jq -e '.bottles.nettle.dependencies == {"gmp": .bottles.gmp.sha256} and
+            (.bottles | keys) == ["gmp","nettle"]' stage/manifest.json

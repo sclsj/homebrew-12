@@ -6,6 +6,7 @@ The plan must have been resolved from the same pinned core checkout.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -13,6 +14,20 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+def reuse_guard(lock):
+    if "reuse_policy" not in lock:
+        if (lock.get("stage") == "reviewed-published-ci-reuse" or
+            any("artifact_sha256" in item for item in lock["sources"])):
+            raise ValueError("An exact published CI lock cannot be downgraded to legacy staging")
+        return None
+    spec = importlib.util.spec_from_file_location(
+        "verified_reuse", Path(__file__).with_name("verified-cohort-staging.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.validate_lock(lock)  # Reject unknown or weakened explicit reuse policies.
+    return mod
+
 
 def run(*args, cwd=None):
     print("+", " ".join(map(str, args)), flush=True)
@@ -70,6 +85,23 @@ def execute(plan, stage, lock, output):
             raise ValueError("Unexpected formula name or version")
         if j["action"] not in ("staged", "official", "build") or not set(j["dependencies"]) <= by_name.keys():
             raise ValueError("Unresolved task")
+    strict_lock = json.loads(lock.read_text())
+    reuse = reuse_guard(strict_lock)
+    if reuse:
+        source = reuse.validate_lock(strict_lock)
+        pins = source["bottles"]
+        reuse.require(plan["core_revision"] == strict_lock["core_revision"],
+                      "Strict staging core revision differs from execution")
+        for name, job in by_name.items():
+            if job["action"] == "staged" or name in pins:
+                pin = pins[name]
+                deps = set(job["dependencies"])
+                reuse.require(job["action"] == "staged" and job["version"] == pin["version"] and
+                              job["sha256"] == pin["sha256"] and job["run_id"] == source["run_id"] and
+                              deps == set(pin["dependencies"]) and all(
+                                  by_name[d]["action"] == "staged" and
+                                  by_name[d]["sha256"] == pin["dependencies"][d] for d in deps),
+                              f"Execution plan altered strict staged closure: {name}")
     output.mkdir(parents=True, exist_ok=True)
     incoming = output / "inputs"
     incoming.mkdir()

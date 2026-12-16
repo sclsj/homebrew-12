@@ -17,6 +17,20 @@ spec = importlib.util.spec_from_file_location("planner", Path(__file__).with_nam
 planner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(planner)
 
+def reuse_guard(lock):
+    if "reuse_policy" not in lock:
+        if (lock.get("stage") == "reviewed-published-ci-reuse" or
+            any("artifact_sha256" in item for item in lock["sources"])):
+            raise ValueError("An exact published CI lock cannot be downgraded to legacy staging")
+        return None
+    spec = importlib.util.spec_from_file_location(
+        "verified_reuse", Path(__file__).with_name("verified-cohort-staging.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.validate_lock(lock)  # Reject unknown or weakened explicit reuse policies.
+    return mod
+
+
 def name_of(f):
     name = f["full_name"].removeprefix("homebrew/core/")
     if f.get("tap") != "homebrew/core" or not re.fullmatch(r"[a-z0-9][a-z0-9+_.@-]*", name):
@@ -52,6 +66,7 @@ def collect(roots):
 def classify(data, graph, lock, revision, allow_build, allow_host):
     if lock["schema"] != 1 or lock["target"] != "arm64_monterey" or lock["core_revision"] != revision:
         raise ValueError("Staging lock does not match core revision or target")
+    reuse = reuse_guard(lock)
     for key in ("missing_runtime_metadata", "blocked_by_cycles_or_missing_metadata",
                 "dual_role_candidates"):
         if graph[key]:
@@ -104,6 +119,10 @@ def classify(data, graph, lock, revision, allow_build, allow_host):
                 else:
                     if any(d not in staged and d not in official for d in deps):
                         raise ValueError(f"Staged dependency closure changed: {name}")
+                    if reuse:
+                        reuse.require(set(deps) == set(pinned["dependencies"]) and
+                                      all(staged[d]["sha256"] == pinned["dependencies"][d] for d in deps),
+                                      f"Resolved runtime edges changed for strict staged bottle: {name}")
                     job.update(action="staged", sha256=pinned["sha256"], run_id=pinned["run_id"])
             elif name in allow_build:
                 job.update(action="build")
