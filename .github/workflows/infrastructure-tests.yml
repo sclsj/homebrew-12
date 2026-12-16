@@ -21,3 +21,6 @@ jobs:
         run: python3 tests/test-planner.py -v
       - name: Cache index regression tests
         run: python3 tests/test-cache.py -v
+
+      - name: Batch source selection regression tests
+        run: python3 tests/test-resolve.py -v
