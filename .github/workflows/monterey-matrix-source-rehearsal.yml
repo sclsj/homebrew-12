@@ -1,0 +1,237 @@
+name: Rehearse one exact matrix postflight candidate with corresponding source
+on:
+  push:
+    branches: [dot/monterey-rollback, "dot/monterey-matrix-rehearsal-*"]
+    paths: ['locks/monterey-matrix-source-rehearsal-reviewed.json']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  rehearse:
+    if: github.repository == 'sclsj/homebrew-12' && (github.ref == 'refs/heads/dot/monterey-rollback' || startsWith(github.ref, 'refs/heads/dot/monterey-matrix-rehearsal-'))
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      manifest_sha256: ${{ steps.rehearsed-pins.outputs.manifest_sha256 }}
+      checksum_index_sha256: ${{ steps.rehearsed-pins.outputs.checksum_index_sha256 }}
+    env:
+      HISTORICAL_CORE: 2ccafbcacd7a2404700af32857c76a2b0578f501
+      PINNED_CORE: a3533922a798949706845bbaf0a03f642ef1f7da
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      LEGACY_BREW: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download only exact reviewed matrix and postflight identities
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          /usr/bin/python3 tests/test-admit-matrix-postflight-rehearsal.py -v
+          lock=locks/monterey-matrix-source-rehearsal-reviewed.json
+          mkdir inputs
+          for field in .postflight.run_id .postflight.run_attempt .postflight.artifact_id .upstream.matrix_run_id .upstream.run_attempt .upstream.artifact_id; do
+            [[ "$(jq -er "$field" "$lock")" =~ ^[1-9][0-9]*$ ]]
+          done
+          postflight_run="$(jq -er .postflight.run_id "$lock")"
+          matrix_run="$(jq -er .upstream.matrix_run_id "$lock")"
+          file_id="$(jq -er .postflight.artifact_id "$lock")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$postflight_run/attempts/$(jq -er .postflight.run_attempt "$lock")" > inputs/postflight-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$matrix_run/attempts/$(jq -er .upstream.run_attempt "$lock")" > inputs/matrix-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$file_id" > inputs/postflight-artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(jq -er .upstream.artifact_id "$lock")" > inputs/matrix-artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$file_id/zip" > inputs/postflight.zip
+          for entry in postflight upstream; do
+            head="$(jq -er --arg entry "$entry" '.[$entry].workflow_head' "$lock")"
+            [[ "$head" =~ ^[a-f0-9]{40}$ ]]
+            git init -q "inputs/$entry"
+            git -C "inputs/$entry" fetch --depth=1 https://github.com/sclsj/homebrew-12.git "$head"
+            test "$(git -C "inputs/$entry" rev-parse FETCH_HEAD)" = "$head"
+            git -C "inputs/$entry" checkout --detach "$head"
+          done
+      - name: Prepare corresponding source and a clean historical tap
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'printf "::error title=Release preparation::Line %s failed\n" "$LINENO" >&2' ERR
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          mkdir -p leaf-evidence sources
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          git -C "$core" fetch --depth=1 origin "$PINNED_CORE"
+          git -C "$core" checkout --detach "$PINNED_CORE"
+          git -C "$core" fetch --depth=1 origin "$HISTORICAL_CORE"
+          /usr/bin/python3 scripts/admit-matrix-postflight-rehearsal.py --review locks/monterey-matrix-source-rehearsal-reviewed.json \
+            --archive inputs/postflight.zip --postflight-run inputs/postflight-run.json \
+            --postflight-artifact inputs/postflight-artifact.json --matrix-run inputs/matrix-run.json \
+            --matrix-artifact inputs/matrix-artifact.json --matrix-checkout inputs/upstream \
+            --postflight-checkout inputs/postflight --core "$core" --output candidate
+          cp candidate/matrix-postflight-provenance.json leaf-evidence/
+          cp candidate/admitted-source-lock.json leaf-evidence/
+          jq -r '.sources | to_entries[] | [.key,.value.version,.value.url,.value.sha256,(.value.source_extension // "tar.gz")] | @tsv' \
+            candidate/admitted-source-lock.json > leaf-evidence/source-inputs.tsv
+          while IFS=$'\t' read -r name version url digest ext; do
+            case "$ext" in tar.gz|tar.xz|tar.bz2) ;; *) exit 1;; esac
+            path="sources/$name-$version-source.$ext"
+            /usr/bin/curl --disable -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$path"
+            printf '%s  %s\n' "$digest" "$path" | shasum -a 256 -c -
+          done < leaf-evidence/source-inputs.tsv
+          /usr/bin/python3 scripts/attach-leaf-sources.py --layout candidate/release-layout \
+            --lock candidate/admitted-source-lock.json --core "$core" --sources sources --output release-assets
+          (cd release-assets && shasum -a 256 -c SHA256SUMS)
+          brew trust homebrew/core
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$LEGACY_BREW"
+          names="$(jq -er '.sources | keys[]' candidate/admitted-source-lock.json)"
+          while IFS= read -r n; do
+            [[ "$n" =~ ^[a-z0-9][a-z0-9+_.@-]*$ ]]
+            if [ -d "/opt/homebrew/Cellar/$n" ]; then
+              brew uninstall --ignore-dependencies --force "$n"
+            fi
+            test ! -d "/opt/homebrew/Cellar/$n"
+          done <<< "$names"
+          git -C "$core" checkout --detach "$HISTORICAL_CORE"
+          git -C /opt/homebrew checkout --detach "$LEGACY_BREW"
+          printf 'HOMEBREW_CACHE=%s\n' "$RUNNER_TEMP/monterey-leaf-rehearsal" >> "$GITHUB_ENV"
+          /usr/bin/python3 - "$core" <<'PY'
+          import json, sys
+          from pathlib import Path
+          m = json.loads(Path("release-assets/manifest.json").read_text())
+          for n in sorted(m["bottles"]):
+              lock = json.loads(Path("candidate/admitted-source-lock.json").read_text())
+              rel = Path(lock["sources"][n]["recipe"])
+              incoming = (Path("candidate/release-layout/core") / rel).read_text()
+              original = f'root_url "{m["release_root_url"]}"'
+              if incoming.count(original) != 1:
+                  raise SystemExit(f"Unexpected candidate root for {n}")
+              (Path(sys.argv[1]) / rel).write_text(incoming.replace(original,
+                  'root_url "http://127.0.0.1:8765"'))
+          PY
+      - name: Rehearse ordinary Brew 4.4.17 installs from the release layout
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+        run: |
+          set -Eeuo pipefail
+          test ! -d "$HOMEBREW_CACHE/downloads"
+          trap 'printf "::error title=Legacy install rehearsal::Line %s failed\n" "$LINENO" >&2' ERR
+          /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory release-assets > leaf-evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..20}; do
+            if /usr/bin/curl -fsS http://127.0.0.1:8765/manifest.json >/dev/null; then break; fi
+            sleep 1
+          done
+          names=()
+          while IFS= read -r n; do names+=("$n"); done < <(jq -er '.sources | keys[]' candidate/admitted-source-lock.json)
+          test "${#names[@]}" -gt 0
+          brew info --json=v2 "${names[@]}" > leaf-evidence/metadata.json
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          bottles = json.loads(Path("release-assets/manifest.json").read_text())["bottles"]
+          fs = json.loads(Path("leaf-evidence/metadata.json").read_text())["formulae"]
+          if {f["name"] for f in fs} != set(bottles):
+              raise SystemExit("Unexpected formula set")
+          for f in fs:
+              r = bottles[f["name"]]
+              b = f["bottle"]["stable"]
+              if (f["versions"]["stable"] != r["version"] or f["revision"] or
+                  b["root_url"] != "http://127.0.0.1:8765" or
+                  b["files"]["arm64_monterey"]["sha256"] != r["sha256"] or
+                  set(f["dependencies"] + f["recommended_dependencies"]) != r["dependencies"].keys()):
+                  raise SystemExit(f"Wrong metadata for {f['name']}")
+          PY
+          brew install "${names[@]}" 2>&1 | tee leaf-evidence/install.log
+          /usr/bin/python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          bottles = json.loads(Path("release-assets/manifest.json").read_text())["bottles"]
+          http = Path("leaf-evidence/http.log").read_text()
+          for n, r in bottles.items():
+              receipt = Path("/opt/homebrew/Cellar", n, r["version"], "INSTALL_RECEIPT.json")
+              if json.loads(receipt.read_text()).get("poured_from_bottle") is not True:
+                  raise SystemExit(f"Not installed from a bottle: {n}")
+              if f'GET /{r["filename"]} HTTP/1.1" 200' not in http:
+                  raise SystemExit(f"Missing exact bottle request: {n}")
+              url = "http://127.0.0.1:8765/" + r["filename"]
+              location = Path(os.environ["HOMEBREW_CACHE"], "downloads",
+                  hashlib.sha256(url.encode()).hexdigest() + "--" + r["filename"])
+              if (not location.is_file() or location.is_symlink() or
+                  hashlib.sha256(location.read_bytes()).hexdigest() != r["sha256"]):
+                  raise SystemExit(f"Exact URL-keyed downloaded bytes differ: {n}")
+          PY
+          brew test "${names[@]}"
+          for n in "${names[@]}"; do
+            keg="$(brew --prefix "$n")"
+            while IFS= read -r -d '' file; do
+              if /usr/bin/python3 scripts/check-monterey-archive.py "$file" > "leaf-evidence/$n-$(basename "$file").json"; then
+                exit 1  # This tool cannot certify an archive's whole ABI.
+              else
+                test "$?" -eq 2
+              fi
+            done < <(find "$keg/" -type f -name '*.a' -print0)
+          done
+      - name: Record exact standard release candidate asset pins after successful rehearsal
+        id: rehearsed-pins
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          manifest="$(shasum -a 256 release-assets/manifest.json | cut -d' ' -f1)"
+          sums="$(shasum -a 256 release-assets/SHA256SUMS | cut -d' ' -f1)"
+          [[ "$manifest" =~ ^[0-9a-f]{64}$ && "$sums" =~ ^[0-9a-f]{64}$ ]]
+          printf 'manifest_sha256=%s\nchecksum_index_sha256=%s\n' "$manifest" "$sums" >> "$GITHUB_OUTPUT"
+          printf '::notice title=Matrix source rehearsal passed::manifest=%s checksums=%s\n' "$manifest" "$sums"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: reviewed-matrix-leaf-release-ready-${{ github.run_id }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reviewed-matrix-leaf-rehearsal-evidence-${{ github.run_id }}
+          path: leaf-evidence/
+          if-no-files-found: warn
+  public-rehearsal-digests:
+    needs: rehearse
+    if: needs.rehearse.result == 'success'
+    name: "Rehearsal manifest ${{ needs.rehearse.outputs.manifest_sha256 }} checksums ${{ needs.rehearse.outputs.checksum_index_sha256 }}"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check exact successful manifest and archive-index pins
+        shell: bash
+        env:
+          MANIFEST_SHA: ${{ needs.rehearse.outputs.manifest_sha256 }}
+          SUMS_SHA: ${{ needs.rehearse.outputs.checksum_index_sha256 }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ && "$SUMS_SHA" =~ ^[0-9a-f]{64}$ ]]
