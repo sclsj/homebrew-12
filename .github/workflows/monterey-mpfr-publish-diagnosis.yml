@@ -1,0 +1,43 @@
+name: Diagnose exact MPFR publisher attempt without any remote writes
+on:
+  push:
+    branches: [dot/diagnose-mpfr-publish-49826289038]
+    paths: ['.github/workflows/monterey-mpfr-publish-diagnosis.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diagnose:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the exact publisher error and existing-tag status
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49826289038" | jq -e '.status == "completed" and
+            .conclusion == "failure" and .head_sha == "931de93d0eb6511d5b427b695fedd651817fa8d6"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153522054118/logs" > attempt.log
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path("attempt.log").read_text(errors="replace")
+          out=[]
+          for line in s.splitlines():
+              line=re.sub(r"\x1b\[[0-9;]*m","",line)
+              if re.search(r"(Authorization|Bearer|GH_TOKEN|password|token=|eyJ|gh[pousr]_)",line,re.I):
+                  continue
+              if re.search(r"error|failure|mismatch|warning:|Publishing exactly|refusing|fatal|verified|cmp",line,re.I):
+                  out.append(line[:270])
+          msg="\n".join(out[-14:]).replace("%","%25").replace("\n","%0A").replace("\r","%0D")
+          print("::notice title=Sanitized MPFR publish diagnostics::"+msg[:4200])
+          PY
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]|select(.tag_name=="monterey-arm64-batch-49819503678")|{id,draft,prerelease,assets:(.assets|length)}' > existing.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          text=Path("existing.txt").read_text().strip().replace("\n","; ")
+          print("::notice title=Existing MPFR release status::"+(text or "No matching release, including drafts."))
+          PY
