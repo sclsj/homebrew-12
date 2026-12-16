@@ -58,8 +58,20 @@ jobs:
               digest=hashlib.sha256(raw).hexdigest()
           else:
               assert sys.argv[2]!="0" and set(r)=={"status"} and status in {
-                  "host-wrong","outer-environment-refused","reviewed-helper-mismatch","apple-toolchain-not-exact",
-                  "clean-direct-child-not-proven","provider-preflight-refused","provider-image-unavailable"}
+                  "host-wrong", "outer-environment-refused",
+                  "reviewed-helper-mismatch", "prelaunch-toolchain-not-exact",
+                  "postlaunch-toolchain-not-exact", "direct-launch-refused",
+                  "direct-launch-no-result", "direct-launch-result-invalid",
+                  "direct-handshake-refused", "direct-post-environment-refused",
+                  "provider-census-unavailable", "provider-census-pinned-images",
+                  "provider-census-out-of-scope-image", "provider-census-libedit-present",
+                  "provider-census-competing-python", "provider-census-curses-not-exclusive",
+                  "provider-census-fixed-image-missing", "provider-load-refused",
+                  "provider-symbol-unavailable", "provider-symbol-address-owner",
+                  "provider-symbol-path-mismatch", "provider-census-transition-mismatch",
+                  "provider-macho-header-invalid", "provider-macho-load-command-invalid",
+                  "provider-macho-uuid-invalid", "provider-census-final-drift",
+                  "provider-image-unavailable", "provider-preflight-refused"}
               digest="none"
           with open(os.environ["GITHUB_OUTPUT"],"a") as out:
               print("status="+status,file=out)

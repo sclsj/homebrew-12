@@ -61,14 +61,48 @@ class Preflight(unittest.TestCase):
             for bad_file in entries:
                 bad["file"]=bad_file
                 seen.clear()
-                with self.assertRaisesRegex(gate.Refused,"apple-toolchain-not-exact"):
+                with self.assertRaisesRegex(gate.Refused,"prelaunch-toolchain-not-exact"):
                     gate.exact_toolchain(h)
                 self.assertEqual(seen,[])
             bad["file"]=None
             h.sdk_checked=lambda p:(p/"SDKSettings.json","0"*64,(1,2))
-            with self.assertRaisesRegex(gate.Refused,"apple-toolchain-not-exact"):
+            with self.assertRaisesRegex(gate.Refused,"prelaunch-toolchain-not-exact"):
                 gate.exact_toolchain(h)
             self.assertEqual(seen,[])
+
+    def test_failure_transport_reports_fixed_enum_only(self):
+        raw=b"PRIVATE-URI-DO-NOT-REPORT"
+        self.assertEqual(set(gate.CHILD_EXIT),set(gate.CHILD_FAILURES))
+        self.assertEqual(len(set(gate.CHILD_EXIT.values())),len(gate.CHILD_FAILURES))
+        for reason, rc in gate.CHILD_EXIT.items():
+            with self.subTest(reason=reason):
+                with self.assertRaises(gate.Refused) as got:
+                    gate.check_child_result(types.SimpleNamespace(returncode=rc,stdout=raw))
+                self.assertEqual(str(got.exception),reason)
+        for rc, label in ((-11,"direct-launch-no-result"),(1,"direct-launch-no-result"),
+                          (255,"direct-launch-no-result"),(0,"direct-launch-result-invalid")):
+            with self.subTest(rc=rc), self.assertRaises(gate.Refused) as got:
+                gate.check_child_result(types.SimpleNamespace(returncode=rc,stdout=raw))
+            self.assertEqual(str(got.exception),label)
+        gate.check_child_result(types.SimpleNamespace(returncode=0,stdout=gate.TERMINAL))
+
+    def test_census_exact_reasons(self):
+        images=[(str(P),1),(str(F),2),("/usr/lib/libSystem.B.dylib",3),(gate.APPLE,4)]
+        cases=[
+            (images[1:],"provider-census-pinned-images"),
+            (images+[("/usr/lib/libncurses.dylib",5)],"provider-census-curses-not-exclusive"),
+            (images[:-1],"provider-census-fixed-image-missing"),
+            (images+[("/opt/homebrew/lib/anything.dylib",5)],"provider-census-out-of-scope-image"),
+            (images+[("/usr/lib/libedit.3.dylib",5)],"provider-census-libedit-present"),
+            (images+[("/System/Library/Frameworks/Python3.framework/Versions/3.8/Python3",5)],
+             "provider-census-competing-python"),
+            (images+[(gate.APPLE,7)],"provider-census-unavailable"),
+        ]
+        for rows, reason in cases:
+            with self.subTest(reason=reason), self.assertRaises(gate.Refused) as got:
+                gate.image_gate(rows,P,F,require_apple=True)
+            self.assertEqual(str(got.exception),reason)
+
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

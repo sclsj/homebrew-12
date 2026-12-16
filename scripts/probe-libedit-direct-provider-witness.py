@@ -25,9 +25,26 @@ APPLE = "/usr/lib/libncurses.5.4.dylib"
 CURSES = re.compile(r"lib(?:ncursesw?|cursesw?|tinfo|termcap)(?=[.0-9_-]|$)")
 EDIT = re.compile(r"libedit(?=[.0-9_-]|$)")
 PATH = Path(__file__).resolve()
-STATUS = {"host-wrong", "outer-environment-refused", "reviewed-helper-mismatch",
-          "apple-toolchain-not-exact", "clean-direct-child-not-proven", "provider-preflight-refused",
-          "provider-image-unavailable"}
+# Only fixed labels cross the sterile child boundary, via bounded exit codes.
+CHILD_FAILURES = (
+    "direct-handshake-refused", "direct-post-environment-refused",
+    "provider-census-unavailable", "provider-census-pinned-images",
+    "provider-census-out-of-scope-image", "provider-census-libedit-present",
+    "provider-census-competing-python", "provider-census-curses-not-exclusive",
+    "provider-census-fixed-image-missing", "provider-load-refused",
+    "provider-symbol-unavailable", "provider-symbol-address-owner",
+    "provider-symbol-path-mismatch", "provider-census-transition-mismatch",
+    "provider-macho-header-invalid", "provider-macho-load-command-invalid",
+    "provider-macho-uuid-invalid", "provider-census-final-drift",
+    "provider-image-unavailable", "provider-preflight-refused",
+)
+CHILD_EXIT = {name: 74 + i for i, name in enumerate(CHILD_FAILURES)}
+PREFLIGHT_STATUS = set(CHILD_FAILURES) | {
+    "host-wrong", "outer-environment-refused",
+    "reviewed-helper-mismatch", "prelaunch-toolchain-not-exact",
+    "postlaunch-toolchain-not-exact", "direct-launch-refused",
+    "direct-launch-no-result", "direct-launch-result-invalid",
+}
 MAX_IMAGES, MAX_LOADS = 1024, 1024**2
 TERMINAL = b"0000000\nfixed-apple-provider-only\n"
 
@@ -64,22 +81,22 @@ def exact_toolchain(h):
         root=h.select_xcode(h.XCODE)
         python,framework=h.select_direct(root)
         clang=h.within(root/h.CLANG, root,"compiler-not-apple-signed")
-        need(os.access(clang,os.X_OK),"apple-toolchain-not-exact")
+        need(os.access(clang,os.X_OK),"prelaunch-toolchain-not-exact")
         sdk, digest, sdk_stamp=h.sdk_checked(root)
         files={"python_sha256":python,"python_framework_sha256":framework,"clang_sha256":clang}
         samples={k:h.ordinary(p,256*1024**2,"toolchain-identity-drift") for k,p in files.items()}
         measured={k:v[0] for k,v in samples.items()}|{"sdk_settings_sha256_not_full_sdk":digest}
         # Refuse drift before using this interpreter or executing any probe through it.
-        need(measured==TOOLCHAIN,"apple-toolchain-not-exact")
+        need(measured==TOOLCHAIN,"prelaunch-toolchain-not-exact")
         for p in files.values():
             h.require_apple_signature(p,"toolchain-identity-drift")
         h.inspect_load_surface(python,framework)
         for k,p in files.items():
-            need(h.ordinary(p,256*1024**2,"toolchain-identity-drift")==samples[k],"apple-toolchain-not-exact")
-        need(h.sdk_checked(root)==(sdk,digest,sdk_stamp),"apple-toolchain-not-exact")
+            need(h.ordinary(p,256*1024**2,"toolchain-identity-drift")==samples[k],"prelaunch-toolchain-not-exact")
+        need(h.sdk_checked(root)==(sdk,digest,sdk_stamp),"prelaunch-toolchain-not-exact")
         return python,framework,(files,samples,sdk,digest,sdk_stamp)
     except h.Refused:
-        raise Refused("apple-toolchain-not-exact") from None
+        raise Refused("prelaunch-toolchain-not-exact") from None
 
 
 def host(e, sys_name, machine, version):
@@ -106,32 +123,33 @@ def canonical_image(raw):
     try:
         name=raw.decode("ascii","strict")
     except (AttributeError,UnicodeError):
-        raise Refused("provider-image-unavailable") from None
+        raise Refused("provider-census-unavailable") from None
     path=PurePosixPath(name)
     need(0 < len(name) < 8192 and name.startswith("/") and str(path)==name and ".." not in path.parts
-         and all(32<=ord(x)<=126 for x in name),"provider-image-unavailable")
+         and all(32<=ord(x)<=126 for x in name),"provider-census-unavailable")
     return name
 
 
 def image_gate(rows, python, framework, *, require_apple):
-    need(0 < len(rows) <= MAX_IMAGES and len(set(rows)) == len(rows),"provider-image-unavailable")
+    need(0 < len(rows) <= MAX_IMAGES and len(set(rows)) == len(rows),"provider-census-unavailable")
     paths=[path for path,addr in rows]
     need(len(set(paths))==len(paths) and len({a for _p,a in rows})==len(paths)
-         and all(a>0 for _p,a in rows),"provider-image-unavailable")
-    need(paths.count(str(python))==1 and paths.count(str(framework))==1,"provider-preflight-refused")
+         and all(a>0 for _p,a in rows),"provider-census-unavailable")
+    need(paths.count(str(python))==1 and paths.count(str(framework))==1,"provider-census-pinned-images")
     curses=[]
     for name in paths:
         p=PurePosixPath(name)
         safe=(name.startswith(("/usr/lib/","/System/Library/"))
               or name==str(python) or p.is_relative_to(PurePosixPath(str(framework.parent))))
-        need(safe and not EDIT.match(p.name),"provider-preflight-refused")
+        need(safe,"provider-census-out-of-scope-image")
+        need(not EDIT.match(p.name),"provider-census-libedit-present")
         if CURSES.match(p.name):
             curses.append(name)
         if p.name=="Python3":
-            need(name==str(framework),"provider-preflight-refused")
-    need(curses in ([APPLE], []),"provider-preflight-refused")
+            need(name==str(framework),"provider-census-competing-python")
+    need(curses in ([APPLE], []),"provider-census-curses-not-exclusive")
     if require_apple:
-        need(curses==[APPLE],"provider-preflight-refused")
+        need(curses==[APPLE],"provider-census-fixed-image-missing")
 
 
 def live_probe(python,framework):
@@ -151,16 +169,22 @@ def live_probe(python,framework):
 
     def snapshot():
         n=count()
-        need(0 < n <= MAX_IMAGES,"provider-image-unavailable")
+        need(0 < n <= MAX_IMAGES,"provider-census-unavailable")
         rows=tuple((canonical_image(image_name(i)), int(header(i) or 0)) for i in range(n))
-        need(count()==n,"provider-image-unavailable")
+        need(count()==n,"provider-census-unavailable")
         return rows
 
     before=snapshot()
     image_gate(before,python,framework,require_apple=False)
-    curses=c.CDLL(APPLE,mode=os.RTLD_NOW|os.RTLD_LOCAL)
-    add=c.cast(curses.tgetent,c.c_void_p)
-    need(add.value is not None,"provider-image-unavailable")
+    try:
+        curses=c.CDLL(APPLE,mode=os.RTLD_NOW|os.RTLD_LOCAL)
+    except OSError:
+        raise Refused("provider-load-refused") from None
+    try:
+        add=c.cast(curses.tgetent,c.c_void_p)
+    except (AttributeError,TypeError,ValueError):
+        raise Refused("provider-symbol-unavailable") from None
+    need(add.value is not None,"provider-symbol-unavailable")
 
     class DlInfo(c.Structure):
         _fields_=[("name",c.c_char_p),("base",c.c_void_p),("symbol",c.c_char_p),("symbol_address",c.c_void_p)]
@@ -169,30 +193,34 @@ def live_probe(python,framework):
     dladdr.argtypes=[c.c_void_p,c.POINTER(DlInfo)]
     dladdr.restype=c.c_int
     info=DlInfo()
-    need(dladdr(add,c.byref(info))==1 and info.base and canonical_image(info.name)==APPLE,
-         "provider-preflight-refused")
+    need(dladdr(add,c.byref(info))==1 and info.base,"provider-symbol-address-owner")
+    try:
+        provider_path=canonical_image(info.name)
+    except Refused:
+        raise Refused("provider-symbol-path-mismatch") from None
+    need(provider_path==APPLE,"provider-symbol-path-mismatch")
     after=snapshot()
     image_gate(after,python,framework,require_apple=True)
-    need(set(before)<=set(after) and (APPLE,info.base) in after,"provider-preflight-refused")
+    need(set(before)<=set(after) and (APPLE,info.base) in after,"provider-census-transition-mismatch")
     # Bound the provider's actual loaded ARM64 Mach-O UUID without reading an
     # off-disk library (the Apple provider may be dyld-cache-only).
     header_bytes=c.string_at(info.base,32)
     magic,cpu,_,kind,n,area,_,_=struct.unpack("<8I",header_bytes)
     need((magic,cpu,kind)==(0xfeedfacf,0x0100000c,6) and 0<area<=MAX_LOADS and 0<n<=area//8,
-         "provider-image-unavailable")
+         "provider-macho-header-invalid")
     b=c.string_at(info.base+32,area)
     pos=0
     ids=[]
     for _ in range(n):
-        need(pos+8 <= len(b),"provider-image-unavailable")
+        need(pos+8 <= len(b),"provider-macho-load-command-invalid")
         cmd,size=struct.unpack_from("<2I",b,pos)
-        need(size >= 8 and size%8 == 0 and pos+size <= len(b),"provider-image-unavailable")
+        need(size >= 8 and size%8 == 0 and pos+size <= len(b),"provider-macho-load-command-invalid")
         if cmd == 0x1b:
-            need(size==24,"provider-image-unavailable")
+            need(size==24,"provider-macho-uuid-invalid")
             ids.append(b[pos+8:pos+24])
         pos+=size
-    need(pos==area and len(ids)==1 and any(ids[0]),"provider-image-unavailable")
-    need(after==snapshot(),"provider-image-unavailable")
+    need(pos==area and len(ids)==1 and any(ids[0]),"provider-macho-uuid-invalid")
+    need(after==snapshot(),"provider-census-final-drift")
     return True
 
 
@@ -200,17 +228,25 @@ def child(h,arg):
     python,framework=map(Path,arg)
     # Same selected direct Python process for handshake, strict no-overrides,
     # Apple-provider identity and all loaded-image checks.
-    need(not h.launch_blockers(os.environ.keys()),"clean-direct-child-not-proven")
+    need(not h.launch_blockers(os.environ.keys()),"direct-handshake-refused")
     try:
         h.child(python)  # prints the original exact-zero handshake
-        need(Path(sys.executable).resolve(strict=True)==python, "clean-direct-child-not-proven")
+        need(Path(sys.executable).resolve(strict=True)==python, "direct-handshake-refused")
         _,fw=h.select_direct(h.XCODE)
-        need(fw==framework,"clean-direct-child-not-proven")
+        need(fw==framework,"direct-handshake-refused")
         live_probe(python,framework)
-        need(not h.launch_blockers(os.environ.keys()),"clean-direct-child-not-proven")
+        need(not h.launch_blockers(os.environ.keys()),"direct-post-environment-refused")
     except h.Refused:
-        raise Refused("clean-direct-child-not-proven") from None
+        raise Refused("direct-handshake-refused") from None
     print("fixed-apple-provider-only")
+
+
+def check_child_result(r):
+    if r.returncode != 0:
+        index=r.returncode-74
+        reason=CHILD_FAILURES[index] if 0 <= index < len(CHILD_FAILURES) else "direct-launch-no-result"
+        raise Refused(reason)
+    need(r.stdout==TERMINAL,"direct-launch-result-invalid")
 
 
 def preflight(h):
@@ -223,18 +259,14 @@ def preflight(h):
         r=subprocess.run(argv,env=h.CLEAN,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,timeout=30)
     except (OSError,ValueError,subprocess.SubprocessError):
-        raise Refused("clean-direct-child-not-proven") from None
-    if r.returncode==75:
-        raise Refused("provider-preflight-refused")
-    if r.returncode==76:
-        raise Refused("provider-image-unavailable")
-    need(r.returncode==0 and r.stdout==TERMINAL,"clean-direct-child-not-proven")
+        raise Refused("direct-launch-refused") from None
+    check_child_result(r)
     files,pins,sdk,digest,stamp=samples
     try:
         need(all(h.ordinary(p,256*1024**2,"toolchain-identity-drift")==pins[k] for k,p in files.items())
-             and h.sdk_checked(h.XCODE)==(sdk,digest,stamp),"apple-toolchain-not-exact")
+             and h.sdk_checked(h.XCODE)==(sdk,digest,stamp),"postlaunch-toolchain-not-exact")
     except h.Refused:
-        raise Refused("apple-toolchain-not-exact") from None
+        raise Refused("postlaunch-toolchain-not-exact") from None
     return {"status":"fixed-apple-provider-direct-same-process-no-build",
             "scope":"hosted-macos15-launcher-and-system-apple-curses-provider-only",
             "direct_mask":"0000000","toolchain_exact":True,
@@ -259,17 +291,17 @@ def main():
         return 0
     except Refused as err:
         reason=str(err)
-        if reason not in STATUS:
+        if reason not in PREFLIGHT_STATUS:
             reason="provider-preflight-refused"
         if a.direct_child is not None:
-            return {"provider-preflight-refused":75, "provider-image-unavailable":76}.get(reason,74)
+            return CHILD_EXIT.get(reason,CHILD_EXIT["provider-preflight-refused"])
         print(json.dumps({"status":reason},sort_keys=True))
         return 1
     except (OSError,ValueError,AttributeError,TypeError,RuntimeError,struct.error):
         if a.direct_child is None:
             print(json.dumps({"status":"provider-image-unavailable"},sort_keys=True))
             return 1
-        return 76
+        return CHILD_EXIT["provider-image-unavailable"]
 
 
 if __name__=="__main__":
