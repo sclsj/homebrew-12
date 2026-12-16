@@ -87,16 +87,20 @@ jobs:
             --lock locks/expansion-49789011838-sources.json --core "$core" --sources sources --output release-assets
           (cd release-assets && shasum -a 256 -c SHA256SUMS)
           brew trust homebrew/core
-          # xxHash has CMake as a test-only dependency. Provision it on the real
-          # hosted OS before switching to legacy Brew and fake bottle selection.
-          if ! brew list --versions cmake | grep -q '^cmake '; then
-            brew install homebrew/core/cmake
-          fi
-          brew list --versions cmake | tee evidence/cmake.txt | grep -q '^cmake '
-          "$(brew --prefix cmake)/bin/cmake" --version | head -1
+          # Legacy Brew checks for the exact CMake version in historical core.
+          # Prefetch that official Monterey test-only bottle, not a newer host keg.
+          cmake_sha=b69067a4226484a6a3c9624dadf324987004096b7f44f88bd9b69a09d8395641
+          git -C "$core" show "$HISTORICAL_CORE:Formula/c/cmake.rb" |
+            grep -F "arm64_monterey: \"$cmake_sha\"" >/dev/null
+          mkdir test-tools
+          cmake_bottle=test-tools/cmake--3.30.3.arm64_monterey.bottle.tar.gz
+          /usr/bin/curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' \
+            -H 'Authorization: Bearer QQ==' \
+            "https://ghcr.io/v2/homebrew/core/cmake/blobs/sha256:$cmake_sha" -o "$cmake_bottle"
+          printf '%s  %s\n' "$cmake_sha" "$cmake_bottle" | shasum -a 256 -c -
           git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
           test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$LEGACY_BREW"
-          for n in tree xxhash; do
+          for n in tree xxhash cmake; do
             if [ -d "/opt/homebrew/Cellar/$n" ]; then
               brew uninstall --ignore-dependencies --force "$n"
             fi
@@ -161,6 +165,14 @@ jobs:
                   raise SystemExit(f"Not installed from a bottle: {n}")
               if f'GET /{r["filename"]} HTTP/1.1" 200' not in http:
                   raise SystemExit(f"Missing exact bottle request: {n}")
+          PY
+          brew install "$PWD/test-tools/cmake--3.30.3.arm64_monterey.bottle.tar.gz"
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          receipt = Path("/opt/homebrew/Cellar/cmake/3.30.3/INSTALL_RECEIPT.json")
+          if json.loads(receipt.read_text()).get("poured_from_bottle") is not True:
+              raise SystemExit("CMake test tool did not pour from the pinned official bottle")
           PY
           brew test tree xxhash
           keg="$(brew --prefix xxhash)"
