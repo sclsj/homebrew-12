@@ -112,6 +112,40 @@
         "version": "1.19"
       }
     },
+    "closed-cohort-49823120324": {
+      "duktape": {
+        "dependencies": {},
+        "sha256": "ceb9e9ddf9902b5ab1aadd28520885c318f3509cb656b1583693c141f78ae2fa",
+        "version": "2.7.0"
+      },
+      "libfastjson": {
+        "dependencies": {},
+        "sha256": "2c6163683bb49ad673cde2eb755ad58dbb46142387df28bac89df9ea1dc7c5cf",
+        "version": "1.2609.0"
+      },
+      "tree-sitter": {
+        "dependencies": {},
+        "sha256": "a7ef9ba7abad77007daba0aa8bb354b3d3996964472f15d36963d74ff36ca9c4",
+        "version": "0.27.3"
+      }
+    },
+    "closed-cohort-49823137162": {
+      "ncompress": {
+        "dependencies": {},
+        "sha256": "b8064374212d85447c76fbf57e7d018be611663e69608b2c45801c8657e6c2bf",
+        "version": "5.0"
+      },
+      "nspr": {
+        "dependencies": {},
+        "sha256": "bb3eb2b78ba015aea29d3741e875c9ba7c7575b4394cdd79c0d0bfded37d6a3f",
+        "version": "4.41"
+      },
+      "onigmo": {
+        "dependencies": {},
+        "sha256": "ca480d364723c8aec31e484102d57dff6777806a678c428045763bde770a4bd5",
+        "version": "6.2.0"
+      }
+    },
     "leaf-batch-49789011838": {
       "tree": {
         "dependencies": {},
@@ -335,6 +369,36 @@
       "release_manifest_sha256": "a8d77cd6473ae0cb5955031bc1fb705f0ea367f4f9a1ad03885f35301cde60ae",
       "scope": "Fresh source cohort with ordinary legacy Brew pours and formula tests, exact corresponding source and notices, and independent verification of all 16 anonymous downloads. No native or full ABI claim.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49821017662",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49823120324",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "duktape",
+        "libfastjson",
+        "tree-sitter"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49823120324",
+      "release_manifest_sha256": "b34a1f534da112f80ce08becedd9d6bb15e8d4b16063652a3e4b5149a5080b2f",
+      "scope": "Isolated fresh build, ordinary legacy Brew bottle pours and tests, matching corresponding sources and licenses, and independent checksum verification of all 16 public assets. No native or full ABI claim.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49823861353",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49823137162",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "ncompress",
+        "nspr",
+        "onigmo"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49823137162",
+      "release_manifest_sha256": "90fcc215f956e8e08e28af17bf444763cb33ace9ee7f3e68e13f6b009035f255",
+      "scope": "Isolated fresh build, ordinary legacy Brew bottle pours and tests, matching corresponding sources and licenses, and independent checksum verification of all 16 public assets. No native or full ABI claim.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49823904887",
       "target": "arm64_monterey"
     }
   ],
