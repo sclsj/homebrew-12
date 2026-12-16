@@ -14,17 +14,51 @@ def ar_member(name,content,pad=b"\n"):
     h+=b"100644".ljust(8)+str(len(content)).encode().ljust(10)+b"\x60\n"
     return h+content+(pad if len(content)%2 else b"")
 
-def macho(cpu=ARM64,minimum=MIN_12,platform=1,build_command=True):
+def option(*args,count=None,after=b""):
+    raw=b"".join(x+b"\0" for x in args)+after
+    size=(12+len(raw)+7)&~7
+    return struct.pack("<III",0x2d,size,len(args) if count is None else count)+raw.ljust(size-12,b"\0")
+
+def macho(cpu=ARM64,minimum=MIN_12,platform=1,build_command=True,options=()):
     build=struct.pack("<6I",0x32,24,platform,minimum,0xf0000,0) if build_command else b""
+    build+=b"".join(options)
     names=b"\0_required\0_optional\0_tentative\0"
     symoff=32+len(build)+24
     syms=(struct.pack("<IBBHQ",1,1,0,0,0)+struct.pack("<IBBHQ",11,1,0,64,0)
           +struct.pack("<IBBHQ",21,1,0,0,18))
     symtab=struct.pack("<6I",2,24,symoff,3,symoff+len(syms),len(names))
-    return (struct.pack("<8I",0xfeedfacf,cpu,0,1,1+bool(build),len(build)+len(symtab),0,0)
+    return (struct.pack("<8I",0xfeedfacf,cpu,0,1,1+int(build_command)+len(options),len(build)+len(symtab),0,0)
             +build+symtab+syms+names)
 
 class ArchiveTest(unittest.TestCase):
+    def test_arm64_autolink_requests_do_not_imply_provider_resolution(self):
+        # The undefined names do not mention these libraries/frameworks.
+        data=AR+ar_member(b"autolink.o/",macho(options=(
+            option(b"-lfixture"),option(b"-needed-lsecondary"),
+            option(b"-framework",b"Foundation"),option(b"-needed_framework",b"CoreFoundation"))))
+        r=audit(data)
+        self.assertEqual((r["status"],r["member_screen"]),("unverified","partial"))
+        entry=r["screened"][0]
+        self.assertTrue(any("unresolved until final link" in reason for reason in entry["unverified_reasons"]))
+        self.assertEqual(entry["weak_undefined"],["_optional"])
+        self.assertEqual(entry["mandatory_undefined"],["_required"])
+        self.assertEqual(entry["autolink_requests"],[
+            {"kind":"library","name":"fixture","needed_flag":False},
+            {"kind":"library","name":"secondary","needed_flag":True},
+            {"kind":"framework","name":"Foundation","needed_flag":False},
+            {"kind":"framework","name":"CoreFoundation","needed_flag":True}])
+
+    def test_malformed_or_unknown_autolink_options_do_not_pass_member_screen(self):
+        for bad in (option(b"-lfixture",count=2),option(b"-lfixture",after=b"q")):
+            r=audit(AR+ar_member(b"autolink.o/",macho(options=(bad,))))
+            self.assertEqual((r["status"],r["member_screen"]),("fail","incompatible"))
+            self.assertIn("LC_LINKER_OPTION",r["failures"][0]["reason"])
+        unknown=option(b"-unmodeled-option")
+        r=audit(AR+ar_member(b"autolink.o/",macho(options=(option(b"-lfixture"),unknown))))
+        self.assertEqual((r["status"],r["member_screen"]),("unverified","partial"))
+        self.assertEqual(r["screened"][0]["autolink_requests"],
+                         [{"kind":"library","name":"fixture","needed_flag":False}])
+        self.assertNotIn("unmodeled-option",str(r))
     def test_arm64_object_screens_but_remains_unverified(self):
         r=audit(AR+ar_member(b"known.o/",macho()))
         self.assertEqual((r["status"],r["member_screen"]),("unverified","passed"))

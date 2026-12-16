@@ -147,6 +147,41 @@ def symbol(data,start):
     require(end>start,"unterminated or empty undefined-symbol name")
     return data[start:end].decode("utf-8",errors="surrogateescape")
 
+def linker_option(part):
+    """Decode a bounded single LC_LINKER_OPTION; never resolve a provider."""
+    if len(part)>4096:
+        raise Unsupported("object linker-option byte budget exceeded")
+    count,=read("<I",part,8)
+    if count>32:
+        raise Unsupported("object linker-option argument budget exceeded")
+    payload=bytes(part[12:])
+    args=[]
+    pos=0
+    for _ in range(count):
+        end=payload.find(b"\0",pos)
+        require(end>pos,"empty or unterminated LC_LINKER_OPTION argument")
+        args.append(payload[pos:end])
+        pos=end+1
+    require(len(payload)-pos<8 and not any(payload[pos:]),"invalid LC_LINKER_OPTION padding")
+    if len(args)==1:
+        for prefix,needed in ((b"-needed-l",True),(b"-l",False)):
+            if args[0].startswith(prefix):
+                name=args[0][len(prefix):]
+                break
+        else:
+            return None
+        kind="library"
+    elif len(args)==2 and args[0] in (b"-framework",b"-needed_framework"):
+        name=args[1]
+        needed=args[0]==b"-needed_framework"
+        kind="framework"
+    else:
+        return None
+    if not re.fullmatch(rb"[A-Za-z0-9_+][A-Za-z0-9_.+-]{0,254}",name):
+        return None
+    return {"kind":kind,"name":name.decode("ascii"),"needed_flag":needed}
+
+
 def object_screen(data):
     if bytes(data[:4]) in (b"BC\xc0\xde",b"\xde\xc0\x17\x0b"):
         raise Unsupported("LLVM bitcode has no final Mach-O deployment target or provider")
@@ -169,6 +204,7 @@ def object_screen(data):
     where=0
     targeting=[]
     symtab=None
+    autolink=[]
     for _ in range(n):
         cmd,size=read("<II",cmds,where)
         require(size>=8 and size%8==0,"invalid object load command size")
@@ -182,6 +218,10 @@ def object_screen(data):
             require(size==16,"invalid legacy LC_VERSION_MIN command size")
             version,_=read("<II",part,8)
             targeting.append((1 if cmd==0x24 else 0,version))
+        elif cmd==0x2d:  # LC_LINKER_OPTION
+            if len(autolink)>=256:
+                raise Unsupported("object linker-option command budget exceeded")
+            autolink.append(linker_option(part))
         elif cmd==0x2:
             require(size==24 and symtab is None,"invalid or duplicate LC_SYMTAB")
             symtab=read("<4I",part,8)
@@ -192,6 +232,10 @@ def object_screen(data):
         platform,minimum=targeting[0]
         require(platform==1 and 0<minimum<=MIN_12,"object platform or deployment target is incompatible with macOS 12.0")
     reasons=[] if targeting else ["object has no declared deployment target"]
+    if any(entry is not None for entry in autolink):
+        reasons.append("LC_LINKER_OPTION autolink requests are unresolved until final link")
+    if None in autolink:
+        reasons.append("one or more LC_LINKER_OPTION forms were not modeled")
     undefined={}
     if symtab is not None:
         loc,count,strings,size=symtab
@@ -215,6 +259,7 @@ def object_screen(data):
     else:
         reasons.append("object has no symbol table to inspect")
     return {"declared_target":targeting[0][1] if targeting else None,
+            "autolink_requests":[entry for entry in autolink if entry is not None],
             "mandatory_undefined":sorted(x for x,w in undefined.items() if not w),
             "weak_undefined":sorted(x for x,w in undefined.items() if w),
             "unverified_reasons":reasons}
@@ -302,7 +347,8 @@ def audit(data):
                                 x["unverified_reasons"] for x in screened) else "passed"),
             "screened":screened,"failures":failures,"unscreened":unverified,
             "limitation":"Only ordinary ARM64 objects are screened. Static objects do not identify "
-                         "final dylib providers; the resulting Mach-O imports still need verification."}
+                         "final dylib providers; autolink requests do not establish which members or providers "
+                         "are selected, and the resulting Mach-O imports still need verification."}
 
 
 def main():
