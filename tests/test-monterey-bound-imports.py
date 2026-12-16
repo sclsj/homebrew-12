@@ -1,5 +1,6 @@
 from pathlib import Path
 from runpy import run_path
+classic_image=run_path(str(Path(__file__).with_name('monterey-classic-fixtures.py')))["classic_image"]
 
 _b=run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-monterey-bound-imports.py"))
 bound_audit,edge_index,Unverified,hashlib,json,main=[_b[k] for k in ("bound_audit","edge_index","Unverified","hashlib","json","main")]
@@ -25,9 +26,8 @@ def root_fixture(search):
     for folder in search:
         cmds+=loadcmd(0x8000001c,folder,12)
     cmds+=struct.pack("<6I",0x32,24,1,0xc0000,0xf0000,0)
-    bind=b"\x11\x40_need\0\x70\0\x90\0"
-    cmds+=struct.pack("<12I",0x80000022,48,0,0,32+len(cmds)+48,len(bind),0,0,0,0,0,0)
-    return struct.pack("<8I",0xfeedfacf,0x0100000c,0,2,3+len(search),len(cmds),0x80,0)+cmds+bind
+    bind=b"\x11\x40_need\0\x51\x71\0\x90\0"
+    return classic_image(cmds,2+len(search),bind)
 
 def declare(root,search,first=True):
     image=root_fixture(search)

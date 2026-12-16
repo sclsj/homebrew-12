@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+from runpy import run_path
 spec = importlib.util.spec_from_file_location(
     'audit_module', Path(__file__).resolve().parents[1] / 'scripts/check-monterey-imports.py')
 audit_module = importlib.util.module_from_spec(spec)
@@ -8,6 +9,7 @@ ARM64 = audit_module.ARM64
 CHAIN = audit_module.CHAIN
 audit = audit_module.audit
 Unsupported = audit_module.Unsupported
+classic_image=run_path(str(Path(__file__).with_name('monterey-classic-fixtures.py')))["classic_image"]
 import struct
 import unittest
 
@@ -24,11 +26,11 @@ def image(stream=b"", fixups=b"", minos=0xc0000):
     if fixups:
         cmds+=lc(CHAIN,struct.pack("<II",32+len(cmds)+16,len(fixups)))
     else:
-        cmds+=lc(0x80000022,struct.pack("<10I",0,0,32+len(cmds)+48,len(stream),0,0,0,0,0,0))
-    return struct.pack("<8I",0xfeedfacf,ARM64,0,2,4,len(cmds),0x80,0)+cmds+stream+fixups
+        return classic_image(cmds,3,stream)
+    return struct.pack("<8I",0xfeedfacf,ARM64,0,2,4,len(cmds),0x80,0)+cmds+fixups
 
 def bind(symbol,ordinal=1,weak=False):
-    return bytes((0x10|ordinal,0x40|weak))+symbol.encode()+b"\0\x70\x00\x90\x00"
+    return bytes((0x10|ordinal,0x40|weak))+symbol.encode()+b"\0\x51\x71\x00\x90\x00"
 
 def chains(symbol,ord=1,weak=False):
     return struct.pack("<9I",0,28,32,36,1,1,0,0,ord|(weak<<8))+symbol.encode()+b"\0"
@@ -79,6 +81,62 @@ class ImportsTest(unittest.TestCase):
         d=db()
         del d["providers"]["/usr/lib/libPilot.dylib"]
         self.assertEqual(audit(image(bind("_old",weak=True)),d)["status"],"unverified")
+
+
+class ClassicPointerStructureTest(unittest.TestCase):
+    def mapped(self, bind=b"", lazy=b"", **kwargs):
+        return classic_image(library("/usr/lib/libPilot.dylib")+lc(0x32,struct.pack("<4I",1,0xc0000,0xf0000,0)),
+                             2,bind,lazy,**kwargs)
+
+    def test_ordinary_and_lazy_prove_real_pointer_destinations(self):
+        regular=b"\x11\x40_old\0\x51\x71\x08\x90\0"
+        lazy1=b"\x11\x40_old\0\x71\x10\x90\0"
+        r=audit(self.mapped(regular,lazy1),db())
+        self.assertEqual((r["status"],r["missing_mandatory"]),("pass_import_slice",[]))
+        self.assertEqual(audit(self.mapped(lazy=lazy1+lazy1.replace(b"\x71\x10",b"\x71\x18")+b"\0\0"),db())["status"],"pass_import_slice")
+
+    def test_requires_ordinal_type_and_writable_data_before_linkedit(self):
+        good=b"\x11\x40_old\0\x51\x71\x00\x90\0"
+        for wrong,msg in ((good[1:],"incomplete classic bind state"),
+                          (good.replace(b"\x51",b""),"incomplete classic bind state"),
+                          (good.replace(b"\x71",b"\x72"),"does not precede"),
+                          (good.replace(b"\x71",b"\x70"),"nonwritable or non-data")):
+            with self.assertRaisesRegex(ValueError,msg):
+                audit(self.mapped(wrong),db())
+        with self.assertRaisesRegex(ValueError,"nonwritable"):
+            audit(self.mapped(good,data_prot=1),db())
+
+    def test_actual_pointer_slots_and_linkedit_mapping_are_bounded(self):
+        # Offset 16 does not contain an eight-byte pointer in a 16-byte data segment.
+        with self.assertRaisesRegex(ValueError,"exceeds segment VM bounds"):
+            audit(self.mapped(b"\x11\x40_old\0\x51\x71\x10\x90\0",data_size=16),db())
+        # Three repeated pointers at offsets 0, 16, 32 exceed a 32-byte segment.
+        repeat=b"\x11\x40_old\0\x51\x71\0\xc0\x03\x08\0"
+        with self.assertRaisesRegex(ValueError,"exceeds segment VM bounds"):
+            audit(self.mapped(repeat,data_size=32),db())
+        self.assertEqual(audit(self.mapped(repeat,data_size=40),db())["status"],"pass_import_slice")
+        for kw,msg in (({"bind_off":4096},"outside __LINKEDIT"),
+                       ({"alias_segments":True},"overlapping classic bind segment")):
+            with self.assertRaisesRegex(ValueError,msg):
+                audit(self.mapped(bind("_old"),**kw),db())
+
+    def test_lazy_records_do_not_inherit_state_and_other_encoding_stays_unverified(self):
+        lazy=b"\x11\x40_old\0\x71\0\x90\0"
+        with self.assertRaisesRegex(ValueError,"incomplete classic bind state"):
+            audit(self.mapped(lazy=lazy+b"\x71\x08\x90\0"),db())
+        unsupported=b"\x11\x40_old\0\x71\0\xb0\0"
+        r=audit(self.mapped(lazy=unsupported),db())
+        self.assertEqual(r["status"],"unverified")
+        self.assertIn("unsupported lazy bind opcode",str(r["unverified_reasons"]))
+
+    def test_missing_mappings_never_pass_even_with_known_import(self):
+        cmds=library("/usr/lib/libPilot.dylib")+lc(0x32,struct.pack("<4I",1,0xc0000,0xf0000,0))
+        stream=bind("_old")
+        cmds+=lc(0x80000022,struct.pack("<10I",0,0,32+len(cmds)+48,len(stream),0,0,0,0,0,0))
+        ill=struct.pack("<8I",0xfeedfacf,ARM64,0,2,3,len(cmds),0x80,0)+cmds+stream
+        r=audit(ill,db())
+        self.assertEqual(r["status"],"unverified")
+        self.assertIn("__LINKEDIT",str(r["unverified_reasons"]))
 
 decode_export_trie = audit_module.decode_export_trie
 

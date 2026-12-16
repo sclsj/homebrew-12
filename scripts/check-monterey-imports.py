@@ -46,56 +46,148 @@ def leb(data,p,signed=False):
             return val,p
     raise ValueError("unterminated bind LEB128")
 
-def bindings(s,lazy=False):
+def bindings(s,lazy=False,segments=None,linkedit_index=None):
+    """Read ordinary ARM64 pointer bind rows; optionally bind actual VM destinations.
+
+    Classic dyld maintains an explicit ordinal, type and segment state. For
+    repeated operations the row is identical for every target; use arithmetic
+    to check the final slot instead of allocating an attacker-controlled list.
+    Loader-time value, lazy dispatch, rebases and text fixups are not certified.
+    """
+    if len(s)>16*1024*1024:
+        raise Unsupported("classic bind stream exceeds byte budget")
     p=0
-    ordinal=0
+    ordinal=None
     symbol=None
+    segment=None
+    offset=0
+    kind=1 if lazy else None
     weak=False
-    have_segment=False
-    ended=False
+    record_binds=0
+    record_dirty=False
+    total=0
+    ended=not s
+    max_u64=(1<<64)-1
     while p<len(s):
         code=s[p]
         p+=1
-        op,imm=code&240,code&15
+        op,imm=code&0xf0,code&0x0f
         ended=op==0
         if op==0:
             require(imm==0,"invalid bind DONE")
             if lazy:
-                ordinal,symbol,weak,have_segment=0,None,False,False
+                require(not record_dirty or record_binds==1,"lazy bind record does not bind exactly one pointer")
+                ordinal,symbol,segment,offset,kind,weak=None,None,None,0,1,False
+                record_binds,record_dirty=0,False
                 continue
             require(not any(s[p:]),"nonpadding bytes after bind DONE")
             break
+        record_dirty=True
+        if lazy and op not in (0x10,0x20,0x30,0x40,0x60,0x70,0x90):
+            raise Unsupported(f"unsupported lazy bind opcode {op:#x}")
         if op==0x10:
             ordinal=imm
         elif op==0x20:
+            require(imm==0,"reserved classic dylib ordinal opcode bits")
             ordinal,p=leb(s,p)
+            require(ordinal<1<<31,"classic dylib ordinal exceeds signed range")
         elif op==0x30:
             ordinal=imm-16 if imm else 0
+            require(ordinal>=-3,"invalid classic special dylib ordinal")
         elif op==0x40:
             require(imm in (0,1),"unsupported bind symbol flags")
             weak=bool(imm&1)
             symbol,p=cstr(s,p)
         elif op==0x50:
             require(imm in (1,2,3),"invalid bind type")
+            kind=imm
         elif op==0x60:
+            require(imm==0,"reserved classic bind addend opcode bits")
             _,p=leb(s,p,True)
-        elif op in (0x70,0x80):
-            _,p=leb(s,p)
-            if op==0x70:
-                have_segment=True
+        elif op==0x70:
+            segment=imm
+            offset,p=leb(s,p)
+        elif op==0x80:
+            require(imm==0 and segment is not None,"invalid classic bind offset advance")
+            delta,p=leb(s,p)
+            require(delta<=max_u64-offset,"classic bind offset arithmetic overflows")
+            offset+=delta
         elif op in (0x90,0xa0,0xb0,0xc0):
-            require(symbol is not None and have_segment,"incomplete bind state")
+            require(op==0xb0 or imm==0,"reserved classic bind operation bits")
+            require(symbol is not None and ordinal is not None and segment is not None and kind is not None,
+                    "incomplete classic bind state (symbol, ordinal, segment and type required)")
+            if kind!=1:
+                raise Unsupported("classic text-relocation binding not audited")
+            count,skip=1,0
             if op==0xc0:
                 count,p=leb(s,p)
-                _,p=leb(s,p)
+                skip,p=leb(s,p)
                 require(count>0,"empty repeat bind")
             elif op==0xa0:
-                _,p=leb(s,p)
+                skip,p=leb(s,p)
+            elif op==0xb0:
+                skip=imm*8
+            if count>1_000_000-total:
+                raise Unsupported("classic bind target count exceeds budget")
+            stride=8+skip
+            require(count*stride<=max_u64-offset,"classic bind offset arithmetic overflows")
+            last=offset+(count-1)*stride
+            if segments is not None:
+                require(segment<len(segments) and segment<linkedit_index,
+                        "classic bind segment does not precede __LINKEDIT")
+                name,vm_size,initprot=segments[segment]
+                require(name not in (b"__PAGEZERO",b"__TEXT") and initprot&2,
+                        "classic pointer bind in nonwritable or non-data segment")
+                if initprot&4 or offset%8 or (count>1 and stride%8):
+                    raise Unsupported("unaligned or executable classic pointer targets not audited")
+                require(last<=vm_size and 8<=vm_size-last,"classic bind pointer exceeds segment VM bounds")
+            if lazy:
+                require(record_binds==0,"multiple classic lazy binds in one record")
+                record_binds+=1
+            total+=count
             yield ordinal,symbol,weak
+            offset+=count*stride
         else:
             raise Unsupported(f"unsupported bind opcode {op:#x}")
-    if s and not ended:
-        raise ValueError("missing bind DONE")
+    require(ended,"missing bind DONE")
+
+
+def classic_bind_layout(data,block,n,active):
+    """Recover exact indexed ARM64 segments and contain bind streams in __LINKEDIT."""
+    segments=[]
+    mapped_vm=[]
+    mapped_file=[]
+    linkedit=[]
+    p=0
+    for _ in range(n):
+        cmd,length=fields("<II",block,p)
+        b=take(block,p,length)
+        p+=length
+        if cmd!=0x19:
+            continue
+        name,va,vs,fo,fs,_,initprot,nsects,_=fields("<16s4Q4I",b,8)
+        require(length==72+nsects*80 and va+vs<=1<<64 and fs<=vs and fo+fs<=len(data),
+                "invalid classic bind segment mapping")
+        if len(segments)>=1024:
+            raise Unsupported("classic segment count exceeds audit budget")
+        name=name.rstrip(b"\0")
+        if name==b"__LINKEDIT":
+            linkedit.append((len(segments),fo,fs))
+        segments.append((name,vs,initprot))
+        if vs:
+            mapped_vm.append((va,va+vs))
+        if fs:
+            mapped_file.append((fo,fo+fs))
+    if len(linkedit)!=1:
+        raise Unsupported("unambiguous __LINKEDIT unavailable for classic bind targets")
+    for spans in (sorted(mapped_vm),sorted(mapped_file)):
+        require(all(x[1]<=y[0] for x,y in zip(spans,spans[1:])),"overlapping classic bind segment mappings")
+    i,lo,size=linkedit[0]
+    spans=sorted((off,off+length) for off,length in active if length)
+    require(all(lo<=a<b<=lo+size for a,b in spans),"classic bind stream outside __LINKEDIT")
+    require(all(x[1]<=y[0] for x,y in zip(spans,spans[1:])),"overlapping classic bind streams")
+    return segments,i
+
 
 def chained_imports(payload):
     version,starts,it,st,n,fmt,sfmt=fields("<7I",payload)
@@ -138,6 +230,7 @@ def parse(data):
     versions=[]
     encodings=set()
     incomplete=[]
+    classic=None
     for _ in range(n):
         cmd,length=fields("<II",block,p)
         require(length>=8 and length%8==0,"invalid load command size")
@@ -157,19 +250,8 @@ def parse(data):
         elif cmd in DYLD_INFO:
             require("classic" not in encodings,"duplicate classic dyld info")
             encodings.add("classic")
-            _,_,bo,bs,wo,ws,lo,ls,_,_=fields("<10I",b,8)
-            if ws:
-                take(data,wo,ws)
-                try:
-                    weak_report=weak_bind_structure_image(data)
-                except Unsupported as exc:
-                    incomplete.append(str(exc))
-                else:
-                    incomplete.append("weak-bind stream structure checked; runtime coalescing not verified")
-                    incomplete.extend(weak_report["unverified_reasons"])
-            for off,length,lazy in ((bo,bs,False),(lo,ls,True)):
-                if length:
-                    imports.extend(bindings(take(data,off,length),lazy))
+            require(length==48,"invalid classic dyld info size")
+            classic=fields("<10I",b,8)
         elif cmd==CHAIN:
             require("chained" not in encodings,"duplicate chained fixup command")
             encodings.add("chained")
@@ -187,6 +269,29 @@ def parse(data):
     require(p==len(block),"trailing unread load commands")
     require(len(versions)==1 and versions[0][0]==1 and 0<versions[0][1]<=MAC12,
             "missing/ambiguous macOS target or deployment target above 12.0")
+    if classic is not None:
+        _,_,bo,bs,wo,ws,lo,ls,_,_=classic
+        segments,linkedit_index=None,None
+        if bs or ls:
+            try:
+                segments,linkedit_index=classic_bind_layout(data,block,n,((bo,bs),(wo,ws),(lo,ls)))
+            except Unsupported as exc:
+                incomplete.append(str(exc))
+        if ws:
+            take(data,wo,ws)
+            try:
+                weak_report=weak_bind_structure_image(data)
+            except Unsupported as exc:
+                incomplete.append(str(exc))
+            else:
+                incomplete.append("weak-bind stream structure checked; runtime coalescing not verified")
+                incomplete.extend(weak_report["unverified_reasons"])
+        for off,length,lazy in ((bo,bs,False),(lo,ls,True)):
+            if length:
+                try:
+                    imports.extend(list(bindings(take(data,off,length),lazy,segments,linkedit_index)))
+                except Unsupported as exc:
+                    incomplete.append(str(exc))
     if not encodings:
         incomplete.append("no classic/chained import encoding")
     if len(encodings)>1:

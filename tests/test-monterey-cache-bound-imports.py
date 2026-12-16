@@ -2,6 +2,7 @@ from pathlib import Path
 from runpy import run_path
 
 HERE=Path(__file__).resolve().parent
+classic_image=run_path(str(HERE / 'monterey-classic-fixtures.py'))["classic_image"]
 _b=run_path(str(HERE.parent / "scripts/check-monterey-bound-imports.py"))
 bound_audit,identities=[_b[k] for k in ("bound_audit","identities")]
 _c=run_path(str(HERE / "test-monterey-cache-exports.py"))
@@ -20,9 +21,8 @@ def cache_import_root(name, rpaths=()):
     cmds=path_command(0xc,name,24)
     cmds+=b"".join(path_command(0x8000001c,folder,12) for folder in rpaths)
     cmds+=struct.pack("<6I",0x32,24,1,0xc0000,0xf0000,0)
-    bind=b"\x11\x40_entry\0\x70\0\x90\0"
-    cmds+=struct.pack("<12I",0x80000022,48,0,0,32+len(cmds)+48,len(bind),0,0,0,0,0,0)
-    return struct.pack("<8I",0xfeedfacf,0x0100000c,0,2,3+len(rpaths),len(cmds),0x80,0)+cmds+bind
+    bind=b"\x11\x40_entry\0\x51\x71\0\x90\0"
+    return classic_image(cmds,2+len(rpaths),bind)
 
 def cache_bound_fixture(*,raw=IMAGE,rpaths=(),split=True):
     lock,buffers=cache_fixture(split=split)
