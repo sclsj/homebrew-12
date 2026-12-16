@@ -56,7 +56,15 @@ class Stage(Enum):
     BEFORE_SNAPSHOT="private-before-snapshot"
     CACHE="exact-cache-snapshot"
     KEG="installed-keg-layout"
-    PUBLIC="installed-immutable-files"
+    PUBLIC_READ="installed-public-cacert-file-read"
+    PUBLIC_DIGEST="installed-public-cacert-archive-bytes"
+    PUBLIC_MODE="installed-public-cacert-executable-mode"
+    POST_READ="installed-post-install-script-file-read"
+    POST_DIGEST="installed-post-install-script-archive-bytes"
+    POST_MODE="installed-post-install-script-executable-mode"
+    EMBEDDED_READ="installed-embedded-recipe-file-read"
+    EMBEDDED_DIGEST="installed-embedded-recipe-archive-bytes"
+    EMBEDDED_MODE="installed-embedded-recipe-executable-mode"
     SBOM="installed-sbom-profile"
     RECEIPT_STRUCTURE="receipt-file-or-structure"
     RECEIPT_MODE="receipt-file-mode"
@@ -290,14 +298,26 @@ def canonical_tree(root,paths):
     need(observed==paths,"unexpected-tree-shape")
 
 
+def inspect_immutable_files(keg):
+    # First original failing predicate, never print file data, digests, or mode.
+    for rel,(read_stage,digest_stage,mode_stage) in (
+        (PUBLIC,(Stage.PUBLIC_READ,Stage.PUBLIC_DIGEST,Stage.PUBLIC_MODE)),
+        (POST,(Stage.POST_READ,Stage.POST_DIGEST,Stage.POST_MODE)),
+        (EMBEDDED,(Stage.EMBEDDED_READ,Stage.EMBEDDED_DIGEST,Stage.EMBEDDED_MODE)),
+    ):
+        with diagnose(read_stage):
+            b,s=read(keg/rel)
+        with diagnose(digest_stage):
+            need(sha(b)==FILES[rel],"installed-public-file-changed")
+        with diagnose(mode_stage):
+            need((s.st_mode&0o7111)==(0o111 if rel==POST else 0),"installed-public-file-changed")
+
+
 def inspect_pour(prefix,brew_before,work):
     keg=prefix/KEG
     with diagnose(Stage.KEG):
         canonical_tree(keg,set(FILES)|{RECEIPT})
-    with diagnose(Stage.PUBLIC):
-        for rel in (PUBLIC,POST,EMBEDDED):
-            b,s=read(keg/rel)
-            need(sha(b)==FILES[rel] and (s.st_mode&0o7111)==(0o111 if rel==POST else 0),"installed-public-file-changed")
+    inspect_immutable_files(keg)
     # Brew may regenerate SBOM metadata on pour. Its original share-only content
     # is authenticated in the archive; the installed metadata is not a trust input.
     with diagnose(Stage.SBOM):

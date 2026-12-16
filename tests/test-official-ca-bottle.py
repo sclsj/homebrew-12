@@ -89,6 +89,37 @@ class OfficialCAQualificationTest(unittest.TestCase):
                 operation(prefix,{"system_keychain_stats":[[1]]},Path("/synthetic"))
             self.assertIs(cm.exception.stage,stage.SYSTEM)
 
+    def test_each_immutable_file_byte_mode_and_read_class_is_distinct(self):
+        op=M["inspect_immutable_files"]
+        stage=M["Stage"]
+        root=Path("/private/virtual")
+        categories=(
+            (M["PUBLIC"],stage.PUBLIC_READ,stage.PUBLIC_DIGEST,stage.PUBLIC_MODE),
+            (M["POST"],stage.POST_READ,stage.POST_DIGEST,stage.POST_MODE),
+            (M["EMBEDDED"],stage.EMBEDDED_READ,stage.EMBEDDED_DIGEST,stage.EMBEDDED_MODE),
+        )
+        files={cat[0]:b"expected:"+cat[0].encode() for cat in categories}
+        fault=None
+        def read(p):
+            rel=p.relative_to(root).as_posix()
+            mode=0o755 if rel==M["POST"] else 0o644
+            data=files[rel]
+            if fault==(rel,1):
+                raise OSError("not for public output")
+            if fault==(rel,2):
+                data+=b"changed"
+            if fault==(rel,3):
+                mode^=0o100
+            return data, SimpleNamespace(st_mode=mode)
+        with patch.dict(op.__globals__,{"read":read,"FILES":{n:M["sha"](d) for n,d in files.items()}}):
+            op(root)
+            for rel,*checks in categories:
+                for kind,wanted in enumerate(checks,1):
+                    fault=(rel,kind)
+                    with self.assertRaises(M["StageFailure"]) as cm:
+                        op(root)
+                    self.assertIs(cm.exception.stage,wanted)
+
     def test_annotation_discards_exception_and_unrecognized_values(self):
         out=io.StringIO()
         with self.assertRaises(M["StageFailure"]) as cm:
