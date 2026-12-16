@@ -1,35 +1,23 @@
 {
   "schema": 1,
-  "run_id": 49894128005,
+  "run_id": 49894207628,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17044172485,
+    "id": 17044885040,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "d33428c95657d49e242dad5b5fb8d184d45b804f4cf1fbe4aa128b5348b9e62f",
+    "sha256": "4f522c78be3b153da9c86cc74b88b36b3a24c126460b68a786a72faabc181301",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "darkhttpd": {
-      "version": "1.17",
-      "url": "https://github.com/emikulic/darkhttpd/archive/refs/tags/v1.17.tar.gz",
-      "sha256": "4fee9927e2d8bb0a302f0dd62f9ff1e075748fa9f5162c9481a7a58b41462b56",
-      "recipe": "Formula/d/darkhttpd.rb",
+    "luajit-openresty": {
+      "version": "2.1-20261117",
+      "url": "https://github.com/openresty/luajit2/archive/refs/tags/v2.1-20261117.tar.gz",
+      "sha256": "dcc413a1bef46447cbd9172a38c02618c2bb9cb6b193c91d28ae197a347b693c",
+      "recipe": "Formula/l/luajit-openresty.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "darkhttpd-1-LICENSE.txt": "darkhttpd-1.17/COPYING",
-        "darkhttpd-2-LICENSE.txt": "darkhttpd-1.17/README.md"
-      }
-    },
-    "empty": {
-      "version": "0.6.23d",
-      "url": "https://downloads.sourceforge.net/project/empty/empty/empty-0.6.23d/empty-0.6.23d.tgz",
-      "sha256": "9ad495d52b942e3fd858643536d8d12e282568214300954d4518d8c22b893585",
-      "recipe": "Formula/e/empty.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "empty-1-LICENSE.txt": "empty-0.6.23d/COPYRIGHT",
-        "empty-2-LICENSE.txt": "empty-0.6.23d/README.txt",
-        "empty-3-LICENSE.txt": "empty-0.6.23d/examples/README.txt"
+        "luajit-openresty-1-LICENSE.txt": "luajit2-2.1-20261117/COPYRIGHT",
+        "luajit-openresty-2-LICENSE.txt": "luajit2-2.1-20261117/README"
       }
     }
   }
