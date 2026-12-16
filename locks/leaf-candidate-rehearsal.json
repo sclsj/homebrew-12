@@ -1,53 +1,42 @@
 {
   "schema": 1,
-  "run_id": 49841044571,
+  "run_id": 49844675159,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17018274380,
+    "id": 17020659424,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "a37f142c0060ed6b6e2d9b513d91997e8562ef5ad4fa8d3b1482fc6e8ff90b80",
+    "sha256": "ab2aaefff049b5c47f99005d2fc43d8c8d2e9a07c47d92fbc6799c6043ab78b2",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "abduco": {
-      "version": "0.6",
-      "url": "https://github.com/martanne/abduco/releases/download/v0.6/abduco-0.6.tar.gz",
-      "sha256": "c90909e13fa95770b5afc3b59f311b3d3d2fdfae23f9569fa4f96a3e192a35f4",
-      "recipe": "Formula/a/abduco.rb",
+    "cabextract": {
+      "version": "1.12",
+      "url": "https://www.cabextract.org.uk/cabextract-1.12.tar.gz",
+      "sha256": "8f39ad5f9c076b9c62c67dea4f8649e75dcc16899a2d8122ca32ba68262cb713",
+      "recipe": "Formula/c/cabextract.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "abduco-1-LICENSE.txt": "abduco-0.6/LICENSE"
+        "cabextract-1-LICENSE.txt": "cabextract-1.12/COPYING"
       }
     },
-    "fzy": {
-      "version": "1.1",
-      "url": "https://github.com/jhawthorn/fzy/archive/refs/tags/1.1.tar.gz",
-      "sha256": "93d300d9c6c7063b2c6bda4e08a9704a029ec33f609718cd95443d1a890aff4e",
-      "recipe": "Formula/f/fzy.rb",
-      "source_extension": "tar.gz",
+    "discount": {
+      "version": "3.0.2.0",
+      "url": "https://www.pell.portland.or.us/~orc/Code/discount/discount-3.0.2.0.tar.bz2",
+      "sha256": "4747d9e745c2bb6fc0f2cf24ebf27d8f5cc61d08c01fafa54db419b604f1b674",
+      "recipe": "Formula/d/discount.rb",
+      "source_extension": "tar.bz2",
       "notices": {
-        "fzy-1-LICENSE.txt": "fzy-1.1/LICENSE",
-        "fzy-2-LICENSE.txt": "fzy-1.1/deps/theft/LICENSE"
+        "discount-1-LICENSE.txt": "discount-3.0.2.0/COPYRIGHT"
       }
     },
-    "libspnav": {
-      "version": "1.2",
-      "url": "https://github.com/FreeSpacenav/libspnav/releases/download/v1.2/libspnav-1.2.tar.gz",
-      "sha256": "093747e7e03b232e08ff77f1ad7f48552c06ac5236316a5012db4269951c39db",
-      "recipe": "Formula/lib/libspnav.rb",
+    "dpic": {
+      "version": "2025.08.01",
+      "url": "https://ece.uwaterloo.ca/~aplevich/dpic/dpic-2025.08.01.tar.gz",
+      "sha256": "0f38f5c1e91518826cb2c6e95624b390d1808efadc0402f83911512f0ce726c3",
+      "recipe": "Formula/d/dpic.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "libspnav-1-LICENSE.txt": "libspnav-1.2/LICENSE"
-      }
-    },
-    "libxmp-lite": {
-      "version": "4.7.4",
-      "url": "https://downloads.sourceforge.net/project/xmp/libxmp/4.7.4/libxmp-lite-4.7.4.tar.gz",
-      "sha256": "d4b6108b6e8c7ecc106403bc4bab28fb46686867a7b5247567371ad557634c12",
-      "recipe": "Formula/lib/libxmp-lite.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "libxmp-lite-1-LICENSE.txt": "libxmp-lite-4.7.4/README"
+        "dpic-1-LICENSE.txt": "dpic-2025.08.01/Copyright.txt"
       }
     }
   }
