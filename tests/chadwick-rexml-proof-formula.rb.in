@@ -1,0 +1,41 @@
+class ChadwickRexmlProbe < Formula
+  desc "Synthetic local proof of the stock Brew formula-test XML provider"
+  homepage "https://brew.sh/"
+  url "file://@ARCHIVE@"
+  sha256 "@SOURCE_SHA@"
+  license "MIT"
+  deny_network_access!
+
+  def install
+    prefix.install "fixture.txt"
+  end
+
+  test do
+    # This loads exactly as Chadwick does: no Bundler, gem activation, require
+    # path overrides, or fallback. In particular the system gem is not enough.
+    require "rexml/document"
+    require "digest"
+    vendor = "/opt/homebrew/Library/Homebrew/vendor/bundle/ruby/#{RbConfig::CONFIG.fetch("ruby_version")}"
+    root = "#{vendor}/gems/rexml-3.4.4"
+    feature = "#{root}/lib/rexml/document.rb"
+    archive = "#{vendor}/cache/rexml-3.4.4.gem"
+    spec = Gem.loaded_specs.fetch("rexml")
+    assert_equal "3.4.4", spec.version.to_s
+    refute spec.default_gem?
+    assert_equal root, spec.full_gem_path
+    assert_equal feature, File.realpath(feature)
+    assert_equal archive, File.realpath(archive)
+    assert_equal [feature], $LOADED_FEATURES.grep(%r{(?:\A|/)rexml/document\.rb\z}).map { |path| File.realpath(path) }
+    assert_equal "19e0a2c3425dfbf2d4fc1189747bdb2f849b6c5e74180401b15734bc97b5d142",
+                 Digest::SHA256.file(archive).hexdigest
+    assert_equal "@DOCUMENT_SHA@", Digest::SHA256.file(feature).hexdigest
+
+    xml = '<game id="probe"><linescore away_runs="1"/><players><player fname="Ada"/></players></game>'
+    doc = REXML::Document.new(xml)
+    assert_equal "probe", doc.root.attributes["id"]
+    assert_equal "1", doc.root.elements["linescore"].attributes["away_runs"]
+    assert_equal "Ada", doc.root.elements["players/player"].attributes["fname"]
+    assert_equal "synthetic-Ruby-XML-provider-fixture\n", (prefix/"fixture.txt").read
+    puts "CHADWICK_REXML_MANAGED_PACKAGE_AND_XML_TEST_CHILD_OK"
+  end
+end
