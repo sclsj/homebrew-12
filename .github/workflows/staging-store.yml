@@ -93,6 +93,10 @@ jobs:
     needs: stage
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # GitHub requires push access to read draft releases. Keep this job
+    # limited to GET requests, with no publication or asset mutation.
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_ID: ${{ needs.stage.outputs.release_id }}
