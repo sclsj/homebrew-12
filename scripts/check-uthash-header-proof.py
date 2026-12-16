@@ -14,6 +14,7 @@ import tarfile
 CORE = "885d32ab960dcf1c09ebfef14d3d0b149bb2b8f6"
 BREW = "b8443ca5951c6e793802490f83ebfab3c45aa338"
 RECIPE = "9e35523977d47775cfd3ca422eaa361f3f9c4a7d9c2289a03134bcd2d486dbd0"
+EMBEDDED_RECIPE = "13f7ab1372c57880b6f0dc88cde975651295bd911fdd6009fa70232dacd806b0"
 SOURCE = "e10382ab75518bad8319eb922ad04f907cb20cccb451a3aa980c9d005e661acc"
 SOURCE_URL = "https://github.com/troydhanson/uthash/archive/refs/tags/v2.3.0.tar.gz"
 SOURCE_COMMIT = "e493aa90a2833b4655927598f169c31cfcdf7861"
@@ -93,7 +94,7 @@ def observe(name, mode, data, poured):
     if name in PAYLOAD:
         need(digest == PAYLOAD[name][1], f"source-content mismatch: {name}")
     elif name == ".brew/uthash.rb":
-        need(digest == RECIPE, "embedded recipe differs from original")
+        need(digest == EMBEDDED_RECIPE, "embedded recipe differs from exact Brew-normalized original")
     elif name == "sbom.spdx.json":
         sbom = load_json(data)
         need(sbom["SPDXID"] == "SPDXRef-DOCUMENT" and sbom["spdxVersion"] == "SPDX-2.3"
@@ -126,6 +127,9 @@ def source_records(archive, recipe, info):
     r = regular(recipe)
     s = regular(archive)
     need(sha(r) == RECIPE, "wrong original formula SHA-256")
+    embedded, replacements = re.subn(rb"  bottle do.+?end\n\n?", b"", r, flags=re.S)
+    need(replacements == 1 and sha(embedded) == EMBEDDED_RECIPE,
+         "wrong embedded recipe for this exact Brew bottle-block removal")
     need(len(s) == 191291 and sha(s) == SOURCE, "wrong upstream archive size/digest")
     doc = load_json(regular(info))
     need(isinstance(doc, dict) and set(doc) == {"formulae", "casks"} and doc["casks"] == []
@@ -147,7 +151,7 @@ def source_records(archive, recipe, info):
         entries[member.name] = {"size": len(data), "sha256": sha(data)}
     need(set(entries) == set(src), "source lacks a reviewed file")
     return {"formula": "homebrew/core/uthash", "version": "2.3.0", "tap_git_revision": CORE,
-            "brew_git_revision": BREW, "recipe_sha256": RECIPE, "license": "BSD-1-Clause",
+            "brew_git_revision": BREW, "recipe_sha256": RECIPE, "embedded_recipe_sha256": EMBEDDED_RECIPE, "license": "BSD-1-Clause",
             "source_url": SOURCE_URL, "source_commit": SOURCE_COMMIT, "source_sha256": SOURCE,
             "source_size": len(s), "source_members": entries}
 

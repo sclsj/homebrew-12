@@ -56,7 +56,7 @@ class Audit(unittest.TestCase):
         if mutate:
             mutate(meta["uthash"]["bottle"])
         with patch.object(proof, "regular", lambda p: archive if p == ARCHIVE else json.dumps(meta).encode()), \
-             patch.object(proof, "PAYLOAD", SOURCE_MAP), patch.object(proof, "RECIPE", proof.sha(RECIPE)):
+             patch.object(proof, "PAYLOAD", SOURCE_MAP), patch.object(proof, "EMBEDDED_RECIPE", proof.sha(RECIPE)):
             return proof.bottle_records(ARCHIVE, METADATA)
 
     def test_positive(self):
@@ -119,7 +119,7 @@ class Audit(unittest.TestCase):
 
     def test_installed_tree_refused_escaping_or_extra_entries(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(proof, "PAYLOAD", SOURCE_MAP), \
-             patch.object(proof, "RECIPE", proof.sha(RECIPE)):
+             patch.object(proof, "EMBEDDED_RECIPE", proof.sha(RECIPE)):
             root = Path(tmp).resolve()
             for name, content in BASE.items():
                 if name == "sbom.spdx.json":
