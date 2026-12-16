@@ -1,0 +1,50 @@
+name: Roll exact prior archive inventory, read only
+on:
+  push:
+    branches: [dot/roll-exact-archive-inventory-preflight]
+    paths: [locks/roll-exact-archive-inventory-preflight.once]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inventory:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/roll-exact-archive-inventory-preflight' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify one exact activation marker
+        shell: bash
+        env:
+          MARKER_PARENT: ${{ github.event.before }}
+        run: |
+          set +e
+          /bin/bash --noprofile --norc -Eeuo pipefail <<'ROLL_GATE' >/dev/null 2>&1
+          umask 077
+          test "$GITHUB_ACTIONS:$RUNNER_ENVIRONMENT:$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_REF:$GITHUB_RUN_ATTEMPT" = \
+            'true:github-hosted:sclsj/homebrew-12:push:refs/heads/dot/roll-exact-archive-inventory-preflight:1'
+          [[ "$MARKER_PARENT" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(/usr/bin/git --no-replace-objects rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $MARKER_PARENT"
+          marker=locks/roll-exact-archive-inventory-preflight.once
+          test "$(/usr/bin/git --no-replace-objects diff --no-ext-diff --no-textconv --name-status "$MARKER_PARENT" HEAD)" = "A"$'\t'"$marker"
+          entry="$(/usr/bin/git --no-replace-objects ls-tree HEAD -- "$marker")"
+          [[ "$entry" == '100644 blob '*$'\t'"$marker" ]]
+          test -f "$marker" && test ! -L "$marker"
+          printf '%s  %s\n' '0205d934f5771d11a8fb1e4a9bf616f1f4fda2f404540b725e90f9764c57c41b' "$marker" | /usr/bin/sha256sum -c -
+          printf '%s\n' \
+            '5385a8de50e26267c2f84080fec994e2923de7099ef0fe7ef3148b3ecfcf159a  scripts/verify-roll-completion.py' \
+            '229cf0dcfc2bf0e6951baf1ad1d5e10fc3b1e65f06a327163e35f93be4f70429  scripts/run-roll-artifact-preflight.py' |
+            /usr/bin/sha256sum -c -
+          ROLL_GATE
+          if (( $? != 0 )); then
+            printf 'activation-refused\n'
+            exit 2
+          fi
+      - name: Check the exact prior Roll bottle inventory
+        shell: bash
+        env:
+          ROLL_ARTIFACT_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -I -B scripts/run-roll-artifact-preflight.py
