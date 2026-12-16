@@ -1,33 +1,42 @@
 {
   "schema": 1,
-  "run_id": 49861419920,
+  "run_id": 49863189188,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17027973588,
+    "id": 17030089133,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "6006b20a3db427b3ae2d8cb9977aba1d5617f9e4c24a000f294a2ea09aedda58",
+    "sha256": "b28d0b7382839917ebc0292804716fe7674de84b6eac6e1bff427e1c74f75113",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "snowball": {
-      "version": "3.2.1",
-      "url": "https://github.com/snowballstem/snowball/archive/refs/tags/v3.2.1.tar.gz",
-      "sha256": "78f19c30ce2a3c571db1a475dadfb341ac4fd9addafc411da88db94463b665c4",
-      "recipe": "Formula/s/snowball.rb",
+    "lavat": {
+      "version": "3.0.0",
+      "url": "https://github.com/AngelJumbo/lavat/archive/refs/tags/v3.0.0.tar.gz",
+      "sha256": "c5364203a75395953560b173fae90c316b753a046acb8f557c9e684eec6d76ba",
+      "recipe": "Formula/l/lavat.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "snowball-1-LICENSE.txt": "snowball-3.2.1/COPYING"
+        "lavat-1-LICENSE.txt": "lavat-3.0.0/LICENSE"
       }
     },
-    "timelimit": {
-      "version": "1.9.5",
-      "url": "https://devel.ringlet.net/files/sys/timelimit/timelimit-1.9.5.tar.xz",
-      "sha256": "96b39c61a850d3395eaf4dde5fd22c290854d42ff69f192b12aef05d99d5ddbb",
-      "recipe": "Formula/t/timelimit.rb",
-      "source_extension": "tar.xz",
+    "ripmime": {
+      "version": "1.4.1.0",
+      "url": "https://github.com/inflex/ripMIME/archive/refs/tags/1.4.1.0.tar.gz",
+      "sha256": "6d551d6b65b4da6c6b8dfd05be8141026cc760ca1fb8a707b7bf96c199c9f52d",
+      "recipe": "Formula/r/ripmime.rb",
+      "source_extension": "tar.gz",
       "notices": {
-        "timelimit-1-LICENSE.txt": "timelimit-1.9.5/LICENSES/BSD-2-Clause.txt",
-        "timelimit-2-LICENSE.txt": "timelimit-1.9.5/LICENSES/GPL-2.0-or-later.txt"
+        "ripmime-1-LICENSE.txt": "ripMIME-1.4.1.0/LICENSE"
+      }
+    },
+    "wcstools": {
+      "version": "3.9.7",
+      "url": "https://distfiles.macports.org/wcstools/wcstools-3.9.7.tar.gz",
+      "sha256": "525f6970eb818f822db75c1526b3122b1af078affa572dce303de37df5c7b088",
+      "recipe": "Formula/w/wcstools.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "wcstools-1-LICENSE.txt": "wcstools-3.9.7/COPYING"
       }
     }
   }
