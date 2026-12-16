@@ -201,11 +201,16 @@ def archive_inventory(raw, upstream, manuals=None):
 
 def same_run(args):
     env=os.environ
+    branch,workflow,minimum=(BRANCH,WORKFLOW,49868723729)
+    if getattr(args,"legacy",False):
+        branch="refs/heads/dot/monterey-fixed-lout-legacy-proof"
+        workflow=f"sclsj/homebrew-12/.github/workflows/monterey-lout-fixed-legacy-proof.yml@{branch}"
+        minimum=49870444672
     need(env.get("GITHUB_ACTIONS")=="true" and env.get("RUNNER_ENVIRONMENT")=="github-hosted" and
-         env.get("GITHUB_REPOSITORY")=="sclsj/homebrew-12" and env.get("GITHUB_REF")==BRANCH and
-         env.get("GITHUB_WORKFLOW_REF")==WORKFLOW and env.get("GITHUB_WORKFLOW_SHA")==env.get("GITHUB_SHA") and
+         env.get("GITHUB_REPOSITORY")=="sclsj/homebrew-12" and env.get("GITHUB_REF")==branch and
+         env.get("GITHUB_WORKFLOW_REF")==workflow and env.get("GITHUB_WORKFLOW_SHA")==env.get("GITHUB_SHA") and
          bool(re.fullmatch(r"[a-f0-9]{40}",env.get("GITHUB_SHA",""))) and
-         int(env["GITHUB_RUN_ID"])>49868723729 and int(env["GITHUB_RUN_ATTEMPT"])>0,
+         int(env["GITHUB_RUN_ID"])>minimum and int(env["GITHUB_RUN_ATTEMPT"])>0,
          "not-the-review-scoped-fresh-hosted-run")
     temp=Path(env["RUNNER_TEMP"]).resolve()
     work=temp/f"lout-fixed-readiness-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
@@ -218,6 +223,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work",type=Path,required=True)
     parser.add_argument("--source",type=Path,required=True)
+    parser.add_argument("--legacy",action="store_true")
     args=parser.parse_args()
     try:
         run=same_run(args)

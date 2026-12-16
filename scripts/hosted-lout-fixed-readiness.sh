@@ -18,6 +18,13 @@ case "${1:-readiness}" in
     test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/monterey-lout-fixed-inventory-proof.yml@$GITHUB_REF"
     test "$GITHUB_RUN_ID" -gt 49867113275
     ;;
+  legacy)
+    test "$#" = 1
+    test "$GITHUB_REF" = refs/heads/dot/monterey-fixed-lout-legacy-proof
+    test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/monterey-lout-fixed-legacy-proof.yml@$GITHUB_REF"
+    test "$GITHUB_RUN_ID" -gt 49870444672
+    if compgen -e | /usr/bin/grep -Fx LOUTLIB >/dev/null; then exit 1; fi
+    ;;
   *) exit 1 ;;
 esac
 test "$(/usr/bin/uname -m)" = arm64
@@ -147,4 +154,9 @@ if [[ "${1:-readiness}" == inventory ]]; then
   printf 'subtypes=%s\nrelation=%s\n' "$subtypes" "$relation" >> "$GITHUB_OUTPUT"
   printf '\n### Fresh fixed Lout archive inventory only\n\n' >> "$GITHUB_STEP_SUMMARY"
   cat "$work/inventory.json" >> "$GITHUB_STEP_SUMMARY"
+fi
+if [[ "${1:-readiness}" == legacy ]]; then
+  phase=legacy-branch-fresh-strict-inventory
+  "$python" "$repo/scripts/check-lout-fresh-fixed-inventory.py" --legacy --work "$work" --source "$source_path" > "$work/inventory.json"
+  /bin/bash "$repo/scripts/hosted-lout-fixed-legacy-proof.sh" "$work" "$source_path"
 fi
