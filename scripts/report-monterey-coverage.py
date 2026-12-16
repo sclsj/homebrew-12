@@ -23,11 +23,12 @@ def report(inventory, manifests, catalog):
         if manifest.get("core_revision") != inventory["core_revision"]:
             raise ValueError("Manifest and inventory use different core revisions")
         labels = evidence.classify(manifest, catalog)
+        full_graph = evidence.manifest_graph(manifest, catalog)
         for name in labels:
             if name not in allowed:
                 raise ValueError(f"Package missing from inventory: {name}")
             row = manifest["bottles"][name]
-            scope = evidence.closure(manifest["bottles"], name)
+            scope = evidence.closure(full_graph, name)
             entry = {"formula": name, "version": row["version"],
                      "sha256": row["sha256"], "closure": scope,
                      "labels": sorted({x["label"] for x in labels[name]})}

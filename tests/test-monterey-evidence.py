@@ -56,5 +56,43 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(evidence.classify(self.manifest, self.catalog)["app"], [])
 
 
+class ExternalEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.app = {**bottle("a", {"dep":"b"*64}), "version":"2.0"}
+        self.dep = {**bottle("b"), "version":"1.0"}
+        self.catalog={"schema":1,"baselines":{"new":{"app":self.app},"old":{"dep":self.dep}},"events":[
+            {"target":"arm64_monterey","baseline":"old","packages":["dep"],"label":"ci-verified",
+             "scope":"tested","source":"release", "public_release":"https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-123",
+             "release_manifest_sha256":"d"*64},
+            {"target":"arm64_monterey","baseline":"new","packages":["app"],"label":"ci-verified",
+             "scope":"tested","source":"release", "dependency_baselines":{"dep":"old"}}]}
+        name="dep-1.0.arm64_monterey.bottle.tar.gz"
+        self.manifest={"target":"arm64_monterey","bottles":{"app":copy.deepcopy(self.app)},
+          "external_dependencies":{"dep":{**self.dep, "release_baseline":"old",
+            "release_tag":"monterey-arm64-batch-123","release_manifest_sha256":"d"*64,
+            "filename":name,"public_url":"https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-123/"+name,
+            "release_recipe_sha256":"e"*64}}}
+
+    def test_external_pin_supplies_closure_but_is_not_counted_as_new(self):
+        labels=evidence.classify(self.manifest,self.catalog)
+        self.assertEqual(list(labels),["app"])
+        self.assertEqual(labels["app"][0]["label"],"ci-verified")
+        self.assertEqual(set(evidence.closure(evidence.manifest_graph(self.manifest,self.catalog),"app")),{"app","dep"})
+
+    def test_external_pin_drift_or_no_public_evidence_fails(self):
+        self.manifest["external_dependencies"]["dep"]["release_manifest_sha256"]="f"*64
+        with self.assertRaisesRegex(ValueError, "Unpinned"):
+            evidence.classify(self.manifest,self.catalog)
+        self.manifest["external_dependencies"]["dep"]["release_manifest_sha256"]="d"*64
+        del self.catalog["events"][0]["public_release"]
+        with self.assertRaisesRegex(ValueError, "Missing independently"):
+            evidence.classify(self.manifest,self.catalog)
+
+    def test_incomplete_event_cannot_certify_external_release(self):
+        self.catalog["events"][1]["dependency_baselines"]={}
+        with self.assertRaisesRegex(ValueError, "Incomplete or extra external evidence pins"):
+            evidence.classify(self.manifest,self.catalog)
+
+
 if __name__ == "__main__":
     unittest.main()
