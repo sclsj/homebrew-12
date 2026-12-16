@@ -1,0 +1,313 @@
+name: Refine exact retained Darwin TCG interruption
+on:
+  push:
+    branches: [dot/monterey-tcg-darwin-diagnose-interrupt]
+    paths: ['.github/workflows/monterey-tcg-darwin-diagnose-interrupt.yml']
+permissions:
+  actions: read
+jobs:
+  classify:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-tcg-darwin-diagnose-interrupt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      subtype: ${{ steps.reader.outputs.subtype }}
+    steps:
+      - name: Verify pinned diagnostic artifact and classify without publishing contents
+        id: reader
+        shell: bash
+        env:
+          GH_DIAGNOSTIC_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import hashlib
+          import io
+          import json
+          import os
+          import re
+          import stat
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import zipfile
+
+          OWNER_REPO = "sclsj/homebrew-12"
+          RUN = 49847971066
+          ARTIFACT = 17023393301
+          REPO_ID = 1496035881
+          HEAD = "3d87066565fd786f279217e91579ebaf0d5075e7"
+          SHA = "5421f98872b0ddf2f96d8963d7eea58843df89a6e5f96ea85225654d0cc56028"
+          SIZE = 25534
+          API = "https://api.github.com/repos/" + OWNER_REPO
+          FILES = set("""
+          runner.txt dependencies.txt dependency-versions.txt
+          qemu-fetch.txt qemu-checkout.txt ambrosia-fetch.txt ambrosia-checkout.txt
+          rustup.txt ambrosia-build.txt qemu-configure.txt qemu-build.txt source-revisions.txt
+          emulator-file.txt sha256.txt machines.txt accelerators.txt
+          synthetic-media-sha256.txt qemu-serial.txt result.txt
+          """.split())
+          TRAILER = re.compile(r"^\[probe\] rc=(-?\d+) reason=(\d+) truncated=(True|False) "
+                               r"elapsed=\d+\.\d+s free_bytes=\d+ maxrss_raw=\d+$", re.M)
+          SUCCESS = "hosted-darwin-arm64-tcg-firmware-negative-smoke: PASS; no Apple guest or package evidence."
+
+          class Stop(Exception):
+              pass
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          def stop(code):
+              raise Stop(code)
+
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+          def request(url, headers):
+              return opener.open(urllib.request.Request(url, headers=headers), timeout=15)
+
+          def retrieve(token):
+              headers = {"Accept": "application/vnd.github+json",
+                         "Authorization": "Bearer " + token, "User-Agent": "pinned-tcg-diagnostic",
+                         "X-GitHub-Api-Version": "2022-11-28"}
+              try:
+                  with request(f"{API}/actions/runs/{RUN}/artifacts?per_page=100", headers) as response:
+                      b = response.read(65537)
+                  if len(b) > 65536:
+                      stop("metadata-response-limit")
+                  data = json.loads(b)
+              except (OSError, ValueError):
+                  stop("artifact-metadata-inaccessible")
+              records = data.get("artifacts", [])
+              if not isinstance(records, list) or not records or len(records) > 100:
+                  stop("artifact-metadata-no-match")
+              items = [a for a in records if isinstance(a, dict) and a.get("id") == ARTIFACT]
+              if len(items) != 1:
+                  stop("artifact-metadata-no-match")
+              a = items[0]
+              run = a.get("workflow_run") or {}
+              route = f"{API}/actions/artifacts/{ARTIFACT}/zip"
+              if (a.get("name"), a.get("digest"), a.get("size_in_bytes"), a.get("archive_download_url"),
+                  run.get("id"), run.get("repository_id"), run.get("head_repository_id"), run.get("head_sha"),
+                  run.get("head_branch")) != ("oss-darwin-tcg-firmware-smoke", "sha256:"+SHA, SIZE, route,
+                                             RUN, REPO_ID, REPO_ID, HEAD, "dot/monterey-tcg-darwin-probe"):
+                  stop("artifact-metadata-mismatch")
+              if a.get("expired") is not False:
+                  stop("artifact-expired")
+              try:
+                  with request(route, headers):
+                      stop("artifact-download-redirect-missing")
+              except urllib.error.HTTPError as e:
+                  with e:
+                      if e.code != 302:
+                          stop("artifact-download-api-rejected")
+                      loc = e.headers.get("Location")
+              except OSError:
+                  stop("artifact-download-api-inaccessible")
+              if not loc or len(loc) > 8192:
+                  stop("artifact-download-redirect-rejected")
+              p = urllib.parse.urlsplit(loc)
+              host = p.hostname or ""
+              # GitHub v4 Actions artifact storage; never forward API authorization.
+              if (p.scheme != "https" or p.username or p.password or p.fragment
+                  or p.port not in (None, 443) or not (
+                    host.endswith(".blob.core.windows.net") or host == "results-receiver.actions.githubusercontent.com"
+                  )):
+                  stop("artifact-download-redirect-rejected")
+              try:
+                  with request(loc, {"User-Agent": "pinned-tcg-diagnostic",
+                                     "Accept-Encoding": "identity"}) as response:
+                      declared = response.headers.get("Content-Length")
+                      if declared is not None and declared != str(SIZE):
+                          stop("artifact-byte-count-mismatch")
+                      raw = response.read(SIZE + 1)
+              except (OSError, ValueError):
+                  stop("artifact-storage-inaccessible")
+              if len(raw) != SIZE:
+                  stop("artifact-byte-count-mismatch")
+              if hashlib.sha256(raw).hexdigest() != SHA:
+                  stop("artifact-integrity-mismatch")
+              return raw
+
+          def read_members(raw):
+              try:
+                  with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                      entries = z.infolist()
+                      if (not 1 <= len(entries) <= len(FILES) or len({i.filename for i in entries}) != len(entries)
+                          or sum(i.file_size for i in entries) > 1024*1024):
+                          stop("archive-layout-rejected")
+                      out = {}
+                      for i in entries:
+                          mode = (i.external_attr >> 16) & 0xFFFF
+                          if (i.filename not in FILES or i.is_dir() or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
+                              or i.flag_bits & 1 or i.compress_type not in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED)
+                              or not 1 <= i.file_size <= 100*1024):
+                              stop("archive-member-rejected")
+                          with z.open(i) as member:
+                              b = member.read(100*1024 + 1)
+                          if len(b) != i.file_size or b"\0" in b:
+                              stop("archive-member-rejected")
+                          try:
+                              out[i.filename] = b.decode("utf-8")
+                          except UnicodeError:
+                              stop("archive-member-rejected")
+                      return out
+              except (zipfile.BadZipFile, OSError, ValueError):
+                  stop("archive-unreadable")
+
+          def status(body):
+              matches = list(TRAILER.finditer(body))
+              if len(matches) != 1:
+                  return None
+              m = matches[0]
+              if body[m.end():].strip():
+                  return None
+              return int(m[1]), int(m[2]), m[3] == "True"
+
+
+          def interrupted(serial):
+              # These are retained observations, not a passed original checkpoint.
+              # Normalize CRLF only for in-log recognition, never for ZIP integrity.
+              s = serial.replace("\r\n", "\n")
+              banner = re.search(
+                  r"^ambrosia: 2 CPUs, RAM [^\n]*ECID 0x0*1(?:[ \t\r\f\v]|$)", s, re.M)
+              media = re.search(r"^ambrosia: can't read the boot objects:", s, re.M)
+              handoff = re.search(r"^ambrosia: entering the kernel at ", s, re.M)
+              if handoff:
+                  phase = "unexpected-kernel-handoff"
+              elif banner and media:
+                  phase = "banner-then-media" if banner.start() < media.start() else "media-before-banner"
+              elif banner:
+                  phase = "banner-only"
+              elif media:
+                  phase = "media-only"
+              elif re.search(r"^ambrosia: [0-9]+ CPUs, RAM ", s, re.M):
+                  phase = "banner-fields-mismatch"
+              else:
+                  phase = "no-firmware-markers"
+
+              # The supervisor writes its only complete summary as the final line,
+              # so an absent, partial or nonfinal trailer can never pass.
+              trailers = list(TRAILER.finditer(s))
+              partial = re.search(r"^\[probe\] rc=(-?\d+) reason=(\d+)(?: |$)", s, re.M)
+              acknowledged_signal = re.search(
+                  r"^(?:[^\n:]+/)?(?:qemu-system-aarch64|qemu): terminating on signal (\d+)\b",
+                  s, re.M)
+              if trailers:
+                  family = "nonfinal-or-duplicate-trailer"
+              elif partial and partial[2] == "124":
+                  family = "partial-deadline-trailer"
+              elif partial and partial[2] == "73":
+                  family = "partial-disk-trailer"
+              elif partial:
+                  family = "partial-other-trailer"
+              elif acknowledged_signal:
+                  family = {"15": "qemu-reported-sigterm", "2": "qemu-reported-sigint",
+                            "9": "qemu-reported-sigkill", "6": "qemu-reported-sigabrt",
+                            "11": "qemu-reported-sigsegv"}.get(acknowledged_signal[1], "qemu-reported-signal")
+              elif re.search(r"^(?:[^\n:]+/)?qemu-system-aarch64:[^\n]*"
+                             r"(?:no space left on device|disk quota exceeded)", s, re.M | re.I):
+                  family = "qemu-disk-error-signature"
+              elif re.search(r"^(?:[^\n:]+/)?qemu-system-aarch64:[^\n]*"
+                             r"(?:failed to allocate.*(?:jit|tcg)|map_jit|pthread_jit_write_protect|"
+                             r"(?:jit|mprotect).*operation not permitted)|"
+                             r"^dyld\[\d+\]:[^\n]*(?:Library not loaded|Symbol not found)",
+                             s, re.M | re.I):
+                  family = "qemu-host-api-or-library-signature"
+              elif re.search(r"^(?:[^\n:]+/)?qemu-system-aarch64:[^\n]*"
+                             r"(?:invalid (?:option|parameter)|unknown option|could not open|"
+                             r"cannot use stdio|provided machine type|failed to initialize)", s, re.M | re.I):
+                  family = "qemu-startup-error-signature"
+              elif re.search(r"^(?:[^\n:]+/)?qemu-system-aarch64: ", s, re.M):
+                  family = "qemu-other-message"
+              else:
+                  family = "supervisor-trailer-absent"
+              return "interrupted-" + family + "-" + phase
+
+          def classify(e):
+              if "emulator-file.txt" not in e:
+                  return "binary-architecture-evidence-missing"
+              if not re.search(r"Mach-O.*arm64", e["emulator-file.txt"]):
+                  return "binary-architecture-guard"
+              if "sha256.txt" not in e:
+                  return "binary-firmware-hash-checkpoint-missing"
+              for file, prefix in (("machines.txt", "machine"), ("accelerators.txt", "accelerator")):
+                  body = e.get(file, "")
+                  if not body:
+                      return prefix + "-help-evidence-missing"
+                  result = status(body)
+                  if result is None:
+                      return prefix + "-help-interrupted"
+                  if result != (0, 0, False):
+                      return prefix + "-help-invocation-failed"
+              if not re.search(r"^vmapple[ \t\r\f\v]", e["machines.txt"], re.M):
+                  return "vmapple-machine-list-guard"
+              acc = e["accelerators.txt"].split("\n")
+              if "tcg" not in acc:
+                  return "tcg-accelerator-list-guard"
+              if "hvf" in acc:
+                  return "hvf-accelerator-list-guard"
+              if "synthetic-media-sha256.txt" not in e:
+                  return "synthetic-media-checkpoint-missing"
+              serial = e.get("qemu-serial.txt", "")
+              if not serial:
+                  return "qemu-serial-evidence-missing"
+              result = status(serial)
+              if result is None:
+                  return interrupted(serial)
+              rc, reason, truncated = result
+              if reason == 73:
+                  return "qemu-disk-guard"
+              if reason != 124:
+                  if re.search(r"failed to allocate.*(?:jit|tcg)|map_jit|pthread_jit_write_protect|"
+                               r"unsupported host.*(?:darwin|macos)|(?:jit|mprotect).*operation not permitted|"
+                               r"dyld\[\d+\]:.*(?:Library not loaded|Symbol not found)",
+                               serial, re.I):
+                      return "qemu-host-api-or-library-signature"
+                  if rc < 0:
+                      return "qemu-signaled-before-deadline"
+                  if rc == 0:
+                      return "qemu-exited-clean-before-deadline"
+                  if rc == 124 and reason == 0:
+                      return "qemu-child-timeout-without-supervisor-deadline"
+                  return "qemu-exited-error-before-deadline"
+              if not re.search(r"ambrosia: 2 CPUs, RAM [^\n]*ECID 0x0*1(?:[ \t\r\f\v]|$)", serial, re.M):
+                  if re.search(r"ambrosia: [0-9]+ CPUs, RAM ", serial):
+                      return "firmware-config-banner-mismatch"
+                  if "can't read the boot objects:" in serial:
+                      return "firmware-media-error-but-banner-not-matched"
+                  return "firmware-positive-banner-missing"
+              if "can't read the boot objects:" not in serial:
+                  if re.search(r"FAR.*0x30240040", serial, re.I):
+                      return "firmware-rtc-device-signature"
+                  return "firmware-expected-media-rejection-missing"
+              if "entering the kernel at" in serial:
+                  return "firmware-unexpected-kernel-handoff"
+              if truncated:
+                  return "firmware-evidence-truncated"
+              if e.get("result.txt", "").strip() == SUCCESS:
+                  return "all-synthetic-checkpoints-confirmed"
+              return "synthetic-checkpoints-match-result-missing"
+
+          if __name__ == "__main__":
+              try:
+                  token = os.environ.pop("GH_DIAGNOSTIC_TOKEN")
+                  result = classify(read_members(retrieve(token)))
+              except Stop as e:
+                  result = e.args[0]
+              except Exception:
+                  result = "diagnostic-internal-error"
+              if not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,110}", result):
+                  result = "diagnostic-internal-error"
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  f.write("subtype=" + result + "\n")
+          PY
+  outcome:
+    name: "Retained Darwin TCG evidence: ${{ needs.classify.outputs.subtype || 'diagnostic-not-completed' }}"
+    needs: classify
+    if: always() && github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-tcg-darwin-diagnose-interrupt'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - run: ':'
