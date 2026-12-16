@@ -1,42 +1,33 @@
 {
   "schema": 1,
-  "run_id": 49860257960,
+  "run_id": 49861419920,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17029571285,
+    "id": 17027973588,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "6a9cc35bc17d18020520788f0e1fbf63564da4bfe15c87f1883e1408321713fb",
+    "sha256": "6006b20a3db427b3ae2d8cb9977aba1d5617f9e4c24a000f294a2ea09aedda58",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "gravity": {
-      "version": "0.9.9",
-      "url": "https://github.com/marcobambini/gravity/archive/refs/tags/0.9.9.tar.gz",
-      "sha256": "6b14bf45a0657c0e5a088e5dc941d72669b086847eb3474bcf65b37a522da548",
-      "recipe": "Formula/g/gravity.rb",
+    "snowball": {
+      "version": "3.2.1",
+      "url": "https://github.com/snowballstem/snowball/archive/refs/tags/v3.2.1.tar.gz",
+      "sha256": "78f19c30ce2a3c571db1a475dadfb341ac4fd9addafc411da88db94463b665c4",
+      "recipe": "Formula/s/snowball.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "gravity-1-LICENSE.txt": "gravity-0.9.9/LICENSE"
+        "snowball-1-LICENSE.txt": "snowball-3.2.1/COPYING"
       }
     },
-    "hyx": {
-      "version": "2026.01.11",
-      "url": "https://yx7.cc/code/hyx/hyx-2026.01.11.tar.xz",
-      "sha256": "550863c9e6a2c0e2618c16a562c8ee995e88c1d30e62abfdf4ecb819b3c4df54",
-      "recipe": "Formula/h/hyx.rb",
+    "timelimit": {
+      "version": "1.9.5",
+      "url": "https://devel.ringlet.net/files/sys/timelimit/timelimit-1.9.5.tar.xz",
+      "sha256": "96b39c61a850d3395eaf4dde5fd22c290854d42ff69f192b12aef05d99d5ddbb",
+      "recipe": "Formula/t/timelimit.rb",
       "source_extension": "tar.xz",
       "notices": {
-        "hyx-1-LICENSE.txt": "hyx-2026.01.11/license.txt"
-      }
-    },
-    "krep": {
-      "version": "4.0.0",
-      "url": "https://github.com/davidesantangelo/krep/archive/refs/tags/v4.0.0.tar.gz",
-      "sha256": "475b6e831c3288544e2fc116011c9d951bf97559a41d3caf7eb9d014488d305d",
-      "recipe": "Formula/k/krep.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "krep-1-LICENSE.txt": "krep-4.0.0/LICENSE"
+        "timelimit-1-LICENSE.txt": "timelimit-1.9.5/LICENSES/BSD-2-Clause.txt",
+        "timelimit-2-LICENSE.txt": "timelimit-1.9.5/LICENSES/GPL-2.0-or-later.txt"
       }
     }
   }
