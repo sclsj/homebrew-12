@@ -6,47 +6,35 @@
   "official_dependencies": {},
   "reviewed_system_build_tools": {},
   "roots": [
-    "bzip2",
-    "dos2unix",
-    "gnu-which",
-    "gperf",
-    "hello"
+    "agedu",
+    "trec_eval",
+    "ls-hpack"
   ],
   "formulas": {
-    "bzip2": {
-      "path": "Formula/b/bzip2.rb",
-      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
-      "version": "1.0.8",
+    "agedu": {
+      "path": "Formula/a/agedu.rb",
+      "sha256": "6aa2b3710c40674428737035744bbba1b34276a6ce6e76ea93f5228163983355",
+      "version": "20260410",
+      "dependencies": [],
+      "host_tools": [
+        "cmake"
+      ]
+    },
+    "trec_eval": {
+      "path": "Formula/t/trec_eval.rb",
+      "sha256": "fe370c12886966d051fe5aed0981c85aee9e3bdf971bf1b9864a18b6dc4c49d1",
+      "version": "10.0",
       "dependencies": [],
       "host_tools": []
     },
-    "dos2unix": {
-      "path": "Formula/d/dos2unix.rb",
-      "sha256": "12c704bb9ff3ac332e8a042b94f5a18c3a49ecc39c7a23181e73592157a91fe1",
-      "version": "7.5.8",
+    "ls-hpack": {
+      "path": "Formula/l/ls-hpack.rb",
+      "sha256": "54555a0ac1a1a880e1bfe9a1a76727efcc93e8e1dbebde28a11f86e03cb5e634",
+      "version": "2.4.0",
       "dependencies": [],
-      "host_tools": []
-    },
-    "gnu-which": {
-      "path": "Formula/g/gnu-which.rb",
-      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
-      "version": "2.26",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "gperf": {
-      "path": "Formula/g/gperf.rb",
-      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
-      "version": "3.3",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "hello": {
-      "path": "Formula/h/hello.rb",
-      "sha256": "2a003a319028369ab54ff7c974885c149a40346a28d01d60084e446826c42167",
-      "version": "2.12.3",
-      "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     }
   }
 }
