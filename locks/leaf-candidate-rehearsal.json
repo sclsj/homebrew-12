@@ -1,43 +1,42 @@
 {
   "schema": 1,
-  "run_id": 49823137162,
+  "run_id": 49827529230,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17011759597,
+    "id": 17015530803,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "b78cf7a881089b32162c33521c61789eafd7e1d402c20c9c46bfb83177b5e7fc",
+    "sha256": "b093f5dc1e1d7be3337b06de484a50ae252a41b517a7b70bc5167d62dfd87f66",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "ncompress": {
-      "version": "5.0",
-      "url": "https://github.com/vapier/ncompress/archive/refs/tags/v5.0.tar.gz",
-      "sha256": "96ec931d06ab827fccad377839bfb91955274568392ddecf809e443443aead46",
-      "recipe": "Formula/n/ncompress.rb",
+    "jbigkit": {
+      "version": "2.2",
+      "url": "https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.2.tar.gz",
+      "sha256": "3302109c93b7befbffa3cfe8bceb4355f19dea0ee7dcb5f33710b1648bf6645c",
+      "recipe": "Formula/j/jbigkit.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "ncompress-1-LICENSE.txt": "ncompress-5.0/LICENSE.txt",
-        "ncompress-2-LICENSE.txt": "ncompress-5.0/UNLICENSE"
+        "jbigkit-LICENSE.txt": "jbigkit-2.2/COPYING"
       }
     },
-    "nspr": {
-      "version": "4.41",
-      "url": "https://archive.mozilla.org/pub/nspr/releases/v4.41/src/nspr-4.41.tar.gz",
-      "sha256": "c562b8ddfe93704b7dc077be013f01448fdc6c124b1821c0f10471a71cb2e9e6",
-      "recipe": "Formula/n/nspr.rb",
+    "samurai": {
+      "version": "1.3",
+      "url": "https://github.com/michaelforney/samurai/releases/download/1.3/samurai-1.3.tar.gz",
+      "sha256": "1bc020a9e133432df51911ac71cc34322f828934d9a2282ba2916d88c15976af",
+      "recipe": "Formula/s/samurai.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "nspr-1-LICENSE.txt": "nspr-4.41/nspr/LICENSE"
+        "samurai-LICENSE.txt": "samurai-1.3/LICENSE"
       }
     },
-    "onigmo": {
-      "version": "6.2.0",
-      "url": "https://github.com/k-takata/Onigmo/releases/download/Onigmo-6.2.0/onigmo-6.2.0.tar.gz",
-      "sha256": "c648496b5339953b925ebf44b8de356feda8d3428fa07dc1db95bfe2570feb76",
-      "recipe": "Formula/o/onigmo.rb",
+    "utftex": {
+      "version": "1.31",
+      "url": "https://github.com/bartp5/libtexprintf/releases/download/v1.31/libtexprintf-1.31.tar.gz",
+      "sha256": "8ca5a11d387631a34979295f73f9a2eccc87e17c690dcd4c1454eb65a9e372bc",
+      "recipe": "Formula/u/utftex.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "onigmo-1-LICENSE.txt": "onigmo-6.2.0/COPYING"
+        "utftex-LICENSE.txt": "libtexprintf-1.31/COPYING"
       }
     }
   }
