@@ -6,12 +6,23 @@ phase=scoped-job
 trap 'printf "::error title=libusb stage qualification::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
 test "$#" = 1
 test "$GITHUB_ACTIONS/$RUNNER_ENVIRONMENT/$GITHUB_REPOSITORY" = true/github-hosted/sclsj/homebrew-12
-test "$GITHUB_REF" = refs/heads/dot/monterey-libusb-original-stage-proof
-test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/monterey-libusb-original-stage-proof.yml@$GITHUB_REF"
+case "$GITHUB_REF" in
+  refs/heads/dot/monterey-libusb-original-stage-proof)
+    workflow=monterey-libusb-original-stage-proof.yml
+    platform=linux ;;
+  refs/heads/dot/monterey-libusb-two-root-mixed-proof)
+    workflow=monterey-libusb-two-root-mixed-proof.yml
+    platform=mac
+    test "$(/usr/bin/uname -m)" = arm64
+    test "$(/usr/bin/sw_vers -productVersion | cut -d . -f 1)" = 15 ;;
+  *) exit 1 ;;
+esac
+test "$GITHUB_WORKFLOW_REF" = "sclsj/homebrew-12/.github/workflows/$workflow@$GITHUB_REF"
 test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
 test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
 [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,5}$ ]]
 test "$GITHUB_RUN_ID" -gt 49870488151
+if [ "$platform" = mac ]; then test "$GITHUB_RUN_ID" -gt 49880854871; fi
 work="$RUNNER_TEMP/libusb-original-stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 repo="$GITHUB_WORKSPACE"
 owner=sclsj/homebrew-12
@@ -25,8 +36,13 @@ source_recipe_sha=9cd0a424c7c3cde14c3f218d8ee48faf290e7a5447550d73358b8c0372bbfa
 core=a3533922a798949706845bbaf0a03f642ef1f7da
 baseline=closed-cohort-49869998456
 public_root=https://github.com/sclsj/homebrew-12/releases/download/monterey-arm64-batch-49869998456
-sha() { /usr/bin/sha256sum -- "$1" | /usr/bin/cut -d ' ' -f 1; }
-size() { /usr/bin/stat -c '%s' -- "$1"; }
+hash_stream() {
+  if [ "$platform" = mac ]; then /usr/bin/shasum -a 256; else /usr/bin/sha256sum; fi | /usr/bin/cut -d ' ' -f 1
+}
+sha() { hash_stream < "$1"; }
+size() {
+  if [ "$platform" = mac ]; then /usr/bin/stat -f '%z' "$1"; else /usr/bin/stat -c '%s' -- "$1"; fi
+}
 jq() { command jq "$@" 2>/dev/null; }
 case "$1" in
 cleanup)
@@ -141,6 +157,6 @@ cmp -s "$stage/$bottle_sha.json" "$work/admission/original/libusb--1.0.30.arm64_
 phase=finite-success-proof-only
 digest="$(printf 'libusb-original-stage-proof-v1\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
   "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$zip_sha" "$manifest_sha" "$bottle_sha" \
-  "$(sha "$lock")" "$(sha "$stage/manifest.json")" | /usr/bin/sha256sum | /usr/bin/cut -d ' ' -f1)"
+  "$(sha "$lock")" "$(sha "$stage/manifest.json")" | hash_stream)"
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
 printf 'proof=%s\n' "$digest" >> "$GITHUB_OUTPUT"

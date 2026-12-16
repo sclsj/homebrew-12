@@ -1,0 +1,54 @@
+name: Prove fresh dfu-programmer and exodriver with exact original libusb
+on:
+  push:
+    branches: [dot/monterey-libusb-two-root-mixed-proof]
+    paths: [.github/workflows/monterey-libusb-two-root-mixed-proof.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prove:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libusb-two-root-mixed-proof'
+    runs-on: macos-15
+    timeout-minutes: 45
+    outputs:
+      proof: ${{ steps.mixed.outputs.proof }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test strict singleton staging and two-root invariants
+        run: /usr/bin/python3 tests/test-check-libusb-two-root-mixed-proof.py -v
+      - name: Read exact original producer API and verify private ZIP bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /bin/bash scripts/qualify-pinned-libusb-stage.sh retrieve
+      - id: qualified
+        name: Verify independent public bytes and run unchanged original-stage gates
+        shell: bash
+        run: /bin/bash scripts/qualify-pinned-libusb-stage.sh qualify
+      - id: mixed
+        name: Run unchanged modern batch and stock tests with one exact staged dependency
+        shell: bash
+        env:
+          STAGE_PROOF: ${{ steps.qualified.outputs.proof }}
+        run: /bin/bash scripts/hosted-build-libusb-two-root-mixed-proof.sh
+      - name: Erase original and all local proof build outputs
+        if: always()
+        shell: bash
+        run: /bin/bash scripts/qualify-pinned-libusb-stage.sh cleanup
+  checkpoint:
+    needs: prove
+    if: needs.prove.result == 'success'
+    name: Exact libusb mixed modern proof only sha256 ${{ needs.prove.outputs.proof }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Validate finite proof digest only
+        shell: bash
+        env:
+          PROOF: ${{ needs.prove.outputs.proof }}
+        run: '[[ "$PROOF" =~ ^[0-9a-f]{64}$ ]]'
