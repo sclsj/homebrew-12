@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "gpatch",
+    "scdoc"
+  ],
+  "formulas": {
+    "gpatch": {
+      "path": "Formula/g/gpatch.rb",
+      "sha256": "ae95c56efa9f1a5009397c9da4bdd641e8f417602fedeff8317ccf6aac4f466f",
+      "version": "2.8.1",
+      "dependencies": [],
+      "host_tools": []
+    },
+    "scdoc": {
+      "path": "Formula/s/scdoc.rb",
+      "sha256": "c3d92d593ddf58d9d7c568f81165dbb4f750b56a8f1a751ea00b46dd00c2076c",
+      "version": "1.11.5",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}

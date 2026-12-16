@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": [
+    "libgsm",
+    "libsvm"
+  ],
+  "formulas": {
+    "libgsm": {
+      "path": "Formula/lib/libgsm.rb",
+      "sha256": "9290d2620819030ec95696fa2c82f57140fbe65dfcef407412b88ab401fcecbc",
+      "version": "1.0.24",
+      "dependencies": [],
+      "host_tools": []
+    },
+    "libsvm": {
+      "path": "Formula/lib/libsvm.rb",
+      "sha256": "c3eea9f96d973c7aed1811d9e85bda56821dc4ea4a6e7b33e1cb95b5f465251d",
+      "version": "3.37",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}

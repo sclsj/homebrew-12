@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "mode": "reviewed-source-cohort-matrix-v1",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
+  "groups": [
+    {
+      "id": "text-tools",
+      "lock": "locks/monterey-matrix/text-tools.json",
+      "sha256": "b3be10a51cddff2782d762bc956fab39e538f106afac1f91ee66d3d1b4056f9d"
+    },
+    {
+      "id": "numerical-and-audio",
+      "lock": "locks/monterey-matrix/numerical-and-audio.json",
+      "sha256": "baa1f15c2fa43e15a670d1a689ad655155ffbb36807bdac4366c6f0704042820"
+    }
+  ]
+}
