@@ -1,0 +1,86 @@
+name: Observe fixed libedit ready-child environment mask without a build
+on:
+  push:
+    branches: [dot/monterey-libedit-runtime-witness]
+    paths:
+      - '.github/workflows/monterey-libedit-ready-env-mask.yml'
+      - 'scripts/probe-libedit-ready-env-mask.py'
+      - 'tests/test-probe-libedit-ready-env-mask.py'
+permissions:
+  contents: read
+jobs:
+  observation:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-runtime-witness'
+    runs-on: macos-15
+    timeout-minutes: 7
+    outputs:
+      result: ${{ steps.mask.outputs.result }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check fixed masks without printing keys or values
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-probe-libedit-ready-env-mask.py
+      - id: mask
+        name: Sample the real signed ready-child under unchanged launch construction
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ANALYTICS=1
+          export HOMEBREW_CURL_PATH=/usr/bin/curl HOMEBREW_GIT_PATH=/usr/bin/git
+          export HOMEBREW_CACHE="$RUNNER_TEMP/libedit-system-ncurses-cache-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-env-mask.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          compgen -e | /usr/bin/python3 -I -S -B scripts/probe-libedit-ready-env-mask.py \
+              > "$work/mask.json" 2> "$work/private.stderr" || rc=$?
+          /usr/bin/python3 -I -S -B - "$work/mask.json" "$rc" <<'PY'
+          import json,os,re,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert not p.is_symlink() and 0<p.stat().st_size<360
+          r=json.loads(p.read_bytes())
+          status=r["status"]
+          if sys.argv[2]=="0":
+              assert set(r)=={"status","entry_mask","entry_unknown","guard_mask","guard_unknown"}
+              pairs=[]
+              for k in ("entry","guard"):
+                  m=r[k+"_mask"]
+                  c=r[k+"_unknown"]
+                  assert type(m) is str and re.fullmatch("[01]{4}",m)
+                  assert type(c) is int and 0<=c<=32 and c+m.count("1")<=32
+                  pairs.append(f"{m}/{c}")
+              exp=("mask-only-unclassified" if r["entry_unknown"] or r["guard_unknown"] else
+                   "mask-only-known-extra" if r["entry_mask"]!="0000" or r["guard_mask"]!="0000" else "mask-only-exact")
+              assert status==exp
+              result=f"{status} entry={pairs[0]} guard={pairs[1]}"
+          else:
+              assert set(r)=={"status"} and status in {"mask-proof-refused","mask-protected-override",
+                                                       "mask-env-drift","mask-count-overflow"}
+              result=status
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              print("result="+result,file=f)
+          PY
+          test "$rc" = 0
+  checkpoint:
+    needs: observation
+    if: always() && needs.observation.outputs.result != ''
+    name: libedit env-mask ${{ needs.observation.outputs.result }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Bound mask envelope
+        shell: bash
+        env:
+          RESULT: ${{ needs.observation.outputs.result }}
+        run: |
+          fmt='^[a-z-]{5,35}( entry=[01]{4}/[0-9]{1,2} guard=[01]{4}/[0-9]{1,2})?$'
+          [[ "$RESULT" =~ $fmt ]]
