@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {},
+  "reviewed_system_build_tools": {},
+  "roots": ["qbe"],
+  "formulas": {
+    "qbe": {
+      "path": "Formula/q/qbe.rb",
+      "sha256": "6a54c6fa39287645b7a183a73820cf9da59f6b5be1cc01012f66e1b8da94512c",
+      "version": "1.3",
+      "dependencies": [],
+      "host_tools": []
+    }
+  }
+}

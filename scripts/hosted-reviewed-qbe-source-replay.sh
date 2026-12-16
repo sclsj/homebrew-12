@@ -1,5 +1,5 @@
 #!/bin/bash
-# No bottle actions or release state. The cache contains one public source only.
+# Default remains source-only. Explicit fresh-build mode retains nothing.
 set -Eeuo pipefail
 umask 077
 phase=exact-hosted-replay
@@ -7,7 +7,15 @@ trap 'printf "::error title=QBE exact source-only replay::%s failed at line %s\n
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
-test "$GITHUB_REF" = refs/heads/dot/qbe-exact-source-replay
+mode=()
+case "$#" in
+  0) test "$GITHUB_REF" = refs/heads/dot/qbe-exact-source-replay ;;
+  1) test "$1" = --build-proof
+     test "$GITHUB_REF" = refs/heads/dot/qbe-fresh-reviewed-source-build-proof
+     test "$GITHUB_RUN_ID" -gt 49867847478
+     mode=(--build-proof) ;;
+  *) exit 1 ;;
+esac
 test "$(/usr/bin/uname -m)" = arm64
 test "$(/usr/bin/sw_vers -productVersion | cut -d . -f 1)" = 15
 test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -24,6 +32,14 @@ done
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 export HOMEBREW_CURL_PATH=/usr/bin/curl HOMEBREW_GIT_PATH=/usr/bin/git GIT_TERMINAL_PROMPT=0
+if [ "$#" -eq 1 ]; then
+  for key in HOMEBREW_NO_SANDBOX HOMEBREW_FORMULA_BUILD_NETWORK HOMEBREW_FORMULA_TEST_NETWORK; do
+    if compgen -e | /usr/bin/grep -Fx "$key" >/dev/null; then
+      printf '::error title=QBE fresh build::Unexpected protected override name\n' >&2
+      exit 1
+    fi
+  done
+fi
 brew=/opt/homebrew/bin/brew
 python=/usr/bin/python3
 root="$RUNNER_TEMP/qbe-hosted-source-replay-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -68,6 +84,7 @@ phase=exact-same-run-source-transport-and-url-keyed-seed
 export HOMEBREW_CACHE="$(cd "$root/cache" && pwd -P)"
 export HOMEBREW_FAKE_MACOS=12.0 MACOSX_DEPLOYMENT_TARGET=12.0
 base=(--scope qbe --recipe "$recipe" --lock "$lock" --cache "$HOMEBREW_CACHE")
+if [ "$#" -eq 1 ]; then base+=(--build-proof); fi
 expected="$("$python" "$checker" seed "${base[@]}" --transport "$transfer")"
 
 phase=deny-network-named-brew-pre-cache
@@ -92,6 +109,11 @@ test ! -e /opt/homebrew/Cellar/qbe && test ! -L /opt/homebrew/Cellar/qbe
 test ! -e /opt/homebrew/opt/qbe && test ! -L /opt/homebrew/opt/qbe
 "$python" "$checker" after "${base[@]}" --brew-path "$reported_after" --pre-proof "$root/pre-verified.json" \
   --fetch-log "$root/fetch.log" > "$root/replay-proof.json"
+if [ "$#" -eq 1 ]; then
+  phase=modern-batch-and-post-build-source-verification
+  /bin/bash "$GITHUB_WORKSPACE/scripts/hosted-qbe-fresh-source-build-proof.sh" "$root" "$expected"
+  exit 0
+fi
 digest="$(shasum -a 256 "$root/replay-proof.json" | cut -d ' ' -f 1)"
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
 printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"

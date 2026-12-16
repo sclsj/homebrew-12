@@ -30,6 +30,8 @@ QBE = {
     "workflow":".github/workflows/monterey-qbe-exact-source-replay.yml",
 }
 SCOPES={"qbe":QBE}
+BUILD_BRANCH="refs/heads/dot/qbe-fresh-reviewed-source-build-proof"
+BUILD_WORKFLOW=".github/workflows/monterey-qbe-fresh-source-build-proof.yml"
 REPO="sclsj/homebrew-12"
 PIN=re.compile(r"[0-9a-f]{40}")
 PROVENANCE="source-https-provenance.json"
@@ -117,13 +119,15 @@ def check_archive(raw,spec):
     need(license_seen,"missing-exact-upstream-license")
 
 
-def identity(spec, env, host):
-    workflow=f"{REPO}/{spec['workflow']}@{spec['branch']}"
+def identity(spec, env, host, *, build_proof=False):
+    need(not build_proof or spec == QBE,"unreviewed-fresh-build-scope")
+    filename,branch=(BUILD_WORKFLOW,BUILD_BRANCH) if build_proof else (spec["workflow"],spec["branch"])
+    workflow=f"{REPO}/{filename}@{branch}"
     sha_=env.get("GITHUB_SHA","")
     run=env.get("GITHUB_RUN_ID","");attempt=env.get("GITHUB_RUN_ATTEMPT","")
     need((platform.system(),platform.machine()) in host and env.get("GITHUB_ACTIONS")=="true" and
          env.get("RUNNER_ENVIRONMENT")=="github-hosted" and env.get("GITHUB_REPOSITORY")==REPO and
-         env.get("GITHUB_REF")==spec["branch"] and env.get("GITHUB_WORKFLOW_REF")==workflow and
+         env.get("GITHUB_REF")==branch and env.get("GITHUB_WORKFLOW_REF")==workflow and
          PIN.fullmatch(sha_) and env.get("GITHUB_WORKFLOW_SHA")==sha_ and re.fullmatch(r"[1-9][0-9]{0,19}",run) and
          re.fullmatch(r"[1-9][0-9]{0,5}",attempt),"not-exact-hosted-source-only-workflow-attempt")
     return {"repository":REPO,"workflow":workflow,"head_sha":sha_,"run_id":int(run),"run_attempt":int(attempt)}
@@ -220,12 +224,13 @@ def main():
     for n in ("transport","http-proof","cache","pre-proof","fetch-log"):
         parser.add_argument("--"+n,type=Path)
     parser.add_argument("--brew-path")
+    parser.add_argument("--build-proof",action="store_true")
     a=parser.parse_args()
     try:
         spec,lock_sha=scope(a.lock,a.scope)
         verify_recipe(regular(a.recipe,16_384),spec)
         host={("Linux","x86_64")} if a.mode=="source" else {("Darwin","arm64")}
-        run=identity(spec,os.environ,host)
+        run=identity(spec,os.environ,host,build_proof=a.build_proof)
         expected=provenance(spec,lock_sha,run)
         if a.mode=="source":
             need(a.transport.is_dir() and not a.transport.is_symlink() and
