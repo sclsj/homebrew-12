@@ -1,0 +1,125 @@
+name: Durable Monterey pilot staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/staging-pilot.yml'
+      - 'locks/staging-pilot.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: experimental-monterey-pilot-staging
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STAGE_TAG: monterey-pilot-candidates-49701705724
+    outputs:
+      release_id: ${{ steps.store.outputs.release_id }}
+      manifest_sha: ${{ steps.store.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49701705724
+          name: generic-pilot-batch-candidates
+          path: sources/pilot
+      - name: Prepare pinned staging bundle
+        run: |
+          set -euxo pipefail
+          test "$(jq -r .stage locks/staging-pilot.json)" = "$STAGE_TAG"
+          python3 scripts/stage-bottles.py prepare locks/staging-pilot.json staging --sources sources
+      - name: Store candidates in an unpublished draft without overwrites
+        id: store
+        shell: bash
+        run: |
+          set -euo pipefail
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s --arg tag "$STAGE_TAG" 'add | map(select(.tag_name == $tag))')"
+          count="$(jq length <<<"$existing")"
+          if [ "$count" = 0 ]; then
+            jq -n --arg tag "$STAGE_TAG" --arg target "$GITHUB_SHA" \
+              '{tag_name:$tag,target_commitish:$target,name:"Experimental Monterey pilot staging",body:"CI-validated candidates only. Native Monterey bottle installation and production release gates remain outstanding. Do not publish.",draft:true,prerelease:true}' |
+              gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - > release.json
+          elif [ "$count" = 1 ]; then
+            jq '.[0]' <<<"$existing" > release.json
+          else
+            echo "Ambiguous release tag" >&2
+            exit 1
+          fi
+          jq -e --arg tag "$STAGE_TAG" '.draft == true and .tag_name == $tag' release.json >/dev/null
+          id="$(jq -r .id release.json)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" > assets.json
+          # Never replace a blob or accept extra files in this immutable bundle.
+          while IFS= read -r name; do
+            test -f "staging/$name"
+          done < <(jq -r '.[].name' assets.json)
+          for file in staging/*; do
+            name="$(basename "$file")"
+            matches="$(jq --arg name "$name" '[.[]|select(.name==$name)]' assets.json)"
+            count="$(jq length <<<"$matches")"
+            if [ "$count" = 1 ]; then
+              asset_id="$(jq -r '.[0].id' <<<"$matches")"
+              gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > existing-asset
+              cmp "$file" existing-asset
+            elif [ "$count" = 0 ]; then
+              gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$name" \
+                -H 'Content-Type: application/octet-stream' --input "$file" > uploaded.json
+              jq -e --arg name "$name" '.name == $name and .state == "uploaded"' uploaded.json >/dev/null
+            else
+              echo "Duplicate asset name" >&2
+              exit 1
+            fi
+          done
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -e '.draft == true' >/dev/null
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha=$(sha256sum staging/manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # GitHub requires push access to read draft releases. Keep this job
+    # limited to GET requests, with no publication or asset mutation.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: ${{ needs.stage.outputs.release_id }}
+      MANIFEST_SHA: ${{ needs.stage.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve only from durable draft storage on a separate runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" | jq -e '.draft == true' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" > assets.json
+          mkdir recovered
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          assets = json.loads(Path("assets.json").read_text())
+          assert len(assets) == 7
+          assert len({a["name"] for a in assets}) == 7
+          for a in assets:
+              assert re.fullmatch(r"manifest\.json|[0-9a-f]{64}\.(?:json|tar\.gz)", a["name"])
+              assert a["state"] == "uploaded"
+          PY
+          while IFS=$'\t' read -r id name; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "recovered/$name"
+          done < <(jq -r '.[] | [.id,.name] | @tsv' assets.json)
+          printf '%s  recovered/manifest.json\n' "$MANIFEST_SHA" | sha256sum -c -
+          python3 scripts/stage-bottles.py verify locks/staging-pilot.json recovered
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" | jq -e '.draft == true' >/dev/null

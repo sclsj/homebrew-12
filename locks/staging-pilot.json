@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "stage": "monterey-pilot-candidates-49701705724",
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [
+    {
+      "run_id": 49701705724,
+      "artifact": "generic-pilot-batch-candidates",
+      "artifact_id": 16954569743,
+      "directory": "pilot",
+      "bottles": {
+        "brotli": {
+          "version": "1.2.1",
+          "sha256": "4e71f2f1b5ab181acd3d41b703f2f6d839fed27887c7f794d379acf7add66436"
+        },
+        "oniguruma": {
+          "version": "6.9.10",
+          "sha256": "82d95e5726436a13135619e70276adff2812967ae8f15d93d926affe805dac3f"
+        },
+        "jq": {
+          "version": "1.8.2",
+          "sha256": "b834227858779d44ac54bbfa30341b417dc89c2b67420d88293fb4e4c08d466e"
+        }
+      }
+    }
+  ],
+  "official_dependencies": {}
+}
