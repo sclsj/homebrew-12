@@ -6,47 +6,37 @@
   "official_dependencies": {},
   "reviewed_system_build_tools": {},
   "roots": [
-    "bzip2",
-    "dos2unix",
-    "gnu-which",
-    "gperf",
-    "hello"
+    "double-conversion",
+    "llhttp",
+    "nsync"
   ],
   "formulas": {
-    "bzip2": {
-      "path": "Formula/b/bzip2.rb",
-      "sha256": "43f3c986aadfb1705ac7478ad01ed6a62304c3199b0cda3ac080022c253f8d79",
-      "version": "1.0.8",
+    "double-conversion": {
+      "path": "Formula/d/double-conversion.rb",
+      "sha256": "df2638492c069e303b7ec1efadc4d67aa2eb4cfc6bce0ebe56ba3cfbf318dfc1",
+      "version": "3.4.0",
       "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     },
-    "dos2unix": {
-      "path": "Formula/d/dos2unix.rb",
-      "sha256": "12c704bb9ff3ac332e8a042b94f5a18c3a49ecc39c7a23181e73592157a91fe1",
-      "version": "7.5.8",
+    "llhttp": {
+      "path": "Formula/l/llhttp.rb",
+      "sha256": "bdfc443c4c437751dcf9f8f6489891023f3a90968e6570902e7dd5e494d5b35c",
+      "version": "9.5.0",
       "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     },
-    "gnu-which": {
-      "path": "Formula/g/gnu-which.rb",
-      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
-      "version": "2.26",
+    "nsync": {
+      "path": "Formula/n/nsync.rb",
+      "sha256": "f7b824805eaa325a2f8bc204c56f40c06954c879485bf26e11d52f3eadd5816a",
+      "version": "1.30.0",
       "dependencies": [],
-      "host_tools": []
-    },
-    "gperf": {
-      "path": "Formula/g/gperf.rb",
-      "sha256": "70c5d1daa520a9bdd911ecfbb734467cfc86cf5bce5f4cc44339493e70c14ae0",
-      "version": "3.3",
-      "dependencies": [],
-      "host_tools": []
-    },
-    "hello": {
-      "path": "Formula/h/hello.rb",
-      "sha256": "2a003a319028369ab54ff7c974885c149a40346a28d01d60084e446826c42167",
-      "version": "2.12.3",
-      "dependencies": [],
-      "host_tools": []
+      "host_tools": [
+        "cmake"
+      ]
     }
   }
 }
