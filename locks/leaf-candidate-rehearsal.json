@@ -1,24 +1,14 @@
 {
   "schema": 1,
-  "run_id": 49870411529,
+  "run_id": 49871904505,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17033737676,
+    "id": 17033838360,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "f2c44913fa2a01230d956874e9a549fa55c8ca09a76db8685ec930d07f291c1c",
+    "sha256": "284a724724149770c1fc730ea7a650661528a24854b1330256e2f128373aa890",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "eatmemory": {
-      "version": "1.1.0",
-      "url": "https://github.com/julman99/eatmemory/archive/refs/tags/v1.1.0.tar.gz",
-      "sha256": "1cbd585adcf014beaecd442454f15eeac8364eab12dde39593acc0a503b41223",
-      "recipe": "Formula/e/eatmemory.rb",
-      "source_extension": "tar.gz",
-      "notices": {
-        "eatmemory-1-LICENSE.txt": "eatmemory-1.1.0/LICENSE"
-      }
-    },
     "libmikmod": {
       "version": "3.3.17",
       "url": "https://downloads.sourceforge.net/project/mikmod/libmikmod/3.3.17/libmikmod-3.3.17.tar.gz",
