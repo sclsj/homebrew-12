@@ -1,0 +1,85 @@
+name: Exact same-process libedit witness retrospective diagnostics
+on:
+  push:
+    branches: [dot/libedit-runtime-retro-diagnostics]
+    paths:
+      - '.github/workflows/monterey-libedit-witness-retro.yml'
+permissions:
+  actions: read
+jobs:
+  retrospective:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/libedit-runtime-retro-diagnostics'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Inspect the exact failed job privately without replay
+        id: classify
+        env:
+          READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          root=https://api.github.com/repos/sclsj/homebrew-12/actions/jobs/153629691851
+          fetch() {
+            if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+                --max-time 20 --max-filesize "$3" --header "Authorization: Bearer $READ_TOKEN" \
+                --header "X-GitHub-Api-Version: 2022-11-28" --header "Accept: application/vnd.github+json" \
+                "$1" --output "$2"; then
+              rm -f -- "$2"
+            fi
+          }
+          fetch "$root" "$work/job.json" 400000
+          fetch "$root/logs" "$work/job.log" 2000000
+          unset READ_TOKEN
+          LIBEDIT_RETRO="$work" /usr/bin/python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          p = Path(os.environ["LIBEDIT_RETRO"])
+          ALLOWED = set(["archive-identity-drift","competing-or-opaque-loaded-libedit","disk-header-invalid","disk-not-exact-arm64-dylib","disk-uuid-invalid","duplicate-loaded-image-name","el-init-ambiguous-header","el-init-owner-changed","el-init-owner-initial-opaque","evidence-too-large","exact-original-bottle-mismatch","file-changed-during-read","file-not-bounded-ordinary","initial-image-data-opaque","initial-image-set-unavailable","invalid-poured-audit","invalid-witness-protocol","libedit-el-init-failed","loaded-image-order-or-identity-changed","loaded-image-set-changed","loaded-image-set-changed-during-capture","loaded-libedit-file-changed","loaded-libedit-not-pinned-file","loaded-libedit-outside-reviewed-paths","loaded-libedit-uuid-mismatch","missing-exact-original-bottle-sha","missing-or-competing-loaded-system-curses","no-exact-el-init-address-owner","no-unique-reviewed-poured-libedit","not-exact-github-hosted-arm64-witness-ref","opaque-loaded-image-name","orchestrator-environment-override","original-bottle-metadata-changed","original-bottle-metadata-mismatch","pin-not-canonical-regular-file","poured-audit-not-current","poured-binary-digest-mismatch","poured-binary-or-audit-drift","private-caller-output-too-large","private-caller-pipe-unavailable","private-caller-rejected","private-caller-timeout","private-caller-write-failed","unreviewed-poured-linkage-or-target","private-input-or-host-operation-failed"])
+          def outcome():
+              try:
+                  j = json.loads((p / "job.json").read_bytes())
+                  expected = {"id":153629691851,"run_id":49856539457,"run_attempt":1,
+                              "head_sha":"88ffe9da78a4b0c1697be585bb2bdd521dac9242","head_branch":"dot/monterey-libedit-runtime-witness",
+                              "status":"completed","conclusion":"failure"}
+                  assert all(j.get(k)==v for k,v in expected.items())
+                  assert [s["name"] for s in j["steps"] if s["conclusion"]=="failure"] == [
+                      "Repeat exact source build/pour/test and observe the actual bound libedit provider"]
+              except (OSError, ValueError, AssertionError, KeyError, TypeError):
+                  return "pinned-job-refused"
+              log = p / "job.log"
+              if not log.is_file() or not 0 < log.stat().st_size <= 2000000:
+                  return "job-logs-unavailable"
+              data = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log.read_text(errors="replace"))
+              opts = set()
+              for line in data.splitlines():
+                  m = re.fullmatch(r"(?:\d{4}-\S+\s+)?libedit-runtime-witness-refused:([a-z0-9-]+)", line.rstrip())
+                  if m and m[1] in ALLOWED:
+                      opts.add(m[1])
+              return opts.pop() if len(opts)==1 else ("ambiguous-fixed-errors" if opts else "no-fixed-error-found")
+          code = outcome()
+          assert code in ALLOWED | {"pinned-job-refused", "job-logs-unavailable", "ambiguous-fixed-errors", "no-fixed-error-found"}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as f:
+              f.write("code=" + code + "\n")
+          PY
+  result:
+    needs: retrospective
+    if: needs.retrospective.result == 'success'
+    name: "Libedit pinned witness outcome [${{ needs.retrospective.outputs.code }}]"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Verify fixed status code shape
+        shell: bash
+        env:
+          CODE: ${{ needs.retrospective.outputs.code }}
+        run: '[[ "$CODE" =~ ^[a-z0-9-]{1,80}$ ]]'
