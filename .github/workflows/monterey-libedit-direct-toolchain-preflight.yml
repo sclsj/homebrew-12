@@ -2,7 +2,7 @@ name: Measure direct signed Apple toolchain for libedit without building
 on:
   push:
     branches: [dot/monterey-libedit-direct-toolchain-preflight]
-    paths: [.github/workflows/monterey-libedit-direct-toolchain-preflight.yml]
+    paths: [.github/workflows/monterey-libedit-direct-toolchain-preflight.yml, tests/test-probe-libedit-direct-toolchain.py]
   workflow_dispatch:
 permissions:
   contents: read

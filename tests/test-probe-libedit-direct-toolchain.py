@@ -82,8 +82,9 @@ class Toolchain(unittest.TestCase):
         self.assertTrue(p.is_host(e,"Darwin","arm64","15.8"))
         for update in ({"RUNNER_ENVIRONMENT":"self-hosted"},{"GITHUB_REF":"refs/heads/main"},{"GITHUB_ACTIONS":"false"}):
             self.assertFalse(p.is_host({**e,**update},"Darwin","arm64","15.8"))
-        with self.assertRaisesRegex(p.Refused,"not-hosted-reviewed-arm64"):
-            p.measure(io.BytesIO(b"PATH\n"))
+        with patch.dict(p.os.environ, {**e,"RUNNER_ENVIRONMENT":"self-hosted"}, clear=True):
+            with self.assertRaisesRegex(p.Refused,"not-hosted-reviewed-arm64"):
+                p.measure(io.BytesIO(b"PATH\n"))
 
     def test_codesign_requires_strict_apple_anchor(self):
         with patch.object(p,"fail_call") as mocked:
