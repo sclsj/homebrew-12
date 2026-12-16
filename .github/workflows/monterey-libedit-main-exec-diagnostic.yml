@@ -1,0 +1,82 @@
+name: Diagnose the canonical Xcode Python app main executable without a build
+on:
+  push:
+    branches: [dot/monterey-libedit-main-exec-diagnostic]
+    paths:
+      - '.github/workflows/monterey-libedit-main-exec-diagnostic.yml'
+      - 'scripts/probe-libedit-main-exec.py'
+      - 'tests/test-probe-libedit-main-exec.py'
+permissions:
+  contents: read
+jobs:
+  diagnosis:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-main-exec-diagnostic'
+    runs-on: macos-15
+    timeout-minutes: 6
+    outputs:
+      status: ${{ steps.probe.outputs.status }}
+      sha: ${{ steps.probe.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check fixture path, census and UUID refusals
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-probe-libedit-main-exec.py
+      - name: No-build no-provider-load observation of the exact signed candidate
+        id: probe
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-main-exec.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          compgen -e | /usr/bin/python3 -I -S -B scripts/probe-libedit-main-exec.py \
+            > "$work/result.json" 2> "$work/private.stderr" || rc=$?
+          /usr/bin/python3 -I -S -B - "$work/result.json" "$rc" <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert not p.is_symlink() and 0<p.stat().st_size<400
+          r=json.loads(p.read_bytes())
+          status=r["status"]
+          if status=="xcode-python-app-main-executable-observed":
+              assert sys.argv[2]=="0" and set(r)=={"status","app_main_executable_sha256"}
+              sha=r["app_main_executable_sha256"]
+              assert re.fullmatch(r"[a-f0-9]{64}",sha)
+          else:
+              assert sys.argv[2]!="0" and set(r)=={"status"} and status in {
+                  "main-launcher-handshake-refused","main-api-unavailable","main-nsget-path-not-exact",
+                  "main-dyld-index-address-not-exact","main-dyld-framework-not-exact","main-loaded-uuid-not-exact",
+                  "main-census-not-stable","main-child-refused","main-host-not-exact","main-reviewed-source-not-exact",
+                  "main-pinned-toolchain-not-exact","main-app-file-not-exact","main-app-signature-not-apple",
+                  "main-app-arm-uuid-unproven","main-launch-failed","main-launch-result-not-exact",
+                  "main-postlaunch-file-drift"}
+              sha="none"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("status="+status,file=out)
+              print("sha="+sha,file=out)
+          PY
+          test "$rc" = 0
+  observation:
+    needs: diagnosis
+    if: always() && needs.diagnosis.outputs.status != ''
+    name: libedit main-exec ${{ needs.diagnosis.outputs.status }} sha ${{ needs.diagnosis.outputs.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check bounded evidence shape without runner image access
+        shell: bash
+        env:
+          RESULT: ${{ needs.diagnosis.outputs.status }}
+          SHA: ${{ needs.diagnosis.outputs.sha }}
+        run: |
+          [[ "$RESULT" =~ ^[a-z-]{8,55}$ ]]
+          if [[ "$RESULT" == xcode-python-app-main-executable-observed ]]; then
+            [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          else
+            [[ "$SHA" == none ]]
+          fi
