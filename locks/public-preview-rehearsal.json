@@ -2,18 +2,17 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49827529230",
-  "core_sha": "bac239c542d8c770161ed05dd51b1097a5c1b030",
-  "baseline": "885d32ab960dcf1c09ebfef14d3d0b149bb2b8f6",
+  "core_ref": "monterey-arm64-ci-preview-49829405445",
+  "core_sha": "55b3fb8b00366dc02e3f6ec2e56cd5c8d72b0254",
+  "baseline": "bac239c542d8c770161ed05dd51b1097a5c1b030",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49827529230",
-      "manifest_sha256": "885c8a01bf5a685ca27ba1c020c4d5ad55a2a902ccac16cc53387e8f8b711f80",
+      "tag": "monterey-arm64-batch-49829405445",
+      "manifest_sha256": "6c9ac6abeaee41c854e37623613f5134dc1b5de718d96fbc84e631ae50909aa7",
       "recipes": {
-        "jbigkit": "Formula/j/jbigkit.rb",
-        "samurai": "Formula/s/samurai.rb",
-        "utftex": "Formula/u/utftex.rb"
+        "libntlm": "Formula/lib/libntlm.rb",
+        "libunibreak": "Formula/lib/libunibreak.rb"
       }
     }
   ]
