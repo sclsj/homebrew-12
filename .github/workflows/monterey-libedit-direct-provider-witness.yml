@@ -63,7 +63,7 @@ jobs:
                   "postlaunch-toolchain-not-exact", "direct-launch-refused",
                   "direct-launch-no-result", "direct-launch-result-invalid",
                   "direct-handshake-refused", "direct-post-environment-refused",
-                  "provider-census-unavailable", "provider-census-pinned-images",
+                  "provider-census-unavailable",
                   "provider-census-out-of-scope-image", "provider-census-libedit-present",
                   "provider-census-competing-python", "provider-census-curses-not-exclusive",
                   "provider-census-fixed-image-missing", "provider-load-refused",
@@ -71,7 +71,18 @@ jobs:
                   "provider-symbol-path-mismatch", "provider-census-transition-mismatch",
                   "provider-macho-header-invalid", "provider-macho-load-command-invalid",
                   "provider-macho-uuid-invalid", "provider-census-final-drift",
-                  "provider-image-unavailable", "provider-preflight-refused"}
+                  "provider-image-unavailable", "provider-preflight-refused",
+                  *(
+                      f"provider-{phase}-exe-{exe}-fw-{fw}"
+                      for phase in ("base","post")
+                      for exe in ("exact","alias","inode","ambiguous","missing")
+                      for fw in ("exact","alias","inode","ambiguous","missing")
+                      if (exe,fw)!=("exact","exact")
+                  ),
+                  *(
+                      f"provider-{phase}-duplicate-{which}"
+                      for phase in ("base","post") for which in ("exe","fw","both")
+                  )}
               digest="none"
           with open(os.environ["GITHUB_OUTPUT"],"a") as out:
               print("status="+status,file=out)

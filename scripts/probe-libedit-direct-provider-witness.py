@@ -28,7 +28,7 @@ PATH = Path(__file__).resolve()
 # Only fixed labels cross the sterile child boundary, via bounded exit codes.
 CHILD_FAILURES = (
     "direct-handshake-refused", "direct-post-environment-refused",
-    "provider-census-unavailable", "provider-census-pinned-images",
+    "provider-census-unavailable",
     "provider-census-out-of-scope-image", "provider-census-libedit-present",
     "provider-census-competing-python", "provider-census-curses-not-exclusive",
     "provider-census-fixed-image-missing", "provider-load-refused",
@@ -38,7 +38,20 @@ CHILD_FAILURES = (
     "provider-macho-uuid-invalid", "provider-census-final-drift",
     "provider-image-unavailable", "provider-preflight-refused",
 )
-CHILD_EXIT = {name: 74 + i for i, name in enumerate(CHILD_FAILURES)}
+# Deterministic diagnostic-only pairs. Never forward dyld paths or stat fields.
+CENSUS_PHASES = ("base","post")
+PIN_STATES = ("exact","alias","inode","ambiguous","missing")
+PIN_FAILURES = tuple(
+    f"provider-{phase}-exe-{exe}-fw-{fw}"
+    for phase in CENSUS_PHASES for exe in PIN_STATES for fw in PIN_STATES
+    if (exe,fw)!=("exact","exact")
+) + tuple(
+    f"provider-{phase}-duplicate-{which}"
+    for phase in CENSUS_PHASES for which in ("exe","fw","both")
+)
+CHILD_FAILURES += PIN_FAILURES
+CHILD_EXIT_START = 20
+CHILD_EXIT = {name: CHILD_EXIT_START + i for i, name in enumerate(CHILD_FAILURES)}
 PREFLIGHT_STATUS = set(CHILD_FAILURES) | {
     "host-wrong", "outer-environment-refused",
     "reviewed-helper-mismatch", "prelaunch-toolchain-not-exact",
@@ -130,12 +143,65 @@ def canonical_image(raw):
     return name
 
 
+def inode_stamp(st):
+    return (st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
+def diagnose_alias(observed, expected):
+    # Diagnostic only, after strict equality has failed. Never make an image
+    # eligible because it shares an inode. Do not resolve outside Xcode app
+    # path candidates or read file contents.
+    observed,expected=Path(observed),Path(expected)
+    if (len(observed.parts)<4 or observed.parts[:2]!=("/","Applications")
+            or not re.fullmatch(r"Xcode(?:[-_.][A-Za-z0-9_.-]+)?[.]app",observed.parts[2])):
+        return None
+    flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+    try:
+        root=Path(*expected.parts[:3])  # Reviewed selected Xcode app, not an input alias root.
+        fixed=expected.resolve(strict=True)
+        resolved=observed.resolve(strict=True)
+        if fixed!=expected or not resolved.is_relative_to(root):
+            return None
+        with os.fdopen(os.open(expected,flags),"rb") as target, os.fdopen(os.open(resolved,flags),"rb") as other:
+            a,b=os.fstat(target.fileno()),os.fstat(other.fileno())
+            if (not stat.S_ISREG(a.st_mode) or not stat.S_ISREG(b.st_mode) or a.st_ino<=0
+                    or inode_stamp(a)!=inode_stamp(b)):
+                return None
+            stamp=inode_stamp(a)
+            if (observed.resolve(strict=True)!=resolved or expected.resolve(strict=True)!=fixed
+                    or any(inode_stamp(v)!=stamp for v in (os.stat(observed),os.stat(expected),
+                        os.fstat(target.fileno()),os.fstat(other.fileno())))):
+                return None
+            return "alias" if resolved==fixed else "inode"
+    except (OSError,ValueError,RuntimeError):
+        return None
+
+
+def pin_state(paths, expected):
+    if str(expected) in paths:
+        return "exact"
+    proven=[kind for name in paths if (kind:=diagnose_alias(name,expected)) is not None]
+    if len(proven)>1:
+        return "ambiguous"
+    return proven[0] if proven else "missing"
+
+
 def image_gate(rows, python, framework, *, require_apple):
-    need(0 < len(rows) <= MAX_IMAGES and len(set(rows)) == len(rows),"provider-census-unavailable")
+    need(0 < len(rows) <= MAX_IMAGES,"provider-census-unavailable")
     paths=[path for path,addr in rows]
-    need(len(set(paths))==len(paths) and len({a for _p,a in rows})==len(paths)
+    phase="post" if require_apple else "base"
+    exe_count,fw_count=paths.count(str(python)),paths.count(str(framework))
+    # Pinned duplicates used to stop at the general duplicate row/path check;
+    # they still stop, now with a fixed target label.
+    if exe_count>1 or fw_count>1:
+        which="both" if exe_count>1 and fw_count>1 else "exe" if exe_count>1 else "fw"
+        raise Refused(f"provider-{phase}-duplicate-{which}")
+    need(len(set(rows))==len(rows) and len(set(paths))==len(paths)
+         and len({a for _p,a in rows})==len(paths)
          and all(a>0 for _p,a in rows),"provider-census-unavailable")
-    need(paths.count(str(python))==1 and paths.count(str(framework))==1,"provider-census-pinned-images")
+    if (exe_count,fw_count)!=(1,1):
+        exe,fw=pin_state(paths,python),pin_state(paths,framework)
+        raise Refused(f"provider-{phase}-exe-{exe}-fw-{fw}")
     curses=[]
     for name in paths:
         p=PurePosixPath(name)
@@ -243,7 +309,7 @@ def child(h,arg):
 
 def check_child_result(r):
     if r.returncode != 0:
-        index=r.returncode-74
+        index=r.returncode-CHILD_EXIT_START
         reason=CHILD_FAILURES[index] if 0 <= index < len(CHILD_FAILURES) else "direct-launch-no-result"
         raise Refused(reason)
     need(r.stdout==TERMINAL,"direct-launch-result-invalid")

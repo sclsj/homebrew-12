@@ -89,7 +89,7 @@ class Preflight(unittest.TestCase):
     def test_census_exact_reasons(self):
         images=[(str(P),1),(str(F),2),("/usr/lib/libSystem.B.dylib",3),(gate.APPLE,4)]
         cases=[
-            (images[1:],"provider-census-pinned-images"),
+            (images[1:],"provider-post-exe-missing-fw-exact"),
             (images+[("/usr/lib/libncurses.dylib",5)],"provider-census-curses-not-exclusive"),
             (images[:-1],"provider-census-fixed-image-missing"),
             (images+[("/opt/homebrew/lib/anything.dylib",5)],"provider-census-out-of-scope-image"),
@@ -102,6 +102,42 @@ class Preflight(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaises(gate.Refused) as got:
                 gate.image_gate(rows,P,F,require_apple=True)
             self.assertEqual(str(got.exception),reason)
+
+
+    def test_fixed_pin_breakdown_never_admits_an_alias(self):
+        alias=str(X/"Contents/Developer/PythonRawAlias")
+        with patch.object(gate,"diagnose_alias",side_effect=lambda n,p:"alias" if n==alias and p==P else None):
+            for post, phase in ((False,"base"),(True,"post")):
+                cases=[([(alias,1),(str(F),2)],f"provider-{phase}-exe-alias-fw-exact"),
+                       ([(str(P),1)],f"provider-{phase}-exe-exact-fw-missing"),
+                       ([(gate.APPLE,3)],f"provider-{phase}-exe-missing-fw-missing"),
+                       ([(str(P),1),(str(P),2),(str(F),3)],f"provider-{phase}-duplicate-exe"),
+                       ([(str(P),1),(str(F),2),(str(F),3)],f"provider-{phase}-duplicate-fw"),
+                       ([(str(P),1),(str(P),2),(str(F),3),(str(F),4)],
+                        f"provider-{phase}-duplicate-both")]
+                for rows, label in cases:
+                    with self.subTest(label=label), self.assertRaises(gate.Refused) as got:
+                        gate.image_gate(rows,P,F,require_apple=post)
+                    self.assertEqual(str(got.exception),label)
+                    self.assertIn(label,gate.CHILD_EXIT)
+
+    def test_alias_evidence_requires_exact_resolved_file_and_stable_fstats(self):
+        from contextlib import nullcontext
+        a=X/"Alias"
+        hard=X/"SameInodeDifferentRealPath"
+        st=types.SimpleNamespace(st_dev=3,st_ino=9,st_mode=0o100644,st_size=10,st_mtime_ns=9,st_ctime_ns=6)
+        changed=types.SimpleNamespace(**(vars(st)|{"st_ino":19}))
+        fake=types.SimpleNamespace(fileno=lambda:3)
+        with patch.object(gate.os,"open",return_value=3) as opn, \
+             patch.object(gate.os,"fdopen",side_effect=lambda *_:nullcontext(fake)), \
+             patch.object(Path,"resolve",autospec=True,side_effect=lambda p,**_:P if p==a else p), \
+             patch.object(gate.os,"fstat",side_effect=[st,st,st,st,st,st,st,st,st,changed]), \
+             patch.object(gate.os,"stat",return_value=st):
+            self.assertEqual(gate.diagnose_alias(str(a),P),"alias")
+            self.assertEqual(gate.diagnose_alias(str(hard),P),"inode")
+            self.assertIsNone(gate.diagnose_alias(str(a),P))
+            self.assertIsNone(gate.diagnose_alias("/tmp/same-name",P))
+            self.assertEqual(opn.call_count,6)
 
 
 if __name__=="__main__":
