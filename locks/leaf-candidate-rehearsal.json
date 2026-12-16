@@ -1,22 +1,32 @@
 {
   "schema": 1,
-  "run_id": 49852858122,
+  "run_id": 49854115597,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17025491588,
+    "id": 17027165248,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "5cb7a4e8a06244f1a6acb7d8572590b0adaab9d987251c1c249cf9c10d8db7cb",
+    "sha256": "e3825047bb44ca191f49dc59c1963f01432049e765359c6854f9e623d55750bd",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "c2048": {
-      "version": "1.0.5",
-      "url": "https://github.com/mevdschee/2048.c/archive/refs/tags/v1.0.5.tar.gz",
-      "sha256": "83b9008dc77d7ab2ad721d7316551fb015dce97c40337a354040fe45d8296fd4",
-      "recipe": "Formula/c/c2048.rb",
+    "dasm": {
+      "version": "2.20.18",
+      "url": "https://github.com/dasm-assembler/dasm/archive/refs/tags/v2.20.18.tar.gz",
+      "sha256": "6cae2ff107c7447d601366f75a1dad86504deff7fe4c0181c145dbc83e249aaf",
+      "recipe": "Formula/d/dasm.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "c2048-1-LICENSE.txt": "2048.c-1.0.5/LICENSE"
+        "dasm-1-LICENSE.txt": "dasm-2.20.18/LICENSE"
+      }
+    },
+    "giflib": {
+      "version": "6.1.3",
+      "url": "https://downloads.sourceforge.net/project/giflib/giflib-6.x/giflib-6.1.3.tar.gz",
+      "sha256": "b65b66b99f0424b93525f987386f22fc5efb9da2bfc92ad4a532249aaffbab0e",
+      "recipe": "Formula/g/giflib.rb",
+      "source_extension": "tar.gz",
+      "notices": {
+        "giflib-1-LICENSE.txt": "giflib-6.1.3/COPYING"
       }
     }
   }
