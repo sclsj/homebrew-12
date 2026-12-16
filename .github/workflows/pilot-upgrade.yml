@@ -105,9 +105,24 @@ jobs:
           switch_kegs() {
             test "${GITHUB_ACTIONS:-}" = true
             test "${RUNNER_ENVIRONMENT:-}" = github-hosted
-            HOMEBREW_MONTEREY_PILOT_RUNNER="$RUNNER_ENVIRONMENT" \
+            local log="overlay/relink-$1.log"
+            if ! HOMEBREW_MONTEREY_PILOT_RUNNER="$RUNNER_ENVIRONMENT" \
               HOMEBREW_MONTEREY_PILOT_SWITCH="$1" HOMEBREW_DEVELOPER=1 \
-              brew ruby scripts/pilot-switch-kegs.rb
+              brew ruby scripts/pilot-switch-kegs.rb >"$log" 2>&1; then
+              # Expose only expected diagnostic lines, never the environment.
+              /usr/bin/python3 - "$log" <<'PY_RELINK'
+          import re
+          import sys
+          from pathlib import Path
+          pattern = re.compile(r"(?:Error:|Usage:|Disposable hosted CI only|Unsupported phase|Unexpected active keg|Target unexpectedly linked|Link switch failed|scripts/pilot-switch-kegs\.rb:)")
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          for line in [line for line in lines if pattern.search(line)][:6]:
+              message = line[:350].replace("%", "%25")
+              print(f"::error title=Legacy relink detail::{message}")
+          PY_RELINK
+              return 1
+            fi
+            cat "$log"
           }
           brew config
           /usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory overlay/serve > overlay/http.log 2>&1 &
