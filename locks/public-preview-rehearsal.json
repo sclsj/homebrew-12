@@ -2,23 +2,24 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49847001637",
-  "core_sha": "fd5a7e08bfcd82ef3680b8d94102e2baabc20038",
-  "baseline": "85b0f86c6cf8a033692a6de6c1da3e5356772dc6",
+  "core_ref": "monterey-arm64-ci-preview-49847544856",
+  "core_sha": "97c92d7edf56bd504ef04bf8609be25e4c10b18d",
+  "baseline": "fd5a7e08bfcd82ef3680b8d94102e2baabc20038",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49847001637",
-      "manifest_sha256": "adc713796bdea983beff6a3896e70c6f194c88a9a42307ee7150f3737bf2ae60",
+      "tag": "monterey-arm64-batch-49847544856",
+      "manifest_sha256": "b36aaadb31786c5d7d67cae43e534912925acc40343be595ae6d269b85191f2b",
       "recipes": {
-        "ansifilter": "Formula/a/ansifilter.rb"
+        "bchunk": "Formula/b/bchunk.rb",
+        "bgrep": "Formula/b/bgrep.rb"
       }
     },
     {
-      "tag": "monterey-arm64-batch-49847032591",
-      "manifest_sha256": "74bdbca89286465e900b225491a18ad139677393eab2d0dac66aed57faca42bc",
+      "tag": "monterey-arm64-batch-49848168000",
+      "manifest_sha256": "8a05fd9ccd40e6ddaa184428004b297dfab3de319162fb465c23451664e9f266",
       "recipes": {
-        "clzip": "Formula/c/clzip.rb"
+        "clac": "Formula/c/clac.rb"
       }
     }
   ]
