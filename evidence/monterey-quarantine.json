@@ -29,17 +29,17 @@
       "release_status": "not published"
     },
     {
-      "formula": "ncurses",
-      "version": "6.6",
+      "formula": "luajit",
+      "version": "2.1.1795877850",
       "target": "arm64_monterey",
       "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
-      "source_sha256": "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
+      "source_sha256": "f3d3ac2702e8fac5e7db30d8ac8092e5180113f769d6f5ae0ac88d1f79c2ae9e",
       "host": "GitHub-hosted macOS 15 ARM64 with Monterey target selection",
-      "state": "quarantined-fixed-cellar-export",
-      "reason": "Hosted build, repour and formula tests passed, but original bottle metadata required the fixed /opt/homebrew/Cellar path. The current release adapter supports only relocatable cellar modes. This is not a native compatibility failure.",
-      "failed_run": 49818130175,
-      "diagnostic_run": 49819679463,
-      "required_to_retry": "A specifically reviewed fixed-cellar release path that preserves the exact path and rejects unsupported prefixes, followed by full ordinary Legacy and HTTPS gates. Do not relabel this bottle as relocatable.",
+      "state": "quarantined-hosted-runpath-audit",
+      "reason": "Built library and executable both record LC_RPATH @loader_path/../../../../lib; the current unchanged audit rejects that escape to a broad prefix location. No native incompatibility claim.",
+      "failed_run": 49827528435,
+      "diagnostic_run": 49829060035,
+      "required_to_retry": "Review the upstream linker flags and exact relocation/linkage requirement; a fresh scoped recipe and proof of every required loader resolution must pass the same tests. Do not add a generic runpath exception.",
       "release_status": "not published"
     }
   ]

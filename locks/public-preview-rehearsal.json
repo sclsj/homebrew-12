@@ -2,27 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49823120324",
-  "core_sha": "885d32ab960dcf1c09ebfef14d3d0b149bb2b8f6",
-  "baseline": "90ef0dc3d608c29183d6d2b764e5f58f3d45290e",
+  "core_ref": "monterey-arm64-ci-preview-49827529230",
+  "core_sha": "bac239c542d8c770161ed05dd51b1097a5c1b030",
+  "baseline": "885d32ab960dcf1c09ebfef14d3d0b149bb2b8f6",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49823120324",
-      "manifest_sha256": "b34a1f534da112f80ce08becedd9d6bb15e8d4b16063652a3e4b5149a5080b2f",
+      "tag": "monterey-arm64-batch-49827529230",
+      "manifest_sha256": "885c8a01bf5a685ca27ba1c020c4d5ad55a2a902ccac16cc53387e8f8b711f80",
       "recipes": {
-        "duktape": "Formula/d/duktape.rb",
-        "libfastjson": "Formula/lib/libfastjson.rb",
-        "tree-sitter": "Formula/t/tree-sitter.rb"
-      }
-    },
-    {
-      "tag": "monterey-arm64-batch-49823137162",
-      "manifest_sha256": "90fcc215f956e8e08e28af17bf444763cb33ace9ee7f3e68e13f6b009035f255",
-      "recipes": {
-        "ncompress": "Formula/n/ncompress.rb",
-        "nspr": "Formula/n/nspr.rb",
-        "onigmo": "Formula/o/onigmo.rb"
+        "jbigkit": "Formula/j/jbigkit.rb",
+        "samurai": "Formula/s/samurai.rb",
+        "utftex": "Formula/u/utftex.rb"
       }
     }
   ]
