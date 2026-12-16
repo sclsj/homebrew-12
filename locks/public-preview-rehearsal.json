@@ -2,18 +2,16 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49914391886",
-  "core_sha": "eac77731c792513d898aac5a60f291617799ff0c",
-  "baseline": "3908824dca741ddf782b0bd63f098fc9dc81a93a",
+  "core_ref": "monterey-arm64-ci-preview-49918637156",
+  "core_sha": "6ebe92c018b3b8d3cf058e8a8957458c67274dc1",
+  "baseline": "eac77731c792513d898aac5a60f291617799ff0c",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49914391886",
-      "manifest_sha256": "ccf70a1e584f27e7cb191cbdfdcaeaf1c24f6c78d338094ab10325d9dec77e64",
+      "tag": "monterey-arm64-batch-49918637156",
+      "manifest_sha256": "62052f693f48b2063986a37f226ba681d2031f0eed30b8bd04cf58470f87bec7",
       "recipes": {
-        "agedu": "Formula/a/agedu.rb",
-        "trec_eval": "Formula/t/trec_eval.rb",
-        "ls-hpack": "Formula/l/ls-hpack.rb"
+        "geographiclib": "Formula/g/geographiclib.rb"
       }
     }
   ]

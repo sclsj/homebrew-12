@@ -735,6 +735,13 @@
         "sha256": "aa0e5a0ed19e6b3962b0cb35ea80c01b2aa8ecd43ebaed34cc940ae1ec5f3750",
         "version": "10.0"
       }
+    },
+    "closed-cohort-49918637156": {
+      "geographiclib": {
+        "dependencies": {},
+        "sha256": "a2ab3f4e7a2037fc015b3dbd1d583ebbf40152ace9ba757b43fb9fbf9c687ddf",
+        "version": "2.7"
+      }
     }
   },
   "events": [
@@ -1503,6 +1510,19 @@
       "release_manifest_sha256": "ccf70a1e584f27e7cb191cbdfdcaeaf1c24f6c78d338094ab10325d9dec77e64",
       "scope": "Fresh exact hosted source builds, corresponding sources and notices, ordinary legacy Brew pours and formula tests, every public HTTPS asset independently verified. No native or full Monterey ABI proof.",
       "source": "https://github.com/sclsj/homebrew-12/actions/runs/49916724431",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "closed-cohort-49918637156",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "geographiclib"
+      ],
+      "public_release": "https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-49918637156",
+      "release_manifest_sha256": "62052f693f48b2063986a37f226ba681d2031f0eed30b8bd04cf58470f87bec7",
+      "scope": "Fresh exact hosted source builds, corresponding sources and notices, ordinary legacy Brew pours and formula tests, every public HTTPS asset independently verified. No native or full Monterey ABI proof.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49920962587",
       "target": "arm64_monterey"
     }
   ],
