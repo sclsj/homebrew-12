@@ -1,0 +1,80 @@
+name: Build first Monterey expansion batch
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-expansion-leaves.yml'
+      - 'locks/expansion-leaves.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      CORE_REV: a3533922a798949706845bbaf0a03f642ef1f7da
+      CORE_REMOTE: https://github.com/sclsj/homebrew-core.git
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORCE_BREWED_CURL: ''
+      HOMEBREW_FORCE_BREWED_GIT: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the pinned public core and record the toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          mkdir -p results
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then git -C "$core" init; fi
+          if git -C "$core" remote get-url origin >/dev/null 2>&1; then
+            git -C "$core" remote set-url origin "$CORE_REMOTE"
+          else
+            git -C "$core" remote add origin "$CORE_REMOTE"
+          fi
+          git -C "$core" fetch --depth=1 origin "$CORE_REV"
+          git -C "$core" checkout --detach "$CORE_REV"
+          brew trust homebrew/core
+          brew config > results/host-config.txt
+          brew list --versions cmake > results/host-tools.txt || true
+          if [ ! -s results/host-tools.txt ]; then
+            brew install cmake
+            brew list --versions cmake > results/host-tools.txt
+          fi
+          /usr/bin/python3 scripts/inventory-core.py "$core" "$CORE_REV" > results/core-inventory.json
+          jq .formula_count results/core-inventory.json
+          /usr/bin/python3 scripts/stage-bottles.py prepare locks/expansion-leaves.json staging --sources .
+      - name: Resolve and build only the explicitly allowed leaves
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -euo pipefail
+          trap 'printf "::error title=Leaf expansion::Stopped at shell line %s\n" "$LINENO" >&2' ERR
+          /usr/bin/python3 scripts/resolve-batch.py --lock locks/expansion-leaves.json             --core-revision "$CORE_REV" --metadata-out results/target-metadata.json             --allow-build tree --allow-build xxhash --allow-host cmake tree xxhash > results/plan.json
+          jq -e '.counts == {build:2, official:0, staged:0}' results/plan.json
+          /usr/bin/python3 scripts/execute-batch.py results/plan.json staging locks/expansion-leaves.json results | tee results/execute.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monterey-leaf-expansion-evidence
+          path: |
+            results/*.json
+            results/*.log
+            results/*.txt
+            results/*.tar.gz
+          if-no-files-found: warn

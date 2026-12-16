@@ -1,0 +1,128 @@
+{
+  "baselines": {
+    "public-pilot": {
+      "brotli": {
+        "dependencies": {},
+        "sha256": "4e71f2f1b5ab181acd3d41b703f2f6d839fed27887c7f794d379acf7add66436",
+        "version": "1.2.1"
+      },
+      "jq": {
+        "dependencies": {
+          "oniguruma": "82d95e5726436a13135619e70276adff2812967ae8f15d93d926affe805dac3f"
+        },
+        "sha256": "b834227858779d44ac54bbfa30341b417dc89c2b67420d88293fb4e4c08d466e",
+        "version": "1.8.2"
+      },
+      "lz4": {
+        "dependencies": {},
+        "sha256": "2f600a7e8a78b3661aa68716072038706884ad1be759f462cb0d8883c635ce70",
+        "version": "1.11.1"
+      },
+      "lzo": {
+        "dependencies": {},
+        "sha256": "e16072e8ef7a8810284ccea232a7333a2b620367814b133a455217d22e89ae8e",
+        "version": "2.10"
+      },
+      "oniguruma": {
+        "dependencies": {},
+        "sha256": "82d95e5726436a13135619e70276adff2812967ae8f15d93d926affe805dac3f",
+        "version": "6.9.10"
+      },
+      "squashfs": {
+        "dependencies": {
+          "lz4": "2f600a7e8a78b3661aa68716072038706884ad1be759f462cb0d8883c635ce70",
+          "lzo": "e16072e8ef7a8810284ccea232a7333a2b620367814b133a455217d22e89ae8e",
+          "xz": "077871999ccfd0b897020c132e28e365ab52f61bae210c822e35c51a5fed5fbe",
+          "zstd": "558ce553f1a0a000e077a28669ba01df0bc3a6e29b19f40be140046397942622"
+        },
+        "sha256": "6e9bb85c2bfdf673f93409d236dd271f715b884a86cbd2756688e9575da09761",
+        "version": "4.7.5"
+      },
+      "xz": {
+        "dependencies": {},
+        "sha256": "077871999ccfd0b897020c132e28e365ab52f61bae210c822e35c51a5fed5fbe",
+        "version": "5.8.5"
+      },
+      "zstd": {
+        "dependencies": {
+          "lz4": "2f600a7e8a78b3661aa68716072038706884ad1be759f462cb0d8883c635ce70",
+          "xz": "077871999ccfd0b897020c132e28e365ab52f61bae210c822e35c51a5fed5fbe"
+        },
+        "sha256": "558ce553f1a0a000e077a28669ba01df0bc3a6e29b19f40be140046397942622",
+        "version": "1.6.0"
+      }
+    }
+  },
+  "events": [
+    {
+      "baseline": "public-pilot",
+      "environment": "macOS 15 ARM64; legacy Brew 4.4.17 selecting arm64_monterey",
+      "label": "ci-verified",
+      "packages": [
+        "brotli",
+        "jq",
+        "lz4",
+        "lzo",
+        "oniguruma",
+        "squashfs",
+        "xz",
+        "zstd"
+      ],
+      "scope": "Public HTTPS bottle pours, receipt and hash verification, native-host smoke tests (not Monterey).",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49786060697",
+      "target": "arm64_monterey"
+    },
+    {
+      "baseline": "public-pilot",
+      "environment": "macOS 12.6.7 ARM64; Brew 4.4.17 at isolated nonstandard prefixes",
+      "label": "native-runtime-verified",
+      "os_build": "21G651",
+      "packages": [
+        "brotli",
+        "jq",
+        "lz4",
+        "lzo",
+        "oniguruma",
+        "squashfs",
+        "xz",
+        "zstd"
+      ],
+      "release_manifest_sha256": "0e74ae19454e1deddf43224b2307043d99cef2bc0b24404f7f3574154a862c60",
+      "scope": "Owner-supplied report: exact pins; clean pour and batch upgrade via loopback; functional and loader smoke checks, including LZO through SquashFS and Oniguruma through jq. No native rollback, public end-to-end install, or standard-prefix claim.",
+      "source": "docs/monterey-release-gates.md",
+      "source_artifact": 16976342519,
+      "target": "arm64_monterey"
+    }
+  ],
+  "historical_observations": [
+    {
+      "bottles": {
+        "xz": {
+          "dependencies": {},
+          "sha256": "9d688f5e93dc94373f0290044be4f38565a9f6d2ee30d9ee17f7be0d4dfb90f4"
+        }
+      },
+      "os_build": "21G651",
+      "scope": "Extracted native round trip with DYLD override. CI digest; local receipt/archive digest not verified.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49246819151/artifacts/16731507363"
+    },
+    {
+      "bottles": {
+        "jq": {
+          "dependencies": {
+            "oniguruma": "8f0007bd7cf10e66e8329a04148752e431590bd33cb7995b0fbcdef028e4ea61"
+          },
+          "sha256": "7e76267ce73fc0f7f7ff7de9e9292cccc5f3c95f838a579cafba0775688f01b9"
+        },
+        "oniguruma": {
+          "dependencies": {},
+          "sha256": "8f0007bd7cf10e66e8329a04148752e431590bd33cb7995b0fbcdef028e4ea61"
+        }
+      },
+      "os_build": "21G651",
+      "scope": "Extracted native regex with DYLD override. CI digests; no local archive checksum or loaded-library trace.",
+      "source": "https://github.com/sclsj/homebrew-12/actions/runs/49249998416/artifacts/16733456568"
+    }
+  ],
+  "schema": 1
+}

@@ -1,0 +1,24 @@
+name: Monterey automation regression tests
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-automation-tests.yml'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'evidence/**'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run fixture suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in tests/test-*.py; do python3 "$suite" -v; done

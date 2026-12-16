@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Bounded Monterey import audit; success is NOT a whole-package ABI claim."""
+import argparse
+import json
+import struct
+from pathlib import Path
+
+LD={0xc, 0x80000018, 0x8000001f, 0x20, 0x80000023}
+DYLD_INFO={0x22,0x80000022}
+CHAIN=0x80000034
+BUILD_VERSION=0x32
+OLDER_MIN=0x24
+MAC12=0x000c0000
+ARM64=0x0100000c
+
+class Unsupported(ValueError):
+    pass
+
+def require(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+def take(data, offset, length):
+    require(0<=offset<=len(data) and 0<=length<=len(data)-offset,"out-of-range file extent")
+    return data[offset:offset+length]
+
+def fields(fmt, data, offset=0):
+    return struct.unpack(fmt,take(data,offset,struct.calcsize(fmt)))
+
+def cstr(data, p):
+    require(0<=p<len(data),"out-of-range string")
+    end=data.find(b"\0",p)
+    require(end>p,"missing or empty NUL-terminated string")
+    return data[p:end].decode("utf-8"),end+1
+
+def leb(data,p,signed=False):
+    val=0
+    for i in range(10):
+        byte,=fields("<B",data,p)
+        p+=1
+        val|=(byte&127)<<(i*7)
+        if byte<128:
+            if signed and byte&64:
+                val-=1<<(7*(i+1))
+            require(-(1<<63)<=val<(1<<63 if signed else 1<<64),"oversized bind LEB128")
+            return val,p
+    raise ValueError("unterminated bind LEB128")
+
+def bindings(s,lazy=False):
+    p=0
+    ordinal=0
+    symbol=None
+    weak=False
+    have_segment=False
+    ended=False
+    while p<len(s):
+        code=s[p]
+        p+=1
+        op,imm=code&240,code&15
+        ended=op==0
+        if op==0:
+            require(imm==0,"invalid bind DONE")
+            if lazy:
+                ordinal,symbol,weak,have_segment=0,None,False,False
+                continue
+            require(not any(s[p:]),"nonpadding bytes after bind DONE")
+            break
+        if op==0x10:
+            ordinal=imm
+        elif op==0x20:
+            ordinal,p=leb(s,p)
+        elif op==0x30:
+            ordinal=imm-16 if imm else 0
+        elif op==0x40:
+            require(imm in (0,1),"unsupported bind symbol flags")
+            weak=bool(imm&1)
+            symbol,p=cstr(s,p)
+        elif op==0x50:
+            require(imm in (1,2,3),"invalid bind type")
+        elif op==0x60:
+            _,p=leb(s,p,True)
+        elif op in (0x70,0x80):
+            _,p=leb(s,p)
+            if op==0x70:
+                have_segment=True
+        elif op in (0x90,0xa0,0xb0,0xc0):
+            require(symbol is not None and have_segment,"incomplete bind state")
+            if op==0xc0:
+                count,p=leb(s,p)
+                _,p=leb(s,p)
+                require(count>0,"empty repeat bind")
+            elif op==0xa0:
+                _,p=leb(s,p)
+            yield ordinal,symbol,weak
+        else:
+            raise Unsupported(f"unsupported bind opcode {op:#x}")
+    if s and not ended:
+        raise ValueError("missing bind DONE")
+
+def chained_imports(payload):
+    version,starts,it,st,n,fmt,sfmt=fields("<7I",payload)
+    if version or sfmt or fmt not in (1,2,3):
+        raise Unsupported("unsupported chained import table version, format or symbol compression")
+    width={1:4,2:8,3:16}[fmt]
+    require(28<=starts<it<=st<=len(payload) and n*width<=st-it,
+            "out-of-range chained starts/import/symbol tables")
+    count,=fields("<I",payload,starts)
+    require(starts+4+4*count<=it,"out-of-range chained segment offset table")
+    out=[]
+    for i in range(n):
+        word,=fields("<Q" if fmt==3 else "<I",payload,it+i*width)
+        if fmt==3:
+            ordinal,weak,offset=word&65535,bool((word>>16)&1),word>>32
+            require(not ((word>>17)&32767),"reserved chained import bits")
+            if ordinal>0xfff0: ordinal-=65536
+        else:
+            ordinal,weak,offset=word&255,bool((word>>8)&1),word>>9
+            if ordinal>0xf0: ordinal-=256
+        symbol,_=cstr(payload,st+offset)
+        out.append((ordinal,symbol,weak))
+    return out
+
+def parse(data):
+    if data.startswith(b"!<arch>\n"):
+        raise Unsupported("static archive inspection is not implemented")
+    magic,cpu,sub,filetype,n,sz,flags,_=fields("<8I",data)
+    if magic!=0xfeedfacf or cpu!=ARM64 or (sub&0xffffff)!=0:
+        raise Unsupported("only thin little-endian arm64 (not arm64e) is supported")
+    if filetype not in (2,6,8) or not flags&0x80:
+        raise Unsupported("requires a two-level executable, dylib or bundle")
+    block=take(data,32,sz)
+    libs=[]
+    imports=[]
+    p=0
+    versions=[]
+    encodings=set()
+    incomplete=[]
+    for _ in range(n):
+        cmd,length=fields("<II",block,p)
+        require(length>=8 and length%8==0,"invalid load command size")
+        b=take(block,p,length)
+        p+=length
+        if cmd in LD:
+            pos,=fields("<I",b,8)
+            require(pos>=24,"invalid dylib name offset")
+            libs.append(cstr(b,pos)[0])
+        elif cmd==BUILD_VERSION:
+            platform,minimum=fields("<II",b,8)
+            require(length>=24,"invalid LC_BUILD_VERSION")
+            versions.append((platform,minimum))
+        elif cmd==OLDER_MIN:
+            minimum,_=fields("<II",b,8)
+            versions.append((1,minimum))
+        elif cmd in DYLD_INFO:
+            require("classic" not in encodings,"duplicate classic dyld info")
+            encodings.add("classic")
+            _,_,bo,bs,wo,ws,lo,ls,_,_=fields("<10I",b,8)
+            if ws:
+                take(data,wo,ws)
+                incomplete.append("weak/coalesced classic bind stream not audited")
+            for off,length,lazy in ((bo,bs,False),(lo,ls,True)):
+                if length:
+                    imports.extend(bindings(take(data,off,length),lazy))
+        elif cmd==CHAIN:
+            require("chained" not in encodings,"duplicate chained fixup command")
+            encodings.add("chained")
+            off,length=fields("<II",b,8)
+            imports.extend(chained_imports(take(data,off,length)))
+            incomplete.append("chained pointer walk and pointer-format availability not audited")
+    require(p==len(block),"trailing unread load commands")
+    require(len(versions)==1 and versions[0][0]==1 and 0<versions[0][1]<=MAC12,
+            "missing/ambiguous macOS target or deployment target above 12.0")
+    if not encodings:
+        incomplete.append("no classic/chained import encoding")
+    if len(encodings)>1:
+        incomplete.append("both classic and chained import metadata present")
+    return libs,sorted(set(imports)),sorted(encodings),incomplete
+
+def has_export(db, library, symbol, seen=None):
+    seen=set() if seen is None else seen
+    pair=(library,symbol)
+    if pair in seen:
+        raise Unsupported(f"re-export cycle for {library}: {symbol}")
+    image=db.get(library)
+    if image is None or image.get("complete") is not True:
+        raise Unsupported(f"missing complete provider record: {library}")
+    if symbol in image["exports"]:
+        return True
+    if symbol in image.get("reexports",{}):
+        target=image["reexports"][symbol]
+        return has_export(db,target["library"],target.get("symbol",symbol),seen|{pair})
+    return False
+
+def audit(data,database):
+    require(database.get("schema")==1 and isinstance(database.get("providers"),dict),
+            "invalid export database")
+    libs,imports,encodings,incomplete=parse(data)
+    errors=[]
+    weak_missing=[]
+    providers=database["providers"]
+    for lib in libs:
+        if lib not in providers or providers[lib].get("complete") is not True:
+            incomplete.append(f"missing complete provider record: {lib}")
+    for ordinal,symbol,weak in imports:
+        if ordinal<=0:
+            incomplete.append(f"unsupported special ordinal {ordinal}: {symbol}")
+            continue
+        if ordinal>len(libs):
+            errors.append(f"invalid ordinal {ordinal}: {symbol}")
+            continue
+        lib=libs[ordinal-1]
+        try:
+            found=has_export(providers,lib,symbol)
+        except Unsupported as exc:
+            incomplete.append(str(exc))
+            continue
+        if not found:
+            msg=f"{lib}: {symbol}"
+            (weak_missing if weak else errors).append(msg)
+    return {"status":"fail" if errors else ("unverified" if incomplete else "pass_import_slice"),
+            "encodings":encodings,"provider_loads":libs,"import_count":len(imports),
+            "missing_mandatory":sorted(set(errors)),"missing_weak":sorted(set(weak_missing)),
+            "unverified_reasons":sorted(set(incomplete))}
+
+
+def decode_export_trie(blob, dependencies):
+    """Decode canonical exports and explicit aliases from an already bounded trie.
+
+    This consumes a Mach-O export trie section, not an entire dyld cache. The
+    caller must map LC_DYLD_EXPORTS_TRIE or dyld_info export offsets to bytes
+    for the exact image. Image-wide LC_REEXPORT_DYLIB edges remain separate.
+    """
+    exports, aliases, attrs = set(), {}, {}
+    pending = [(0, "", frozenset())]
+    visits = 0
+    if not blob:
+        return exports, aliases, attrs
+    while pending:
+        offset, prefix, ancestors = pending.pop()
+        visits += 1
+        require(visits <= min(1_000_000, len(blob) * 4) and len(prefix) <= 4096,
+                "export trie exceeds traversal budget")
+        require(offset not in ancestors, "export trie contains a cycle")
+        terminal_size, p = leb(blob, offset)
+        terminal = take(blob,p,terminal_size)
+        _, = fields("<B",blob,p+terminal_size)
+        if terminal:
+            require(prefix and prefix not in exports and prefix not in aliases,
+                    "empty or duplicate export name")
+            flags,t = leb(terminal,0)
+            kind=flags&3
+            if kind not in (0,1,2) or flags & ~0x1f or flags & 8 and flags & 16:
+                raise Unsupported(f"unsupported export trie flags {flags:#x}")
+            if flags & 8:
+                ordinal,t=leb(terminal,t)
+                require(0 < ordinal <= len(dependencies),"invalid re-export ordinal")
+                if t < len(terminal) and terminal[t] == 0:
+                    imported,t=prefix,t+1
+                else:
+                    imported,t=cstr(terminal,t)
+                aliases[prefix]={"library":dependencies[ordinal-1],"symbol":imported}
+            else:
+                _,t=leb(terminal,t)  # exported symbol value
+                if flags & 16:
+                    _,t=leb(terminal,t)  # resolver
+                exports.add(prefix)
+            require(t==len(terminal),"trailing export-trie terminal payload")
+            attrs[prefix]={"weak_definition":bool(flags&4),"kind":kind}
+        p += terminal_size
+        count,=fields("<B",blob,p)
+        p+=1
+        edges=set()
+        for _ in range(count):
+            suffix,p=cstr(blob,p)
+            require(suffix[0] not in edges,"malformed overlapping export-trie edges")
+            edges.add(suffix[0])
+            child,p=leb(blob,p)
+            require(child<len(blob),"out-of-range export-trie child")
+            pending.append((child,prefix+suffix,ancestors|{offset}))
+    return exports, aliases, attrs
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("image",type=Path)
+    p.add_argument("--exports",required=True,type=Path)
+    args=p.parse_args()
+    try:
+        report=audit(args.image.read_bytes(),json.loads(args.exports.read_text()))
+    except Unsupported as e:
+        report={"status":"unverified","unverified_reasons":[str(e)]}
+    except (ValueError,OSError,TypeError,KeyError) as e:
+        report={"status":"fail","error":str(e)}
+    print(json.dumps(report,indent=2,sort_keys=True))
+    return {"pass_import_slice":0,"fail":1,"unverified":2}[report["status"]]
+
+if __name__=="__main__":
+    raise SystemExit(main())

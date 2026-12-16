@@ -1,0 +1,28 @@
+# Scaling Monterey bottle validation
+
+We use three separate evidence labels. The same package version can have different bytes. To reuse a label, match the archive SHA-256 and its complete recursive bottled dependency graph and digests. Do not transfer evidence to a rebuilt archive or changed dependency. Preserve runtime OS build, test scope, and provenance as well. The checked-in [evidence catalog](../evidence/monterey-compatibility.json) reports the existing test results and retains the earlier experimental archive observations separately.
+
+| Evidence | Required | Does not establish |
+| --- | --- | --- |
+| CI-verified | Transparent, pinned hosted build/pour/linkage/functional checks for the recorded closure | Native Monterey runtime |
+| Monterey ABI-verified | Authorized SDK and OS-build-specific export data; successful static binary checks with no unresolved coverage | Functional behavior on a Monterey kernel/dyld or all dynamic plug-in paths |
+| Native-runtime-verified | Native or genuinely booted Monterey executing the exact verified closure; record OS build, prefix, tests, and actual providers | Behavior outside the tested paths, point release, or dependency closure |
+
+## ARM64 TCG boot feasibility
+
+Ambrosia is boot firmware for patched QEMU vmapple. It expects an **already installed** Virtualization.framework guest (disk, auxiliary storage and ECID), not a stock IPSW or recovery boot. Its [compatibility table](https://github.com/steelbrain/ambrosia#what-works) lists **12.6 / 21G115 under HVF only**; TCG is untested for that row, and **12.6.7 / 21G651 is not listed**. Reported positive TCG boots of later releases on another host are prototypes, not measurements on hosted ARM64. The sister [Reims restore path](https://github.com/steelbrain/reims-vgpu#readme) documents ARM guests starting at macOS 14, not a Monterey IPSW restore.
+
+GitHub's [standard public hosted limits](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) include 4 vCPUs, 16 GB RAM and 14 GB storage for ARM64 Linux, and 3 vCPUs, 7 GB RAM and 14 GB storage for the ARM64 macOS runner. Ambrosia's [launcher defaults](https://github.com/steelbrain/ambrosia/blob/master/scripts/run-guest.sh) use 4 vCPUs and 8 GB guest RAM, already above the latter's allocation before host and QEMU overhead. A smaller guest may be possible; boot/install storage and TCG wall time were not measured. GitHub runners do not supply the authorized installed Monterey guest. The relevant [Monterey software license](https://www.apple.com/legal/sla/docs/macOSMonterey.pdf) and service/host arrangements require separate authorization; private storage alone does not establish it. No proprietary image was transferred or publicly uploaded.
+
+A hosted image-free experiment can build pinned QEMU/Ambrosia, verify vmapple registration and run an empty-disk firmware smoke test. That tests runner/toolchain plumbing only and cannot grant a native label. A separately authorized Apple-silicon self-hosted Actions runner with dedicated credentials and private inputs can execute one batched native suite without repeated intervention. Do not use or alter the owner's daily machine as a runner.
+
+## ABI-verification work
+
+- Compile with a modern Xcode toolchain, an authorized Monterey SDK sysroot, an explicit `arm64-apple-macos12.0` target and availability diagnostics such as `-Werror=unguarded-availability-new`. Audit actual compiler/linker commands and the output's Mach-O target; a newer SDK and a low deployment target are not equivalent. Neither headers nor SDK text stubs represent all loader behavior.
+- Build a normalized, provider-specific export and re-export index from an authorized ARM64 dyld shared-cache collection for **a named Monterey build**. Preserve install name, symbol, re-export ordinal/alias, platform, CPU subtype, cache UUID, tool version and input checksums. Use the Apple dyld cache format/parser or a verified parser supporting the exact build; don't flatten global symbol names. Keep proprietary SDK and cache files off public Actions and releases. Do not presume normalized indexes can be redistributed without authorization.
+- Parse Mach-O fat/thin slices, import records and load-command ordinals. Support classic bind, lazy and weak-bind streams, chained fixups and their import tables, re-export forwarding, archive members, and the transitive loader stack with `@loader_path`, `@executable_path`, `@rpath`, and Homebrew relocation. A missing required provider is not cured by a same-named export in another library. Record absent weak imports separately; presence checks do not establish that every call is guarded. Unknown commands, encodings, providers, dynamic loads, or unanalyzed archive members must remain inconclusive rather than silently passing.
+- Use fixture binaries for new/missing strong symbols, weak missing symbols, wrong ordinal, missing re-export targets, unsupported pointer formats, archive members, stale dependency hashes, and escaping or ambiguous search paths. A partial checker or synthetic fixture suite can pass CI but cannot assign the full ABI label.
+
+## Rollout
+
+Keep the verified pilot intact. Expand only bounded, dependency-closed batches. Quarantine unknown ABI outcomes, unavailable compatible dependencies, unsupported build requirements, cycles needing a bootstrap, unsafe feature changes and licenses/resources that cannot be resolved. Enumerate and count the pinned upstream universe and these blocker reasons before reporting a coverage percentage. Reuse only exact build-input cache keys and verified bytes. Standard GitHub Actions capacity and upstream package constraints are not grounds to bypass safety checks.

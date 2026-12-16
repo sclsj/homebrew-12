@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "stage": "monterey-first-expansion-leaves",
+  "target": "arm64_monterey",
+  "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "sources": [],
+  "official_dependencies": {}
+}
