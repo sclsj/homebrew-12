@@ -7,32 +7,47 @@
   "brew_sha": "b8443ca5951c6e793802490f83ebfab3c45aa338",
   "brew_version": "7.0.19",
   "roots": [
-    "cpio",
-    "libidn",
-    "libffi",
-    "libyaml",
-    "guile"
+    "python@3.12",
+    "sqlite",
+    "readline",
+    "openssl@3",
+    "ca-certificates",
+    "mpdecimal",
+    "pkgconf",
+    "xz"
   ],
   "recipes": {
-    "cpio": {
-      "path": "Formula/c/cpio.rb",
-      "sha256": "f828c1f3ccb4ff6838a0de406911402a661b89923f83b7b5468829c0a4f81004"
+    "python@3.12": {
+      "path": "Formula/p/python@3.12.rb",
+      "sha256": "482837fc7acd1c90574c3da36029feeeacade618aeb1fe684cf9505ef94c38c8"
     },
-    "libidn": {
-      "path": "Formula/lib/libidn.rb",
-      "sha256": "77e45f266724239f0ed6c43319c241debbf7b95c6c2a05abc55e28819616c1f9"
+    "sqlite": {
+      "path": "Formula/s/sqlite.rb",
+      "sha256": "b63ab8a1baec3db7da45b1854b017f2aec37ba9735200815ad423cae7a3846b7"
     },
-    "libffi": {
-      "path": "Formula/lib/libffi.rb",
-      "sha256": "645bf13302eada9c46a0979e5234b8b3a47ad550bb951df08662094c9794f302"
+    "readline": {
+      "path": "Formula/r/readline.rb",
+      "sha256": "acc766d0e99685a772b79a4400bf7d0021fb019720080635c111d57b4cbef47b"
     },
-    "libyaml": {
-      "path": "Formula/lib/libyaml.rb",
-      "sha256": "093c8db2cdf52afd2c0cce20d882348a36a0a18fbb377797237549a87b158bbe"
+    "openssl@3": {
+      "path": "Formula/o/openssl@3.rb",
+      "sha256": "93fbd6f6ff672ac6f0bcbdf8877273f7964a854cd24512002ddb5c4d87745bc6"
     },
-    "guile": {
-      "path": "Formula/g/guile.rb",
-      "sha256": "61af2c65e7f2463989e60cbf8662fa8647c8614174642bbc907d37ecfd1e88c7"
+    "ca-certificates": {
+      "path": "Formula/c/ca-certificates.rb",
+      "sha256": "6b5650a4921f053ea7ed595a72ba5b51c3de3988f412086909e246db9535051e"
+    },
+    "mpdecimal": {
+      "path": "Formula/m/mpdecimal.rb",
+      "sha256": "1cd4d8e1c2961504b43468530b4ec7afc258fc7cf5d6eb84fd424304e1d23536"
+    },
+    "pkgconf": {
+      "path": "Formula/p/pkgconf.rb",
+      "sha256": "388d976e852f07940603bd0a51684d93935d3bff8b5c87a1f6dd50ac37efb1d0"
+    },
+    "xz": {
+      "path": "Formula/x/xz.rb",
+      "sha256": "42f5b21ff379f26510e455616f6aa362dc6b4cbf49ed67c5945534b6d6bf976d"
     }
   }
 }
