@@ -1,22 +1,22 @@
 {
   "schema": 1,
-  "run_id": 49845591337,
+  "run_id": 49847032591,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "ci_artifact": {
-    "id": 17023286452,
+    "id": 17022057705,
     "name": "monterey-closed-cohort-evidence",
-    "sha256": "771b268879466607028fdf53e475b7056d5c296a24afbd24850019b6bb4a582f",
+    "sha256": "2a1d1a06c982bfd3c2ef8cc6565149e091dcf4ed3a95b8aa8fe7092dc2a344ae",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   },
   "sources": {
-    "cadical": {
-      "version": "3.1.0",
-      "url": "https://github.com/arminbiere/cadical/archive/refs/tags/rel-3.1.0.tar.gz",
-      "sha256": "187fb83106e8d7964f1d409ebf056f3853105c2a8ec32427472eff734c9ccb01",
-      "recipe": "Formula/c/cadical.rb",
+    "clzip": {
+      "version": "1.16",
+      "url": "https://download.savannah.gnu.org/releases/lzip/clzip/clzip-1.16.tar.gz",
+      "sha256": "f339a3a5dfc2220532dc36f937a7a58e3a3278b174f2815cc5615107e55966e4",
+      "recipe": "Formula/c/clzip.rb",
       "source_extension": "tar.gz",
       "notices": {
-        "cadical-1-LICENSE.txt": "cadical-rel-3.1.0/LICENSE"
+        "clzip-1-LICENSE.txt": "clzip-1.16/COPYING"
       }
     }
   }
