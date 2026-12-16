@@ -88,6 +88,7 @@ class MatrixPostflight(unittest.TestCase):
                      "bottles": {self.n: {"version": self.version, "archive_sha256": self.bsha,
                                           "original_metadata_sha256": m.p.digest(self.raw)}}}
         self.members[m.SEALED] = self.encode(self.seal)
+        self.members["host-tools.txt"] = b""
 
     def mock(self, obj):
         self.addCleanup(obj.stop)
@@ -137,6 +138,11 @@ class MatrixPostflight(unittest.TestCase):
                           ({"failed": True}, "completed successful"), ({"old_id": True}, "separate later postflight")):
             with self.subTest(opt=opt), self.assertRaisesRegex(ValueError, text):
                 self.run_export(**opt)
+
+    def test_unknown_matrix_diagnostic_is_not_admitted(self):
+        self.members["unreviewed-tools.txt"] = b"unexpected"
+        with self.assertRaisesRegex(ValueError, "unexpected matrix sibling/archive members"):
+            self.run_export()
 
     def test_hosted_run_identity_cannot_be_replaced(self):
         with self.assertRaisesRegex(ValueError, "own exact run ID"):
