@@ -82,22 +82,35 @@ def decode_inventory(data):
             raise Unsupported(f"unsupported physical path model at {path}")
     return images
 
+
+MAX_INHERITED_RPATH_FRAMES=32
+MAX_CHAIN_DEPTH=128
+MAX_LOADER_CONTEXTS=50000
+MAX_RESOLVED_CANDIDATES=1024
+MAX_CANDIDATE_RECORDS=200000
+
 def ordered_candidates(name,img,loader,exe,inherited):
     label(name)
     if name.startswith("@rpath/"):
-        if inherited:
-            raise Unsupported("inherited run-path stack is outside this resolution slice")
         suffix=name[len("@rpath/"):]
         if not suffix or suffix.startswith("/"):
             raise Unsupported(f"ambiguous @rpath suffix: {name}")
         if ".." in suffix.split("/"):
             raise Unsupported(f"@rpath suffix traverses parent directories: {name}")
         result=[]
-        for raw in list_field(img,"rpaths"):
-            root=substitute(raw,loader,exe)
-            path=canon(root.rstrip("/")+"/"+suffix)
-            if path not in result:
-                result.append(path)
+        seen=set()
+        # dyld-955 Loader::forEachResolvedAtPathVar visits the current
+        # loader first, then walks the loading ancestors back toward main.
+        # @loader_path in each LC_RPATH belongs to its declaring image.
+        for owner,raw_paths in ((loader,list_field(img,"rpaths")),*inherited):
+            for raw in raw_paths:
+                root=substitute(raw,owner,exe)
+                path=canon(root.rstrip("/")+"/"+suffix)
+                if path not in seen:
+                    if len(result)>=MAX_RESOLVED_CANDIDATES:
+                        raise Unsupported("expanded run-path candidate budget exceeded")
+                    seen.add(path)
+                    result.append(path)
         return result
     return [substitute(name,loader,exe)]
 
@@ -111,27 +124,34 @@ def audit(data):
         return {"status":"fail","errors":[f"hash mismatch: {root}"],"edges":[],
                 "unverified_reasons":[]}
     complete=data.get("inventory_complete") is True
-    edges,failures,unknown=[],[],[]
+    edges,pending_failures,unknown=[],[],[]
+    by_ordinal,by_spelling={},{}
+    todo=[(root,(),())]
+    scheduled={(root,())}
     states=set()
-    todo=[(root,False)]
+    candidate_records=0
     while todo:
-        path,inherited=todo.pop()
-        if (path,inherited) in states:
-            continue
+        path,inherited,ancestors=todo.pop()
         states.add((path,inherited))
         img=images[path]
         if img.get("path_kind")=="unresolved-alias":
             unknown.append(f"{path}: symlink/alias path not physically resolved")
             continue
-        raw_rpaths=list_field(img,"rpaths")
+        raw_rpaths=tuple(list_field(img,"rpaths"))
+        for raw in raw_rpaths:
+            label(raw)  # Put only validated, hashable spellings in context keys.
         dependencies=list_field(img,"dependencies")
+        lineage=ancestors+(path,)
         if len(dependencies)>MAX_EDGES-len(edges):
             raise Unsupported("dependency-edge budget exceeded")
         for index,dep in enumerate(dependencies,1):
             need(isinstance(dep,dict),"invalid load command")
             name=label(dep.get("name"))
             kind=dep.get("kind")
+            key=(path,index)
             e={"loader":path,"ordinal":index,"name":name,"kind":kind}
+            if name.startswith("@rpath/"):
+                e["runpath_owners"]=[owner for owner,paths in ((path,raw_rpaths),*inherited) if paths]
             edges.append(e)
             if kind not in ("load","weak","reexport"):
                 unknown.append(f"{path} {name}: unsupported load kind {kind}")
@@ -141,20 +161,30 @@ def audit(data):
             except Unsupported as ex:
                 unknown.append(f"{path} {name}: {ex}")
                 continue
+            candidate_records+=len(candidates)
+            if candidate_records>MAX_CANDIDATE_RECORDS:
+                raise Unsupported("total run-path candidate record budget exceeded")
             e["candidates"]=candidates
             hits=[p for p in candidates if p in images]
             if not hits:
                 if not complete:
                     unknown.append(f"{path} {name}: absent in incomplete inventory")
-                elif kind=="weak":
-                    e["weak_missing"]=True
                 else:
-                    failures.append(f"{path} {name}: mandatory provider absent")
+                    by_ordinal.setdefault(key,set()).add(None)
+                    if name.startswith("@rpath/"):
+                        by_spelling.setdefault(name,{})[key]=by_ordinal[key]
+                    if kind=="weak":
+                        e["weak_missing"]=True
+                    else:
+                        pending_failures.append((key,f"{path} {name}: mandatory provider absent"))
                 continue
             provider=hits[0]
             if not complete and candidates[0]!=provider:
                 unknown.append(f"{path} {name}: earlier unbound @rpath candidate may shadow provider")
                 continue
+            by_ordinal.setdefault(key,set()).add(provider)
+            if name.startswith("@rpath/"):
+                by_spelling.setdefault(name,{})[key]=by_ordinal[key]
             target=images[provider]
             identity=identities.inventory_identity(target,provider)
             e.update(provider=provider,provider_identity=identity,shadowed=hits[1:])
@@ -164,14 +194,14 @@ def audit(data):
                 unknown.append(f"{path} {name}: unresolved alias at {provider}")
                 continue
             if target["type"]!="dylib":
-                failures.append(f"{path} {name}: first candidate is not a dylib")
+                pending_failures.append((key,f"{path} {name}: first candidate is not a dylib"))
                 continue
             expected=identities.expected_identity(dep)
             if expected is None:
                 unknown.append(f"{path} {name}: missing expected provider hash or typed cache identity")
                 continue
             if identity["kind"]!=expected["kind"]:
-                failures.append(f"{path} {name}: expected provider type differs at {provider}")
+                pending_failures.append((key,f"{path} {name}: expected provider type differs at {provider}"))
                 continue
             if identity["kind"]==identities.CACHE and (
                 data.get("system_cache_policy")!=identities.CACHE_POLICY or
@@ -182,17 +212,45 @@ def audit(data):
                 continue
             if identity!=expected:
                 detail="hash" if identity["kind"]==identities.FILE else "typed cache identity"
-                failures.append(f"{path} {name}: first candidate {detail} mismatch at {provider}")
+                pending_failures.append((key,f"{path} {name}: first candidate {detail} mismatch at {provider}"))
                 continue
-            child_has_inherited=inherited or bool(raw_rpaths)
-            todo.append((provider,child_has_inherited))
+            if provider in lineage:
+                cycle=lineage[lineage.index(provider):]
+                if any(images[node].get("rpaths") for node in cycle):
+                    unknown.append(f"{path} {name}: cyclic inherited run-path context not inferred")
+                continue
+            child_stack=((path,raw_rpaths),*inherited) if raw_rpaths else inherited
+            child=(provider,child_stack)
+            if len(child_stack)>MAX_INHERITED_RPATH_FRAMES or len(lineage)>=MAX_CHAIN_DEPTH:
+                unknown.append(f"{path} {name}: inherited run-path/loader-chain budget exceeded")
+                continue
+            if child not in scheduled:
+                if len(scheduled)>=MAX_LOADER_CONTEXTS:
+                    raise Unsupported("loader context budget exceeded")
+                scheduled.add(child)
+                todo.append((provider,child_stack,lineage))
+    ambiguous=set()
+    for key,options in by_ordinal.items():
+        if len(options)>1:
+            ambiguous.add(key)
+            unknown.append(f"{key[0]} ordinal {key[1]}: ambiguous provider across inherited run-path contexts")
+    for raw,choices in by_spelling.items():
+        # dyld's previously loaded image behavior is intentionally not simulated.
+        providers={p for options in choices.values() for p in options if p is not None}
+        missing=any(None in options for options in choices.values())
+        if len(providers)>1 or (providers and missing):
+            ambiguous.update(choices)
+            unknown.append(f"{raw}: different provider outcomes across loaders; process load-order reuse not inferred")
+    failures=[message for key,message in pending_failures if key not in ambiguous]
     if not complete:
         unknown.append("virtual inventory is declared incomplete")
     return {"status":"fail" if failures else "unverified" if unknown else "pass_loader_slice",
             "errors":sorted(set(failures)),"unverified_reasons":sorted(set(unknown)),
             "edges":edges,"visited_states":len(states),
-            "scope":"declared graph only; no dyld execution, physical symlink resolution, "
-                    "shared-cache fallback, runtime dlopen, or general inherited runpaths"}
+            "scope":"bounded ordinary inherited runpaths in a declared graph only; no dyld execution, "
+                    "physical symlink resolution, shared-cache fallback, process load-order reuse, or runtime dlopen"}
+
+
 
 def unique_object(pairs):
     d={}

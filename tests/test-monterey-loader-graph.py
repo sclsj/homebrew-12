@@ -61,11 +61,13 @@ class LoaderGraphTest(unittest.TestCase):
         self.assertEqual(r["status"],"unverified")
         self.assertIn("shadow",r["unverified_reasons"][0])
 
-    def test_inherited_search_stack_is_not_guessed(self):
+    def test_local_paths_precede_inherited_paths(self):
         d=fixture((edge(LIB),),("/ancestor/lib",),extra={
             LIB:image(deps=(edge("@rpath/libx.dylib",C),),rpaths=("/sandbox/lib",)),
             "/sandbox/lib/libx.dylib":image(C)})
-        self.assertIn("inherited",audit(d)["unverified_reasons"][0])
+        r=audit(d)
+        self.assertEqual(r["status"],"pass_loader_slice")
+        self.assertEqual(r["edges"][1]["candidates"],["/sandbox/lib/libx.dylib","/ancestor/lib/libx.dylib"])
 
     def test_weak_missing_not_same_as_mandatory_missing(self):
         d=fixture((edge(LIB,None,"weak"),))
@@ -124,6 +126,96 @@ class LoaderMachOTest(unittest.TestCase):
         struct.pack_into("<I",bad,32+8,12)
         with self.assertRaisesRegex(ValueError,"invalid Mach-O path offset"):
             macho_load_metadata(bytes(bad))
+
+
+class InheritedRunpathTests(unittest.TestCase):
+    def test_ancestor_relative_paths_use_owner_not_requesting_dylib(self):
+        parent="/bundle/lib/libparent.dylib"
+        child="/plugin/bin/libchild.dylib"
+        local="/bundle/lib/shared/libsystem.dylib"
+        older="/sandbox/root-libs/libsystem.dylib"
+        d=fixture((edge(parent),),("@loader_path/../root-libs",),extra={
+            parent:image(deps=(edge(child,C),),rpaths=("@loader_path/./shared",)),
+            child:image(C,deps=(edge("@rpath/libsystem.dylib",D),)),
+            local:image(D),older:image(B)})
+        r=audit(d)
+        self.assertEqual(r["status"],"pass_loader_slice")
+        e=next(x for x in r["edges"] if x["loader"]==child)
+        self.assertEqual(e["runpath_owners"],[parent,P])
+        self.assertEqual(e["candidates"],[local,older])
+        self.assertEqual(e["provider"],local)
+
+    def test_first_inherited_candidate_hash_failure_is_not_rescued_by_later(self):
+        child="/bundle/libchild.dylib"
+        first="/sandbox/wrong/libwanted.dylib"
+        later="/sandbox/good/libwanted.dylib"
+        d=fixture((edge(child),),("/sandbox/wrong","/sandbox/good"),extra={
+            child:image(deps=(edge("@rpath/libwanted.dylib",C),)),
+            first:image(D),later:image(C)})
+        r=audit(d)
+        self.assertEqual(r["status"],"fail")
+        self.assertEqual(r["edges"][-1]["provider"],first)
+        self.assertEqual(r["edges"][-1]["shadowed"],[later])
+
+    def test_shared_image_different_ancestries_are_not_guessed(self):
+        a,b="/a/parent.dylib","/b/parent.dylib"
+        shared="/shared/libchild.dylib"
+        first,second="/a/libwanted.dylib","/b/libwanted.dylib"
+        d=fixture((edge(a),edge(b)),extra={
+            a:image(deps=(edge(shared),),rpaths=("@loader_path",)),
+            b:image(deps=(edge(shared),),rpaths=("@loader_path",)),
+            shared:image(deps=(edge("@rpath/libwanted.dylib",C),)),
+            first:image(C),second:image(D)})
+        r=audit(d)
+        self.assertEqual(r["status"],"unverified")
+        self.assertFalse(r["errors"])
+        self.assertTrue(any("ambiguous provider across inherited" in x for x in r["unverified_reasons"]))
+        self.assertEqual({e["provider"] for e in r["edges"] if e["loader"]==shared},{first,second})
+
+    def test_two_ancestries_with_same_actual_provider_are_consistent(self):
+        a,b="/a/parent.dylib","/b/parent.dylib"
+        shared="/shared/libchild.dylib"
+        found="/stable/libwanted.dylib"
+        d=fixture((edge(a),edge(b)),("/stable",),extra={
+            a:image(deps=(edge(shared),),rpaths=("/missing/a",)),
+            b:image(deps=(edge(shared),),rpaths=("/missing/b",)),
+            shared:image(deps=(edge("@rpath/libwanted.dylib",C),)),found:image(C)})
+        r=audit(d)
+        self.assertEqual(r["status"],"pass_loader_slice")
+        edges=[e for e in r["edges"] if e["loader"]==shared]
+        self.assertEqual(len(edges),2)
+        self.assertEqual({e["provider"] for e in edges},{found})
+
+    def test_distinct_loaders_cannot_silently_assume_process_reuse(self):
+        a,b="/a/parent.dylib","/b/parent.dylib"
+        first="/a/libwanted.dylib"
+        # A weak missing B would be a different process outcome if A has
+        # already made the identical install name available.
+        d=fixture((edge(a),edge(b)),extra={
+            a:image(deps=(edge("@rpath/libwanted.dylib",C),),rpaths=("@loader_path",)),
+            b:image(deps=(edge("@rpath/libwanted.dylib",None,"weak"),),rpaths=("@loader_path",)),
+            first:image(C)})
+        r=audit(d)
+        self.assertEqual(r["status"],"unverified")
+        self.assertTrue(any("process load-order reuse" in x for x in r["unverified_reasons"]))
+
+    def test_rpath_cycle_is_bounded_and_independently_unverified(self):
+        a,b="/a/parent.dylib","/a/child.dylib"
+        r=audit(fixture((edge(a),),extra={
+            a:image(deps=(edge(b,C),),rpaths=("@loader_path",)),
+            b:image(C,deps=(edge(a),))}))
+        self.assertEqual(r["status"],"unverified")
+        self.assertEqual(r["visited_states"],3)
+        self.assertIn("cyclic inherited",r["unverified_reasons"][0])
+
+    def test_unknown_ancestor_rpath_stays_unverified(self):
+        child="/a/child.dylib"
+        r=audit(fixture((edge(child),),("/not-present","relative-rpath"),extra={
+            child:image(deps=(edge("@rpath/libwanted.dylib",C),)),
+        }))
+        self.assertEqual(r["status"],"unverified")
+        self.assertIn("relative path or token",r["unverified_reasons"][0])
+
 
 if __name__ == '__main__':
     unittest.main()

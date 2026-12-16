@@ -145,5 +145,21 @@ class BoundImportTest(unittest.TestCase):
                 self.assertEqual(data["status"],"fail" if wrong else "pass_bound_import_slice")
 
 
+
+    def test_deep_reexport_uses_measured_provider_from_inherited_root_runpath(self):
+        img,inv,db=declare("/A/bin/app",["/first","/second"])
+        raw="@rpath/libterminal.dylib"
+        path="/first/libterminal.dylib"
+        inv["images"][FIRST]["dependencies"]=[{"name":raw,"kind":"reexport","expected_sha256":H3}]
+        inv["images"][path]={"sha256":H3,"type":"dylib","dependencies":[]}
+        db["providers"][FIRST]["reexport_libraries"]=[raw]
+        db["providers"][path]={"sha256":H3,"complete":True,"exports":["_need"]}
+        r=bound_audit(img,inv,db)
+        self.assertEqual(r["status"],"pass_bound_import_slice")
+        found=r["verified_imports"][0]["resolved_export"]
+        self.assertEqual(found["provider"],path)
+        self.assertEqual(found["sha256"],H3)
+
+
 if __name__ == "__main__":
     unittest.main()
