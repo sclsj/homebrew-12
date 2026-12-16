@@ -1,0 +1,10 @@
+--- a/Formula/h/html-xml-utils.rb
++++ b/Formula/h/html-xml-utils.rb
+@@ -25,6 +25,7 @@
+ 
+   def install
+     ENV.append "CFLAGS", "-std=gnu89"
++    ENV.append "LDFLAGS", "-liconv" if OS.mac?
+     system "./configure", "--disable-dependency-tracking", "--prefix=#{prefix}"
+     system "make"
+     ENV.deparallelize # install is not thread-safe

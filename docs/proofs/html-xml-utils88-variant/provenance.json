@@ -1,0 +1,49 @@
+{
+  "schema": "html-xml-utils88-variant-hosted-proof-v1",
+  "formula": "html-xml-utils",
+  "version": "8.8",
+  "brew": {"version":"7.0.19","git_sha1":"b8443ca5951c6e793802490f83ebfab3c45aa338"},
+  "original_core_git_sha1": "a3533922a798949706845bbaf0a03f642ef1f7da",
+  "local_only_derived_core_git_sha1": "e87d250f17c4519097d50e569c94010664370b4f",
+  "recipe_path": "Formula/h/html-xml-utils.rb",
+  "upstream_recipe_sha256": "98341c00c40c78a6a4acd01732acb4b461fcf19123f3b8e04aa727852c05b10d",
+  "executed_variant_recipe_sha256": "ec4f9217f115019acc107c5c8f1e698ec002562d3dca9c18837d4ad2132120a2",
+  "embedded_recipe_sha256": "108bbbb6e0b36f31618e256f6c129f8032cea792cfafea37e4ea2aa4b7917729",
+  "original_source": {
+    "url": "https://www.w3.org/Tools/HTML-XML-utils/html-xml-utils-8.8.tar.gz",
+    "bytes": 434009,
+    "sha256": "950027e1780787ca88271570aae890e0ac9b906f764554c2dee263d4cf7b74b8",
+    "license": "W3C",
+    "license_url": "https://www.w3.org/copyright/software-license-2002/",
+    "copying_sha256": "a7c75c8925341720cf259d8848f4e12397501d95ff3b1c3423894ed0b6cd93d0",
+    "copying_paths_in_keg": ["COPYING", "share/doc/html-xml-utils/COPYING"]
+  },
+  "packaging_additions": [
+    {
+      "member_path":"share/doc/html-xml-utils/MONTEREY-APPLE-ICONV-NOTICE.txt",
+      "mode":"0644",
+      "sha256":"c63a48f8fb25513797853ea166af80f44d0fb3a8fcb8e87062e05a727fb3886e",
+      "date_utc":"2026-12-16",
+      "meaning":"Dated disclosure of Homebrew linker recipe change with original W3C source unchanged."
+    },
+    {
+      "member_path":"share/doc/html-xml-utils/MONTEREY-APPLE-ICONV-RECIPE.patch",
+      "mode":"0644",
+      "sha256":"039998b933bf3083a24017408d7885b106d73c0d14bd2d4f8447abc19685e77a",
+      "date_utc":"2026-12-16",
+      "meaning":"Single audited Apple system iconv linker flag diff to the executed Homebrew recipe."
+    }
+  ],
+  "prior_no_retention_probe": {
+    "run_id":49896492099,
+    "head_sha":"69a881e75697a87d3be68ad1b37c1279ff59ce75",
+    "result":"apple-iconv-variant-passed"
+  },
+  "target":"arm64_monterey",
+  "allowed_brew_runtime_bottles":[],
+  "stock_outputs_byte_identical":false,
+  "retention_allowed":false,
+  "release_allowed":false,
+  "monterey_abi_verified":false,
+  "monterey_runtime_verified":false
+}

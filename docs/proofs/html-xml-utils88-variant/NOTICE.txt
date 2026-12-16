@@ -1,0 +1,11 @@
+HTML/XML Utils 8.8: Apple system iconv package variation
+Date of packaging change: 2026-12-16 (UTC)
+Scope: Formula/h/html-xml-utils.rb, Homebrew Core packaging only.
+The recipe adds -liconv to LDFLAGS on Darwin. This enables explicit
+linkage to Apple's system libiconv; no third-party runtime formula is added.
+The original W3C source archive and its COPYING notice are unchanged.
+Upstream source: https://www.w3.org/Tools/HTML-XML-utils/html-xml-utils-8.8.tar.gz
+Original packaging: https://github.com/Homebrew/homebrew-core/blob/a3533922a798949706845bbaf0a03f642ef1f7da/Formula/h/html-xml-utils.rb
+The exact one-line packaging diff is MONTEREY-APPLE-ICONV-RECIPE.patch.
+The complete W3C Software Notice and License appears in COPYING.
+This private candidate is not an original upstream bottle or runtime/ABI certification.
