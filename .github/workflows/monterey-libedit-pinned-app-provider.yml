@@ -1,0 +1,87 @@
+name: Observe the fixed Apple provider in the independently pinned Xcode app process
+on:
+  push:
+    branches: [dot/monterey-libedit-pinned-app-provider]
+    paths:
+      - '.github/workflows/monterey-libedit-pinned-app-provider.yml'
+      - 'scripts/probe-libedit-pinned-app-provider.py'
+      - 'tests/test-probe-libedit-pinned-app-provider.py'
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-pinned-app-provider'
+    runs-on: macos-15
+    timeout-minutes: 6
+    outputs:
+      status: ${{ steps.probe.outputs.status }}
+      sha: ${{ steps.probe.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check pin, order, fixed candidate and existing provider policy
+        shell: bash
+        run: /usr/bin/python3 -I -S -B tests/test-probe-libedit-pinned-app-provider.py
+      - name: Same-process fixed Apple provider preflight without any build
+        id: probe
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$(mktemp -d "$RUNNER_TEMP/libedit-pinned-app-provider.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          rc=0
+          compgen -e | /usr/bin/python3 -I -S -B scripts/probe-libedit-pinned-app-provider.py \
+            > "$work/result.json" 2> "$work/private.stderr" || rc=$?
+          /usr/bin/python3 -I -S -B - "$work/result.json" "$rc" <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert not p.is_symlink() and 0<p.stat().st_size<800
+          b=p.read_bytes()
+          r=json.loads(b)
+          status=r["status"]
+          if status=="pinned-app-fixed-apple-provider-observed":
+              negative=("libedit_built_or_loaded","curses_function_executed","monterey_abi_verified",
+                        "native_monterey_verified","publication_admitted")
+              assert sys.argv[2]=="0" and set(r)=={"status","scope","python_app_sha256","direct_mask",*negative}
+              assert r["scope"]=="macos-fifteen-hosted-no-build" and r["direct_mask"]=="0000000"
+              assert all(r[k] is False for k in negative)
+              assert r["python_app_sha256"]=="af6437511753f01fee16cfab68d092dfb207a68e78b8b330bb5408488d0465e2"
+              sha=hashlib.sha256(b).hexdigest()
+          else:
+              assert sys.argv[2]!="0" and set(r)=={"status"} and status in {
+                  "host-not-exact","reviewed-source-not-exact","toolchain-not-exact","app-file-not-exact",
+                  "app-hash-not-exact","app-signature-not-apple","app-disk-uuid-unproven",
+                  "app-launch-refused","app-child-output-not-exact","postlaunch-toolchain-drift",
+                  "main-identity-before-provider-refused","fixed-provider-refused","fixed-provider-census-refused",
+                  "fixed-provider-symbol-refused","fixed-provider-macho-refused",
+                  "main-identity-after-provider-refused","child-unavailable"}
+              sha="none"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("status="+status,file=out)
+              print("sha="+sha,file=out)
+          PY
+          test "$rc" = 0
+  observation:
+    needs: proof
+    if: always() && needs.proof.outputs.status != ''
+    name: libedit pinned-app-provider ${{ needs.proof.outputs.status }} digest ${{ needs.proof.outputs.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check fixed observation shape without loading runner files
+        shell: bash
+        env:
+          RESULT: ${{ needs.proof.outputs.status }}
+          SHA: ${{ needs.proof.outputs.sha }}
+        run: |
+          [[ "$RESULT" =~ ^[a-z-]{8,55}$ ]]
+          if [[ "$RESULT" == pinned-app-fixed-apple-provider-observed ]]; then
+            [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          else
+            [[ "$SHA" == none ]]
+          fi
