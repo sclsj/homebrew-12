@@ -26,6 +26,7 @@ jobs:
           set -Eeuo pipefail
           umask 077
           phase=disposable-hosted-apple-arm64
+          printf '::notice title=Autoconf prerequisite started::disposable-hosted-apple-arm64\n'
           work=
           finish() {
             local rc="$?"
@@ -76,13 +77,16 @@ jobs:
           }
 
           phase=qualification-fixtures
+          printf '::notice title=Autoconf prerequisite started::qualification-fixtures\n'
           quiet "${clean[@]}" /usr/bin/python3 tests/test-autoconf273-prerequisites.py
           phase=exact-independent-public-download
+          printf '::notice title=Autoconf prerequisite started::exact-independent-public-download\n'
           quiet fetch_public "$work/public-manifest.json" 2398 "$root/manifest.json"
           quiet fetch_public "$work/public-m4.tar.gz" 284104 "$root/$m4"
           quiet fetch_public "$work/public-autoconf.tar.gz" 2183815 https://ftp.gnu.org/gnu/autoconf/autoconf-2.73.tar.gz
 
           phase=ordinary-brew-true-tag
+          printf '::notice title=Autoconf prerequisite started::ordinary-brew-true-tag\n'
           quiet git_clean -C "$prefix" init
           quiet git_clean -C "$prefix" remote add origin https://github.com/Homebrew/brew.git
           quiet git_clean -C "$prefix" fetch --depth=1 origin refs/tags/7.0.19:refs/tags/7.0.19
@@ -92,6 +96,7 @@ jobs:
           test "$(stock --cellar 2>>"$work/logs/$phase.log")" = "$prefix/Cellar"
 
           phase=exact-tested-preview-and-original-core-recipe
+          printf '::notice title=Autoconf prerequisite started::exact-tested-preview-and-original-core-recipe\n'
           mkdir -p "$core"
           quiet git_clean -C "$core" init
           quiet git_clean -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
@@ -106,39 +111,51 @@ jobs:
           quiet guard inputs
 
           phase=stock-ruby-tooling
+          printf '::notice title=Autoconf prerequisite started::stock-ruby-tooling\n'
           quiet normal "${clean[@]}" "HOMEBREW_CACHE=$work/bootstrap-cache" \
             "$brew" install-bundler-gems --add-groups=formula_test
           phase=exact-brew-version-and-sandbox
+          printf '::notice title=Autoconf prerequisite started::exact-brew-version-and-sandbox\n'
           test "$(stock --version 2>>"$work/logs/$phase.log" | /usr/bin/sed -n '1p')" = 'Homebrew 7.0.19'
           quiet "${clean[@]}" /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' /usr/bin/true
 
           phase=apple-signed-system-perl-before
+          printf '::notice title=Autoconf prerequisite started::apple-signed-system-perl-before\n'
           quiet guard perl-before
           phase=explicit-fresh-formula-selection
+          printf '::notice title=Autoconf prerequisite started::explicit-fresh-formula-selection\n'
           for p in "$cache/downloads" "$prefix/Cellar/m4" "$prefix/opt/m4" "$prefix/Cellar/autoconf" "$prefix/opt/autoconf"; do
             test ! -e "$p" && test ! -L "$p"
           done
           proof_brew info --json=v2 "$name" >"$work/metadata.json" 2>>"$work/logs/$phase.log"
           phase=normal-named-m4-fetch
+          printf '::notice title=Autoconf prerequisite started::normal-named-m4-fetch\n'
           quiet proof_brew fetch "$name"
           phase=immutable-normal-m4-cache
+          printf '::notice title=Autoconf prerequisite started::immutable-normal-m4-cache\n'
           quiet guard before
 
           # Disable Curl's normal network route after fetch; this is not OS-wide network proof.
           # Keep the stock sandbox and original formula commands; no outer sandbox or install forcing.
           phase=normal-named-m4-pour
+          printf '::notice title=Autoconf prerequisite started::normal-named-m4-pour\n'
           quiet cold_brew install "$name"
           /usr/bin/grep -Fq "Pouring $m4" "$work/logs/$phase.log"
           phase=exact-installed-m4-receipt-and-payload
+          printf '::notice title=Autoconf prerequisite started::exact-installed-m4-receipt-and-payload\n'
           quiet guard after
           phase=original-m4-formula-test
+          printf '::notice title=Autoconf prerequisite started::original-m4-formula-test\n'
           quiet cold_brew test "$name"
           phase=exact-m4-linkage
+          printf '::notice title=Autoconf prerequisite started::exact-m4-linkage\n'
           quiet cold_brew linkage --test m4
 
           phase=source-and-provider-state-after-m4-test
+          printf '::notice title=Autoconf prerequisite started::source-and-provider-state-after-m4-test\n'
           test "$(git_clean -C "$prefix" rev-parse HEAD)" = "$brew_sha"
           test "$(git_clean -C "$core" rev-parse HEAD)" = "$preview_sha"
           quiet guard inputs
           phase=final-bounded-prerequisite-witness
+          printf '::notice title=Autoconf prerequisite started::final-bounded-prerequisite-witness\n'
           guard final 2>>"$work/logs/$phase.log"
