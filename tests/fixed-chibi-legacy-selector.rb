@@ -7,11 +7,17 @@ begin
   require "formula_installer"
   
   phase = "check-location"
+  phase = "read-prefix"
   prefix = ENV.fetch("CHIBI_PROOF_EXPECT_PREFIX")
+  phase = "read-cellar"
   cellar = ENV.fetch("CHIBI_PROOF_EXPECT_CELLAR")
+  phase = "read-choice"
   expected = ENV.fetch("CHIBI_PROOF_EXPECT_POUR")
+  phase = "check-choice"
   abort "Expected explicit yes/no ordinary eligibility" unless %w[yes no].include?(expected)
+  phase = "check-actual-location"
   abort "Wrong actual Brew prefix or Cellar" unless HOMEBREW_PREFIX.to_s == prefix && HOMEBREW_CELLAR.to_s == cellar
+  phase = "check-overrides"
   %w[HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_FORCE_BOTTLE HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN].each do |key|
     abort "Unapproved environment override: #{key}" if ENV.key?(key)
   end
@@ -40,7 +46,8 @@ begin
   puts JSON.generate(formula: formula.name, version: formula.pkg_version.to_s, prefix: prefix,
                      cellar: cellar, archive_sha256: sha, url: url, metadata_cellar: bottle.cellar,
                      bottle_eligible: expected_decision)
-rescue StandardError, SystemExit
-  warn "CHIBI_SELECTOR_PHASE=#{phase}"
+rescue StandardError, ScriptError, SystemExit => e
+  family = [KeyError, NameError, NoMethodError, TypeError, ArgumentError, LoadError, SystemExit].include?(e.class) ? e.class.name : "OtherError"
+  warn "CHIBI_SELECTOR_PHASE=#{phase}/#{family}"
   exit 1
 end

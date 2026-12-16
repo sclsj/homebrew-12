@@ -133,8 +133,8 @@ jobs:
              "selector-location": rb"Wrong actual Brew prefix or Cellar", "selector-override": rb"Unapproved environment override"}
           m=[k for k,v in p.items() if re.search(v,s,re.I)]
           code=m[0] if len(m)==1 else ("unclassified" if s else "empty-stderr")
-          phase = re.findall(rb"(?m)^CHIBI_SELECTOR_PHASE=(load-ruby|check-location|target-tag|formulary|select-bottle|pin-bottle|installer|eligibility|proof-json)\r?$", s)
-          print("::error title=Chibi exact Ruby selector::"+(phase[-1].decode() if phase else "before-phase-marker")+"/"+code)
+          phase = re.findall(rb"(?m)^CHIBI_SELECTOR_PHASE=(load-ruby|check-location|read-prefix|read-cellar|read-choice|check-choice|check-actual-location|check-overrides|target-tag|formulary|select-bottle|pin-bottle|installer|eligibility|proof-json)/(KeyError|NameError|NoMethodError|TypeError|ArgumentError|LoadError|SystemExit|OtherError)\r?$", s)
+          print("::error title=Chibi exact Ruby selector::"+("/".join(v.decode() for v in phase[-1]) if phase else "before-phase-marker")+"/"+code)
           CHIBI_SAFE_ENUM
               rm -- "proof-evidence/$role-selector.private.stderr"
               exit 1
