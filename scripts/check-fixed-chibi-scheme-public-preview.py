@@ -25,7 +25,7 @@ PINS = {"schema":1,"mode":"chibi-scheme-fixed-cellar-anonymous-public-preview-v1
         "release_tag":pkg.RELEASE_TAG,"release_root_url":pkg.ROOT,"manifest_sha256":MANIFEST,"sums_sha256":SUMS,
         "original_bottle_sha256":pkg.proof.APPROVED["archive_sha256"],"fixed_cellar":pkg.CONSTRAINTS,"candidate":PACKAGE}
 TO_PIN = {"state","core_sha","release_recipe_sha256"}
-ASSETS = pkg.CANDIDATE_ASSET_FILENAMES
+ASSETS = pkg.PUBLISHABLE_CANDIDATE_FILENAMES_ONLY
 ORDINARY_BOTTLE_URL = pkg.ROOT + "/" + pkg.BOTTLE
 RELEASE_IDENTITY = "https://api.github.com/repos/sclsj/homebrew-12/releases/tags/" + pkg.RELEASE_TAG
 
