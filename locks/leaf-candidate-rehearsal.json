@@ -1,46 +1,46 @@
 {
   "schema": 1,
-  "run_id": 49914049888,
+  "run_id": 49914391886,
   "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
   "sources": {
-    "asyncplusplus": {
-      "recipe": "Formula/a/asyncplusplus.rb",
-      "version": "1.2",
-      "url": "https://github.com/Amanieu/asyncplusplus/archive/refs/tags/v1.2.tar.gz",
-      "sha256": "0711c8db231bf3eb1066400f49ed73b5c3211a10eb3b8c3e64da3d5fdee8a4bf",
+    "agedu": {
+      "recipe": "Formula/a/agedu.rb",
+      "version": "20260410",
+      "url": "https://www.chiark.greenend.org.uk/~sgtatham/agedu/agedu-20260410.3622eda.tar.gz",
+      "sha256": "37be3c0de116b4fa44d390cca929248fd2e12586ef22aca9474a009c568e561c",
       "source_extension": "tar.gz",
       "notices": {
-        "asyncplusplus-LICENSE.txt": "asyncplusplus-1.2/LICENSE"
+        "agedu-LICENCE.txt": "agedu-20260410.3622eda/LICENCE"
       }
     },
-    "oatpp": {
-      "recipe": "Formula/o/oatpp.rb",
-      "version": "1.3.1",
-      "url": "https://github.com/oatpp/oatpp/archive/refs/tags/1.3.1.tar.gz",
-      "sha256": "9dd31f005ab0b3e8895a478d750d7dbce99e42750a147a3c42a9daecbddedd64",
+    "trec_eval": {
+      "recipe": "Formula/t/trec_eval.rb",
+      "version": "10.0",
+      "url": "https://github.com/usnistgov/trec_eval/archive/refs/tags/v10.0.tar.gz",
+      "sha256": "3edc204c0b9b8d8fddd02c797688213dc77180ee696d14a4a66cfb32e82c1051",
       "source_extension": "tar.gz",
       "notices": {
-        "oatpp-LICENSE.txt": "oatpp-1.3.1/LICENSE",
-        "oatpp-coroutine-copyright-source.txt": "oatpp-1.3.1/src/oatpp/core/async/Coroutine.cpp",
-        "oatpp-fifo-copyright-source.txt": "oatpp-1.3.1/src/oatpp/core/data/stream/FIFOStream.cpp"
+        "trec_eval-LICENSE.txt": "trec_eval-10.0/LICENSE.md"
       }
     },
-    "snooze": {
-      "recipe": "Formula/s/snooze.rb",
-      "version": "0.6",
-      "url": "https://github.com/leahneukirchen/snooze/archive/refs/tags/v0.6.tar.gz",
-      "sha256": "3a4a2f3f00d42e30647d9af79c8e417990ced6c3f0565474b1ca717938b1e2ab",
+    "ls-hpack": {
+      "recipe": "Formula/l/ls-hpack.rb",
+      "version": "2.4.0",
+      "url": "https://github.com/litespeedtech/ls-hpack/archive/refs/tags/v2.4.0.tar.gz",
+      "sha256": "2139dda7f4f45b6d4217ca8a2307104df05497a887a40fa6f4a6da65799c56ce",
       "source_extension": "tar.gz",
       "notices": {
-        "snooze-README-dedication.txt": "snooze-0.6/README.md",
-        "snooze-CC0-source-notice.txt": "snooze-0.6/snooze.c"
+        "ls-hpack-LICENSE.txt": "ls-hpack-2.4.0/LICENSE",
+        "ls-hpack-xxhash-c-notice.txt": "ls-hpack-2.4.0/deps/xxhash/xxhash.c",
+        "ls-hpack-xxhash-h-notice.txt": "ls-hpack-2.4.0/deps/xxhash/xxhash.h",
+        "ls-hpack-queue-notice.txt": "ls-hpack-2.4.0/compat/queue/sys/queue.h"
       }
     }
   },
   "ci_artifact": {
-    "id": 17053088493,
-    "sha256": "2fb39ca1fe44cf266edc37aff2b72c397cb45616fe50635213c8ad9100e5c739",
+    "id": 17053835765,
     "name": "monterey-closed-cohort-evidence",
+    "sha256": "d86941fc96c5c37a15744a9c387e24a3da4458ce81ba4302efa94ee34a333a96",
     "workflow": ".github/workflows/monterey-closed-cohort.yml"
   }
 }
