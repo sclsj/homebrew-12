@@ -14,6 +14,19 @@
       "diagnostic_run": 49803811495,
       "required_to_retry": "A reviewed explanation or fix and the full unchanged package test gate; no blanket test bypass.",
       "release_status": "not published"
+    },
+    {
+      "formula": "entr",
+      "version": "5.9",
+      "target": "arm64_monterey",
+      "core_revision": "a3533922a798949706845bbaf0a03f642ef1f7da",
+      "source_sha256": "0ef2ce7db728167844a91904944cd07c7ccc6fd3041b849cad861224d106a845",
+      "host": "GitHub-hosted macOS 15 ARM64 with Monterey target selection",
+      "state": "quarantined-hosted-source-transport",
+      "reason": "Hosted Brew source retrieval stopped on a TLS decode alert from the exact upstream URL before a package build. Same source bytes were separately verified on another host; this is no compatibility verdict.",
+      "failed_run": 49814551106,
+      "required_to_retry": "Verify exact upstream source bytes through an approved successful hosted fetch or a reviewed transport, then perform the complete unchanged build/test/release gates.",
+      "release_status": "not published"
     }
   ]
 }

@@ -8,9 +8,9 @@
   "roots": [
     "bzip2",
     "dos2unix",
-    "entr",
+    "gnu-which",
     "gperf",
-    "libpipeline"
+    "hello"
   ],
   "formulas": {
     "bzip2": {
@@ -27,10 +27,10 @@
       "dependencies": [],
       "host_tools": []
     },
-    "entr": {
-      "path": "Formula/e/entr.rb",
-      "sha256": "5225302db41b665e4533f833b7a675e702c8abe00c5a6744d4695f0c2df2a8ea",
-      "version": "5.9",
+    "gnu-which": {
+      "path": "Formula/g/gnu-which.rb",
+      "sha256": "7dfc97cb12178fd9683f7a712171eeffd546b819f0ab3ba3776bc3cb9ccd4f89",
+      "version": "2.26",
       "dependencies": [],
       "host_tools": []
     },
@@ -41,10 +41,10 @@
       "dependencies": [],
       "host_tools": []
     },
-    "libpipeline": {
-      "path": "Formula/lib/libpipeline.rb",
-      "sha256": "964bc48e2369cb6bece5dbe6ec2057ebbbf19b498a55ee506898035088ab5c5f",
-      "version": "1.5.8",
+    "hello": {
+      "path": "Formula/h/hello.rb",
+      "sha256": "2a003a319028369ab54ff7c974885c149a40346a28d01d60084e446826c42167",
+      "version": "2.12.3",
       "dependencies": [],
       "host_tools": []
     }
