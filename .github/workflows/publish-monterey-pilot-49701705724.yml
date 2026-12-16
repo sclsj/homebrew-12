@@ -1,0 +1,108 @@
+name: Publish approved Monterey ARM64 experimental pilot
+on:
+  push:
+    branches: [dot/publish-monterey-pilot-49701705724]
+    paths: [.github/workflows/publish-monterey-pilot-49701705724.yml]
+permissions: {}
+concurrency:
+  group: publish-monterey-arm64-pilot-49701705724
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/publish-monterey-pilot-49701705724'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      REPO: sclsj/homebrew-12
+      TAG: monterey-arm64-pilot-49701705724
+      TARGET: 934c0fc1dca81dfb896d3c91f5c5ac6fe3f64819
+      ARTIFACT_ID: '16980735787'
+      ARTIFACT_RUN: '49759301500'
+      ARTIFACT_HEAD: 7e66f3402ba316072c196af9d333b882d12245d8
+      ARTIFACT_SHA256: 5f5c56480785272c60098ebac85107fc6a7e93ec1b9655ac96ff7b5103a0f1c5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 934c0fc1dca81dfb896d3c91f5c5ac6fe3f64819
+          persist-credentials: false
+      - name: Download and verify the exact tested release layout
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$REPO"
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg id "$ARTIFACT_ID" --arg run "$ARTIFACT_RUN" --arg sha "$ARTIFACT_SHA256" --arg head "$ARTIFACT_HEAD" '
+              (.id|tostring) == $id and (.workflow_run.id|tostring) == $run and
+              .workflow_run.head_sha == $head and .name == "monterey-pilot-release-layout" and
+              .expired == false and .digest == ("sha256:" + $sha)' >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > release-layout.zip
+          printf '%s  release-layout.zip\n' "$ARTIFACT_SHA256" | sha256sum -c -
+          mkdir release-layout
+          unzip -q release-layout.zip -d release-layout
+          python3 scripts/verify-pilot-release.py release-layout > layout-proof.json
+          jq -e --arg url "https://github.com/$REPO/releases/download/$TAG" '
+            .verified_bottles == 8 and .release_root_url == $url' layout-proof.json >/dev/null
+      - name: Verify uploaded bytes before exposing the approved prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' > existing-tags; then
+            if grep -Fxq "$TAG" existing-tags; then
+              echo "Refusing to overwrite an existing release: $TAG" >&2
+              exit 1
+            fi
+          else
+            exit 1
+          fi
+          status="$(curl --disable --silent --show-error --max-time 20 --output ref.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/git/ref/tags/$TAG")"
+          test "$status" = 404
+          cat > notes.md <<'EOF'
+          Experimental eight-bottle pilot for Apple Silicon Monterey: Brotli, jq, LZ4, LZO, Oniguruma, SquashFS, XZ and Zstd.
+
+          The exact bottle hashes passed reported native clean-install and guarded batch-upgrade tests on macOS 12.6.7 ARM64 with Homebrew 4.4.17 in separate, non-default prefixes. The upgrade preserved the historical kegs and ran with installed-dependent checks enabled. Native rollback, upgrades of unrelated dependents, and modified or daily Homebrew installations have not been validated.
+
+          These are bottle assets and integrity metadata, not a drop-in Homebrew core replacement. LZO is a checksum-verified mirror of the historical official bottle. See the builder repository's release gates for evidence and scope.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --target "$TARGET" --draft --prerelease \
+            --latest=false --title "Homebrew Monterey ARM64: experimental eight-bottle pilot" \
+            --notes-file notes.md
+          gh release view "$TAG" --repo "$REPO" --json databaseId,isDraft,isPrerelease,tagName,targetCommitish > draft.json
+          jq -e --arg tag "$TAG" --arg target "$TARGET" \
+            '.isDraft and .isPrerelease and .tagName == $tag and .targetCommitish == $target' draft.json >/dev/null
+          release_id="$(jq -er .databaseId draft.json)"
+          gh release upload "$TAG" release-layout/assets/* --repo "$REPO"
+          gh api "repos/$REPO/releases/$release_id/assets?per_page=100" > uploaded.json
+          python3 - <<'PY'
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          remote = json.loads(Path("uploaded.json").read_text())
+          names = {item["name"]: item for item in remote}
+          files = list(Path("release-layout/assets").iterdir())
+          if len(names) != len(remote) or names.keys() != {p.name for p in files}:
+              raise SystemExit("Unexpected uploaded asset names")
+          for file in files:
+              asset = names[file.name]
+              digest = "sha256:" + sha256(file.read_bytes()).hexdigest()
+              if (asset["state"], asset["digest"], asset["size"]) != ("uploaded", digest, file.stat().st_size):
+                  raise SystemExit(f"Uploaded asset verification failed: {file.name}")
+              print(f"{digest} {file.name}")
+          PY
+          gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false
+      - name: Verify anonymous HTTPS downloads of all eight bottles and both metadata files
+        shell: bash
+        run: |
+          set -euo pipefail
+          for delay in 0 3 8; do
+            sleep "$delay"
+            if python3 scripts/verify-pilot-release.py release-layout --readback; then exit 0; fi
+          done
+          exit 1
