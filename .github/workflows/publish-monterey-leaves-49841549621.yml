@@ -1,0 +1,149 @@
+name: Publish the numerical and GSM audio cohort CI-only candidates
+on:
+  push:
+    branches: [dot/publish-monterey-leaves-49841549621]
+    paths: [.github/workflows/publish-monterey-leaves-49841549621.yml]
+permissions: {}
+concurrency:
+  group: publish-monterey-arm64-batch-49841549621
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/publish-monterey-leaves-49841549621'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      REPO: sclsj/homebrew-12
+      TAG: monterey-arm64-batch-49841549621
+      TARGET: f62d5dc35801ff4917ec172b02e2067a4177e911
+      ARTIFACT_ID: '17021025684'
+      ARTIFACT_RUN: '49841784332'
+      ARTIFACT_HEAD: f62d5dc35801ff4917ec172b02e2067a4177e911
+      ARTIFACT_ATTEMPT: "1"
+      MANIFEST_SHA: a28ad1d07b7c3d8214d63314b7447652f7ecc27bbc5781fb09620ba9a3449313
+      SUMS_SHA: 27d26aea2fdc6fb8e13201d224bd67d18f59cb8730c30d71716c73747c3ad935
+      ARTIFACT_SHA256: 18a94e6b117d6196045cdcf04e4a15e025a77374747d192c1eb0fd55a3d94012
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f62d5dc35801ff4917ec172b02e2067a4177e911
+          persist-credentials: false
+      - name: Download and verify the exact tested release layout
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$REPO"
+          gh api "repos/$REPO/actions/runs/$ARTIFACT_RUN/attempts/$ARTIFACT_ATTEMPT" |
+            jq -e --arg head "$ARTIFACT_HEAD" --argjson attempt "$ARTIFACT_ATTEMPT" '.status == "completed" and .conclusion == "success" and .head_sha == $head and .run_attempt == $attempt and .path == ".github/workflows/monterey-matrix-source-rehearsal.yml"' >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg id "$ARTIFACT_ID" --arg run "$ARTIFACT_RUN" --arg sha "$ARTIFACT_SHA256" --arg head "$ARTIFACT_HEAD" '
+              (.id|tostring) == $id and (.workflow_run.id|tostring) == $run and
+              .workflow_run.head_sha == $head and .name == "reviewed-matrix-leaf-release-ready-49841784332" and
+              .expired == false and .digest == ("sha256:" + $sha)' >/dev/null
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > release-layout.zip
+          printf '%s  release-layout.zip\n' "$ARTIFACT_SHA256" | sha256sum -c -
+          mkdir release-assets
+          unzip -q release-layout.zip -d release-assets
+          printf "%s  release-assets/manifest.json\n%s  release-assets/SHA256SUMS\n" "$MANIFEST_SHA" "$SUMS_SHA" | sha256sum --strict -c -
+          (cd release-assets && sha256sum --strict -c SHA256SUMS)
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path("release-assets")
+          m = json.loads((root / "manifest.json").read_text())
+          s = json.loads((root / "SOURCE-PROVENANCE.json").read_text())
+          if (m["target"] != "arm64_monterey" or m["status"] != "ci-only-candidate-layout" or
+              m["core_revision"] != "a3533922a798949706845bbaf0a03f642ef1f7da" or m["run_id"] != 49841549621 or m["release_root_url"] !=
+              f'https://github.com/{os.environ["REPO"]}/releases/download/{os.environ["TAG"]}' or
+              set(m["bottles"]) != {"libgsm","libsvm"} or set(s["packages"]) != set(m["bottles"])):
+              raise SystemExit("Unexpected release or source provenance identity")
+          versions = {"libgsm":"1.0.24","libsvm":"3.37"}
+          for n, row in m["bottles"].items():
+              deps = {}
+              if row["version"] != versions[n] or row["dependencies"] != deps:
+                  raise SystemExit(f"Unexpected cohort pairing for {n}")
+          required = {"SHA256SUMS", "manifest.json", "SOURCE-PROVENANCE.json"}
+          for name, r in m["bottles"].items():
+              src = s["packages"][name]
+              required.update((r["filename"],src["source_asset"],src["build_recipe_asset"],*src["license_assets"]))
+              for fn, sha in ((r["filename"], r["sha256"]), (src["source_asset"], src["source_sha256"]),
+                              (src["build_recipe_asset"], r["source_recipe_sha256"])):
+                  if hashlib.sha256((root / fn).read_bytes()).hexdigest() != sha:
+                      raise SystemExit(f"Digest mismatch: {fn}")
+          if any(p.is_symlink() or not p.is_file() for p in root.iterdir()) or {
+             p.name for p in root.iterdir()} != required:
+              raise SystemExit("Unexpected release asset inventory")
+          sums = (root / "SHA256SUMS").read_text().splitlines()
+          expected = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}"
+                      for p in sorted(root.iterdir()) if p.name != "SHA256SUMS"]
+          if expected != sums:
+              raise SystemExit("The checksum file does not cover every release asset")
+          PY
+      - name: Verify uploaded bytes before exposing the approved prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' > existing-tags; then
+            if grep -Fxq "$TAG" existing-tags; then
+              echo "Refusing to overwrite an existing release: $TAG" >&2
+              exit 1
+            fi
+          else
+            exit 1
+          fi
+          status="$(curl --disable --silent --show-error --max-time 20 --output ref.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/git/ref/tags/$TAG")"
+          test "$status" = 404
+          cat > notes.md <<'EOF'
+          CI-only experimental ARM64 bottle candidates for libgsm 1.0.24 and libsvm 3.37.
+
+          They built, poured and passed formula smoke tests on hosted macOS 15 while Homebrew selected the Monterey target. Legacy Brew 4.4.17 rehearsed ordinary installs through a local HTTP server using these exact bottle bytes. This is **not** full Monterey ABI verification, native Monterey testing, or a production availability guarantee.
+
+          The exact corresponding upstream source archives, pinned build recipes, and license texts are included. SOURCE-PROVENANCE.json identifies them; SHA256SUMS covers all assets. These are release assets only. No change is made to either existing Homebrew core branch by this release.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --target "$TARGET" --draft --prerelease \
+            --latest=false --title "Homebrew Monterey ARM64: numerical and GSM audio cohort CI-only candidates" \
+            --notes-file notes.md
+          gh release view "$TAG" --repo "$REPO" --json databaseId,isDraft,isPrerelease,tagName,targetCommitish > draft.json
+          jq -e --arg tag "$TAG" --arg target "$TARGET" \
+            '.isDraft and .isPrerelease and .tagName == $tag and .targetCommitish == $target' draft.json >/dev/null
+          release_id="$(jq -er .databaseId draft.json)"
+          gh release upload "$TAG" release-assets/* --repo "$REPO"
+          gh api "repos/$REPO/releases/$release_id/assets?per_page=100" > uploaded.json
+          python3 - <<'PY'
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          remote = json.loads(Path("uploaded.json").read_text())
+          names = {item["name"]: item for item in remote}
+          files = list(Path("release-assets").iterdir())
+          if len(names) != len(remote) or names.keys() != {p.name for p in files}:
+              raise SystemExit("Unexpected uploaded asset names")
+          for file in files:
+              asset = names[file.name]
+              digest = "sha256:" + sha256(file.read_bytes()).hexdigest()
+              if (asset["state"], asset["digest"], asset["size"]) != ("uploaded", digest, file.stat().st_size):
+                  raise SystemExit(f"Uploaded asset verification failed: {file.name}")
+              print(f"{digest} {file.name}")
+          PY
+          gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false
+      - name: Verify every anonymous HTTPS release download
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir readback
+          for asset in release-assets/*; do
+            filename="$(basename "$asset")"
+            curl --disable -fsSL --retry 4 --retry-all-errors --max-time 60 \
+              --proto '=https' --proto-redir '=https' \
+              "https://github.com/$REPO/releases/download/$TAG/$filename" -o "readback/$filename"
+            cmp "$asset" "readback/$filename"
+          done
+          (cd readback && sha256sum --strict -c SHA256SUMS)
