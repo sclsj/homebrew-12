@@ -96,5 +96,24 @@ class SourceTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
 
+class SourceClosureTest(unittest.TestCase):
+    def test_dependency_requires_explicit_review_and_exact_hash(self):
+        b = {"lib": {"sha256": "a"*64, "dependencies": {}},
+             "app": {"sha256": "b"*64, "dependencies": {"lib":"a"*64}}}
+        with self.assertRaisesRegex(ValueError,"explicit dependency review"):
+            mod.verify_dependency_closure(b, False)
+        mod.verify_dependency_closure(b, True)
+        b["lib"]["sha256"]="c"*64
+        with self.assertRaisesRegex(ValueError,"Wrong released dependency hash"):
+            mod.verify_dependency_closure(b, True)
+
+    def test_reject_missing_and_cyclic_closure(self):
+        a = {"app": {"sha256": "b"*64, "dependencies": {"lib":"a"*64}}}
+        with self.assertRaisesRegex(ValueError,"Missing or cyclic"):
+            mod.verify_dependency_closure(a, True)
+        a["lib"] = {"sha256":"a"*64,"dependencies":{"app":"b"*64}}
+        with self.assertRaisesRegex(ValueError,"Missing or cyclic"):
+            mod.verify_dependency_closure(a, True)
+
 if __name__ == "__main__":
     unittest.main()

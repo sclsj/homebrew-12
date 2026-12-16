@@ -19,6 +19,29 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def verify_dependency_closure(bottles, allow):
+    active, done = set(), set()
+
+    def visit(name):
+        require(name in bottles and name not in active,
+                f"Missing or cyclic runtime dependency: {name}")
+        if name in done:
+            return
+        active.add(name)
+        deps = bottles[name]["dependencies"]
+        require(isinstance(deps, dict) and (allow or not deps),
+                f"Non-leaf release requires explicit dependency review: {name}")
+        for other, pin in deps.items():
+            visit(other)
+            require(re.fullmatch(r"[a-f0-9]{64}", pin) and bottles[other]["sha256"] == pin,
+                    f"Wrong released dependency hash: {name} -> {other}")
+        active.remove(name)
+        done.add(name)
+
+    for name in bottles:
+        visit(name)
+
+
 def stage(layout, lock_path, core, source, output):
     lock = json.loads(lock_path.read_text())
     assets = layout / "assets"
@@ -29,6 +52,7 @@ def stage(layout, lock_path, core, source, output):
             manifest["target"] == "arm64_monterey" and
             manifest["status"] == "ci-only-candidate-layout", "Wrong release candidate")
     require(lock["sources"].keys() == manifest["bottles"].keys(), "Unexpected package closure")
+    verify_dependency_closure(manifest["bottles"], lock.get("allow_dependency_closed") is True)
     require(not output.exists(), "Output already exists")
     additions, public = {}, {}
     expected = {"manifest.json", "SHA256SUMS"}
@@ -38,7 +62,7 @@ def stage(layout, lock_path, core, source, output):
         require(re.fullmatch(r"[0-9][0-9A-Za-z._+-]*", v), f"Invalid version: {v}")
         record = manifest["bottles"][name]
         bottle = f"{name}-{v}.arm64_monterey.bottle.tar.gz"
-        require(record["filename"] == bottle and record["version"] == v and not record["dependencies"],
+        require(record["filename"] == bottle and record["version"] == v,
                 f"Unexpected version, bottle or dependency of {name}")
         require(sha(assets / bottle) == record["sha256"], f"Changed bottle: {name}")
         expected.add(bottle)
@@ -56,13 +80,15 @@ def stage(layout, lock_path, core, source, output):
                 f"Corresponding source pin differs from the recipe: {name}")
         require(not re.search(r"^\s*(?:resource|patch)\b", recipe, re.M),
                 f"Additional corresponding-source materials need explicit inclusion: {name}")
-        filename = f"{name}-{v}-source.tar.gz"
+        extension = row.get("source_extension", "tar.gz")
+        require(extension in {"tar.gz", "tar.xz", "tar.bz2"}, f"Unexpected source archive type: {name}")
+        filename = f"{name}-{v}-source.{extension}"
         archive = source / filename
         if not archive.is_file() or sha(archive) != row["sha256"]:
             raise ValueError(f"Missing or changed source archive: {filename}")
         recipe_name = f"{name}-{v}-build-recipe.rb.txt"
         additions[recipe_name] = raw_recipe
-        with tarfile.open(archive, "r:gz") as tar:
+        with tarfile.open(archive, "r:" + extension.split(".")[-1]) as tar:
             for target, member in row["notices"].items():
                 require(re.fullmatch(r"[a-zA-Z0-9._-]+\.txt", target),
                         f"Unexpected notice filename: {target}")

@@ -69,9 +69,13 @@ jobs:
             --allow-host autoconf --allow-host automake --allow-host libtool --allow-host m4 \
             --allow-host docbook2x --allow-host cmake --allow-host pkgconf \
             nettle libtasn1 libunistring expat > results/plan.json
-          jq -e '.counts == {build:5, official:0, staged:0} and
-                 ([.jobs[].name] | sort) == ["expat","gmp","libtasn1","libunistring","nettle"] and
-                 any(.jobs[]; .name == "nettle" and (.dependencies | index("gmp") != null))' results/plan.json
+          if ! jq -e '.counts == {build:5, official:0, staged:0} and
+                      ([.jobs[].name] | sort) == ["expat","gmp","libtasn1","libunistring","nettle"] and
+                      any(.jobs[]; .name == "nettle" and (.dependencies | index("gmp") != null))' results/plan.json; then
+            summary="$(jq -c '{counts, jobs: [.jobs[] | {name,dependencies,host_tools,action}]}' results/plan.json)"
+            printf '::error title=Unexpected target cohort::%s\n' "$summary"
+            exit 1
+          fi
       - name: Provision declared host tools for the real runner OS
         shell: bash
         run: |

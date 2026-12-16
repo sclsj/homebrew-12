@@ -79,10 +79,11 @@ jobs:
           git -C "$core" fetch --depth=1 origin "$PINNED_CORE"
           git -C "$core" checkout --detach "$PINNED_CORE"
           git -C "$core" fetch --depth=1 origin "$HISTORICAL_CORE"
-          jq -r '.sources | to_entries[] | [.key,.value.version,.value.url,.value.sha256] | @tsv' \
+          jq -r '.sources | to_entries[] | [.key,.value.version,.value.url,.value.sha256,(.value.source_extension // "tar.gz")] | @tsv' \
             locks/leaf-candidate-rehearsal.json > leaf-evidence/source-inputs.tsv
-          while IFS=$'\t' read -r name version url digest; do
-            path="sources/$name-$version-source.tar.gz"
+          while IFS=$'\t' read -r name version url digest ext; do
+            case "$ext" in tar.gz|tar.xz|tar.bz2) ;; *) exit 1;; esac
+            path="sources/$name-$version-source.$ext"
             /usr/bin/curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$url" -o "$path"
             printf '%s  %s\n' "$digest" "$path" | shasum -a 256 -c -
           done < leaf-evidence/source-inputs.tsv
@@ -148,7 +149,7 @@ jobs:
               if (f["versions"]["stable"] != r["version"] or f["revision"] or
                   b["root_url"] != "http://127.0.0.1:8765" or
                   b["files"]["arm64_monterey"]["sha256"] != r["sha256"] or
-                  f["dependencies"] or f["recommended_dependencies"]):
+                  set(f["dependencies"] + f["recommended_dependencies"]) != r["dependencies"].keys()):
                   raise SystemExit(f"Wrong metadata for {f['name']}")
           PY
           brew install "${names[@]}" 2>&1 | tee leaf-evidence/install.log
