@@ -13,6 +13,11 @@ import shutil
 from pathlib import Path
 
 def generate(recipe, metadata, directory, root_url):
+    # The standard entry point never accepts a fixed cellar.
+    return _generate(recipe, metadata, directory, root_url)
+
+
+def _generate(recipe, metadata, directory, root_url, *, reviewed_fixed_cellar=None):
     data = json.loads(metadata.read_text())
     if len(data) != 1:
         raise ValueError("Expected exactly one formula")
@@ -28,9 +33,16 @@ def generate(recipe, metadata, directory, root_url):
     if bottle.get("rebuild", 0) != 0:
         raise ValueError("Nonzero rebuild needs explicit translation")
     cellar = tag.get("cellar", bottle.get("cellar"))
-    if cellar not in (":any", "any", ":any_skip_relocation", "any_skip_relocation"):
-        raise ValueError(f"Unexpected cellar {cellar!r}")
-    cellar = ":" + cellar.lstrip(":")
+    if reviewed_fixed_cellar is None:
+        if cellar not in (":any", "any", ":any_skip_relocation", "any_skip_relocation"):
+            raise ValueError(f"Unexpected cellar {cellar!r}")
+        cellar = ":" + cellar.lstrip(":")
+    else:
+        # Internal rendering hook, reachable from the separate reviewed lane;
+        # never expose this as a generic CLI/library option for the exporter.
+        if reviewed_fixed_cellar != "/opt/homebrew/Cellar" or cellar != reviewed_fixed_cellar:
+            raise ValueError("Not the exact reviewed standard fixed Cellar")
+        cellar = '"/opt/homebrew/Cellar"'
     archive = directory / tag["local_filename"]
     if archive.parent != directory or not archive.is_file():
         raise ValueError("Missing or invalid archive path")

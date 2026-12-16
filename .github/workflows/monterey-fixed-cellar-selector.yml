@@ -1,0 +1,82 @@
+name: Exercise ordinary legacy Brew fixed-Cellar bottle selection
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-fixed-cellar-selector.yml'
+      - 'scripts/fixed-cellar-lane.py'
+      - 'tests/fixed-cellar-brew-probe.rb'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  selector:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      BREW_SHA: 55f399c10dc7e6cc07497bdfccdecc96329e3b57
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_DEVELOPER: '1'
+      HOMEBREW_FAKE_MACOS: '12.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate a checksum-labelled, non-installable DSL fixture
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(brew --prefix)" = /opt/homebrew
+          /usr/bin/python3 tests/test-fixed-cellar-lane.py -v
+          mkdir -p fixed-cellar-evidence
+          # This recipe refers to an absent loopback server. The probe only
+          # asks the legacy installer for its selection decision, never pours.
+          digest="$(/usr/bin/python3 tests/test-fixed-cellar-lane.py --emit-recipe-fixture "$RUNNER_TEMP/ncurses.rb")"
+          printf 'HOMEBREW_FIXED_FIXTURE_DIGEST=%s\n' "$digest" >> "$GITHUB_ENV"
+          printf 'HOMEBREW_FIXED_FIXTURE_RECIPE=%s\n' "$RUNNER_TEMP/ncurses.rb" >> "$GITHUB_ENV"
+      - name: Ordinary eligibility at the exact standard prefix and Cellar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX
+          git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/4.4.17
+          test "$(git -C /opt/homebrew rev-parse FETCH_HEAD)" = "$BREW_SHA"
+          git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          prefix="$(/opt/homebrew/bin/brew --prefix)"
+          cellar="$(/opt/homebrew/bin/brew --cellar)"
+          /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$prefix" "$cellar"
+          if /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$prefix" /tmp/wrong/Cellar             > fixed-cellar-evidence/wrong-cellar.txt 2>&1; then
+            echo "::error::same prefix with a different Cellar passed the fixed lane"
+            exit 1
+          fi
+          HOMEBREW_FIXED_FIXTURE_EXPECTED_PREFIX="$prefix" HOMEBREW_FIXED_FIXTURE_EXPECTED_CELLAR="$cellar"             HOMEBREW_FIXED_FIXTURE_EXPECT_POUR=yes /opt/homebrew/bin/brew ruby tests/fixed-cellar-brew-probe.rb             | tee fixed-cellar-evidence/standard-selector.txt
+      - name: Ordinary selection must reject the same bottle at a different actual Brew prefix
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX
+          alternate="$RUNNER_TEMP/alternate-prefix"
+          git clone --quiet --depth=1 --branch 4.4.17 https://github.com/Homebrew/brew.git "$alternate"
+          test "$(git -C "$alternate" rev-parse HEAD)" = "$BREW_SHA"
+          mkdir -p "$alternate/Cellar"
+          prefix="$("$alternate/bin/brew" --prefix)"
+          cellar="$("$alternate/bin/brew" --cellar)"
+          test "$prefix" = "$alternate"
+          test "$cellar" = "$alternate/Cellar"
+          if /usr/bin/python3 scripts/fixed-cellar-lane.py check-locations "$prefix" "$cellar"             > fixed-cellar-evidence/wrong-prefix.txt 2>&1; then
+            echo "::error::nonstandard prefix passed the fixed lane"
+            exit 1
+          fi
+          HOMEBREW_FIXED_FIXTURE_EXPECTED_PREFIX="$prefix" HOMEBREW_FIXED_FIXTURE_EXPECTED_CELLAR="$cellar"             HOMEBREW_FIXED_FIXTURE_EXPECT_POUR=no "$alternate/bin/brew" ruby tests/fixed-cellar-brew-probe.rb             | tee fixed-cellar-evidence/alternate-selector.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monterey-fixed-cellar-selector-fixture-NO-BOTTLES
+          path: fixed-cellar-evidence/
+          if-no-files-found: warn
