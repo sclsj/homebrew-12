@@ -43,7 +43,7 @@ jobs:
           mkdir -p preview-proof/manifests
           lock=locks/public-preview-rehearsal.json
           phase=release-manifests
-          jq -er '.releases[].tag' "$lock" > preview-proof/tags.txt
+          jq -er '(.releases[], (.external_releases // [])[]) | .tag' "$lock" > preview-proof/tags.txt
           while IFS= read -r tag; do
             [[ "$tag" =~ ^monterey-arm64-batch-[1-9][0-9]*$ ]]
             /usr/bin/curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
@@ -69,9 +69,11 @@ jobs:
           git -C "$core" checkout --detach "$rev"
           phase=recipe-verification
           /usr/bin/python3 scripts/check-public-preview.py recipes --lock "$lock" \
-            --manifests preview-proof/manifests --core "$core"
+            --manifests preview-proof/manifests --evidence evidence/monterey-compatibility.json --core "$core"
           /usr/bin/python3 scripts/check-public-preview.py names --lock "$lock" \
-            --manifests preview-proof/manifests > preview-proof/formulas.txt
+            --manifests preview-proof/manifests --evidence evidence/monterey-compatibility.json > preview-proof/formulas.txt
+          /usr/bin/python3 scripts/check-public-preview.py new-names --lock "$lock" \
+            --manifests preview-proof/manifests --evidence evidence/monterey-compatibility.json > preview-proof/new-formulas.txt
           brew trust homebrew/core
           # The runner's modern Brew cannot parse some historical core recipes
           # while enumerating installed dependents, even for a selected keg.
@@ -107,13 +109,16 @@ jobs:
           test ! -d "$HOMEBREW_CACHE/downloads"
           names=()
           while IFS= read -r n; do names+=("$n"); done < preview-proof/formulas.txt
+          install_names=()
+          while IFS= read -r n; do install_names+=("$n"); done < preview-proof/new-formulas.txt
           test "${#names[@]}" -gt 0
+          test "${#install_names[@]}" -gt 0
           brew config > preview-proof/brew-config.txt
           brew info --json=v2 "${names[@]}" > preview-proof/metadata.json
-          checker=(/usr/bin/python3 scripts/check-public-preview.py --lock "$lock" --manifests preview-proof/manifests)
+          checker=(/usr/bin/python3 scripts/check-public-preview.py --lock "$lock" --manifests preview-proof/manifests --evidence evidence/monterey-compatibility.json)
           "${checker[@]}" metadata --metadata preview-proof/metadata.json
           phase=pours
-          brew install "${names[@]}" 2>&1 | tee preview-proof/install.log
+          brew install "${install_names[@]}" 2>&1 | tee preview-proof/install.log
           "${checker[@]}" pours --cellar /opt/homebrew/Cellar --cache "$HOMEBREW_CACHE"
           phase=functional-tests
           brew test "${names[@]}"
