@@ -1,0 +1,151 @@
+name: Fresh CheapGlk static-only hosted proof, never publish
+on:
+  push:
+    branches: [dot/cheapglk-static-actual]
+    paths:
+      - .github/workflows/cheapglk-static-actual.yml
+      - scripts/check-cheapglk-actual-evidence.py
+      - scripts/audit-cheapglk-static-bottle.py
+      - scripts/check-monterey-archive.py
+      - scripts/check-monterey-imports.py
+      - scripts/probe-monterey-sdk.py
+      - tests/test-cheapglk-actual-evidence.py
+permissions:
+  contents: read
+concurrency:
+  group: cheapglk-static-actual
+  cancel-in-progress: true
+jobs:
+  cold-evidence:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/cheapglk-static-actual'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      BREW_SHA: b8443ca5951c6e793802490f83ebfab3c45aa338
+      CORE_SHA: 4a83db5585d1f332777bd583b740b7a5bf549bf3
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_INSTALL_FROM_API: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_CURL_PATH: /usr/bin/curl
+      HOMEBREW_GIT_PATH: /usr/bin/git
+      HOMEBREW_FORMULA_TEST_NETWORK: deny
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Cold hosted source, exact local bottle and consumer proof
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          phase=runner-guard
+          work=
+          finish() {
+            local code="$?"
+            if [ "$code" -ne 0 ]; then printf 'cheapglk-actual-proof-unverified:%s\n' "$phase"; fi
+            if [ -n "$work" ]; then /bin/rm -rf -- "$work"; fi
+          }
+          trap finish EXIT
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
+          test "$GITHUB_REF" = refs/heads/dot/cheapglk-static-actual
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          case "$(/usr/bin/sw_vers -productVersion)" in 15.*) ;; *) exit 2;; esac
+          work="$(/usr/bin/mktemp -d "$RUNNER_TEMP/cheapglk-actual.XXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          export HOMEBREW_CACHE="$work/cache"
+          mkdir "$work/staging" "$work/consumer"
+          quiet() { "$@" > "$work/$phase.log" 2>&1; }
+          py=/usr/bin/python3
+          gate="$PWD/scripts/check-cheapglk-actual-evidence.py"
+          brew=/opt/homebrew/bin/brew
+          core=/opt/homebrew/Library/Taps/homebrew/homebrew-core
+          recipe="$core/Formula/c/cheapglk.rb"
+          rack=/opt/homebrew/Cellar/cheapglk
+          keg="$rack/1.0.7"
+          name=homebrew/core/cheapglk
+
+          phase=regression-fixtures
+          quiet "$py" tests/test-monterey-archive.py
+          quiet "$py" tests/test-cheapglk-static-bottle.py
+          quiet "$py" tests/test-cheapglk-actual-evidence.py
+          unset HOMEBREW_BOTTLE_DOMAIN HOMEBREW_ARTIFACT_DOMAIN HOMEBREW_FORCE_BREWED_CURL HOMEBREW_FORCE_BREWED_GIT
+          unset HOMEBREW_RELOCATE_BUILD_PREFIX HOMEBREW_BOTTLE_SUDO_PURGE HOMEBREW_NO_SANDBOX HOMEBREW_SKIP_OR_LATER_BOTTLES
+          unset SDKROOT CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH CFLAGS CPPFLAGS LDFLAGS
+          unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
+
+          phase=pinned-brew
+          quiet /usr/bin/git -C /opt/homebrew fetch --depth=1 https://github.com/Homebrew/brew.git refs/tags/7.0.19
+          test "$(/usr/bin/git -C /opt/homebrew rev-parse 'FETCH_HEAD^{commit}')" = "$BREW_SHA"
+          quiet /usr/bin/git -C /opt/homebrew checkout --detach "$BREW_SHA"
+          test "$("$brew" --prefix 2>>"$work/$phase.log")" = /opt/homebrew
+          test "$("$brew" --cellar 2>>"$work/$phase.log")" = /opt/homebrew/Cellar
+          test ! -e "$rack" && test ! -L "$rack" && test ! -e /opt/homebrew/opt/cheapglk && test ! -L /opt/homebrew/opt/cheapglk
+
+          phase=pinned-core
+          mkdir -p "$core"
+          if [ ! -e "$core/.git" ]; then quiet /usr/bin/git -C "$core" init; fi
+          quiet /usr/bin/git -C "$core" fetch --depth=1 https://github.com/Homebrew/homebrew-core.git "$CORE_SHA"
+          test "$(/usr/bin/git -C "$core" rev-parse 'FETCH_HEAD^{commit}')" = "$CORE_SHA"
+          quiet /usr/bin/git -C "$core" checkout --detach "$CORE_SHA"
+          if /usr/bin/git -C "$core" remote get-url origin > /dev/null 2>&1; then
+            quiet /usr/bin/git -C "$core" remote set-url origin https://github.com/Homebrew/homebrew-core.git
+          else
+            quiet /usr/bin/git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
+          fi
+          test "$(/usr/bin/git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
+          test "$(/usr/bin/shasum -a 256 "$recipe" | /usr/bin/awk '{print $1}')" = d1973691f4f197ed8946ca2a525fa626d796ece56a00cd048a60daaa0e26b9df
+          quiet "$brew" trust homebrew/core
+
+          phase=brew-bootstrap
+          quiet "$brew" install-bundler-gems --add-groups=formula_test,bottle
+
+          phase=publisher-source-pins
+          export HOMEBREW_FAKE_MACOS=12.0
+          quiet "$brew" fetch --build-from-source "$name"
+          source="$("$brew" --cache --build-from-source "$name" 2>>"$work/$phase.log")"
+          case "$source" in "$HOMEBREW_CACHE"/downloads/*) ;; *) exit 2;; esac
+          quiet "$py" "$gate" source "$source" "$recipe" "$work/source.json"
+          # Pinned formula explicitly denies network in build/test; no user credentials or
+          # mirrors are supplied. Direct consumer commands use a deny-network sandbox.
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY"
+          unset NO_PROXY no_proxy
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+
+          phase=fresh-source-build
+          quiet "$brew" install --build-bottle "$name"
+          phase=source-static-object-and-license
+          quiet "$py" "$gate" source-keg "$keg" "$work/source-keg.json"
+          phase=ordinary-source-formula-test
+          quiet "$brew" test "$name"
+
+          phase=fresh-local-bottle
+          ( cd "$work/staging"; quiet "$brew" bottle --json --no-rebuild "$name" )
+          bottle="$work/staging/cheapglk--1.0.7.arm64_monterey.bottle.tar.gz"
+          metadata="$work/staging/cheapglk--1.0.7.arm64_monterey.bottle.json"
+          phase=exact-bottle-metadata-and-payload
+          quiet "$py" "$gate" bottle "$bottle" "$metadata" "$work/source-keg.json" "$work/bottle.json"
+
+          phase=remove-original-source-keg
+          quiet "$brew" uninstall "$name"
+          test ! -e "$keg" && test ! -L "$keg" && test ! -e /opt/homebrew/opt/cheapglk && test ! -L /opt/homebrew/opt/cheapglk
+          phase=ordinary-local-pour
+          quiet "$brew" install "$bottle"
+          phase=exact-poured-payload
+          quiet "$py" "$gate" poured "$keg" "$bottle" "$metadata" "$work/bottle.json" "$work/poured.json"
+          phase=ordinary-poured-formula-test
+          quiet "$brew" test "$name"
+
+          phase=explicit-consumer-and-deliberate-mismatch
+          quiet "$py" "$gate" consumer "$work/consumer" "$keg" "$recipe" "$bottle" "$metadata" \
+            "$work/bottle.json" "$work/poured.json" "$work/consumer.json"
+          phase=final-hash-evidence
+          "$py" "$gate" final "$work/consumer" "$keg" "$bottle" "$metadata" "$work/bottle.json" \
+            "$work/source.json" "$work/consumer.json"
+          printf 'hosted_environment=github-hosted-macos-15-arm64\nordinary_source_formula_test=passed\nordinary_poured_formula_test=passed\n'
+          host_build_sha="$(/usr/bin/sw_vers -buildVersion | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}')"
+          printf 'hosted_macos_build_sha256=%s\nbrew_git_sha=%s\n' "$host_build_sha" "$BREW_SHA"

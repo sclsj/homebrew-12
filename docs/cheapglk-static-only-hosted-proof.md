@@ -55,11 +55,12 @@ do not rewrite a bottle or widen its permitted contents just to pass.
    variation, not evidence for the original artifact. Never post-edit
    LC_BUILD_VERSION. Bottle only a **fresh** successful build without publish
    credentials; record exact bytes and pass them to the guard before pour.
-2. **Fresh exact pour.** In a second fresh ephemeral prefix, install that same
-   local bottle path after verifying SHA-256 (not by formula name or network
-   refetch). Stop if brew falls back to source, adds any dependency, or does
-   not identify the version as 1.0.7. No same-job preinstalled keg or reuse
-   cache. Require canonical keg instead of linked prefix shortcuts; the
+2. **Fresh exact pour.** Within the same disposable hosted job, uninstall the original
+   source keg and require the exact keg and opt path absent before pouring.
+   Use the same verified local bottle bytes and metadata, not a formula-name
+   lookup or network refetch. Stop if brew falls back to source, adds any
+   dependency, or does not identify the version as 1.0.7. No uploaded bottle,
+   runner-sharing, pre-existing keg, cross-cohort reuse, or persistent cache. Require canonical keg instead of linked prefix shortcuts; the
    formula is keg-only. Rerun the guard using --poured-keg; the entire archive,
    all member hashes and every immutable payload file must match exactly.
    Homebrew rewrites the install receipt, so the guard checks bottle flags,
@@ -123,3 +124,20 @@ synthetic workflow does not satisfy the real rehearsal above.
 The guard regressions and small exact Makefile generation check were run
 locally; the publisher archive was verified read-only. No real package bottle,
 Apple SDK input, hosted consumer link, pour, or release was attempted here.
+
+## Actual-source hosted workflow
+
+The actual lane is gated to branch dot/cheapglk-static-actual, read-only
+repository permission, and a verified GitHub-hosted arm64 macOS 15 runner.
+It uses pinned Brew 7.0.19 and the exact core recipe in the disposable
+runner's normal prefix. It stages the public source and required Brew tooling
+first, uses the recipe's own deny-network policy for building/testing, and
+uses a deny-network subprocess sandbox for the explicit consumer. It writes
+only fixed stage identifiers or bounded summary hashes to the job log; it
+uploads nothing. Source/bottle/pour logs, link map, receipt, staged bytes and
+generated compiler files are removed from private work on exit or discarded
+with the ephemeral runner. The bottle validator runs before uninstall or pour.
+If the unmodified pinned Brew cannot declare the exact deployment target,
+archive shape is unsupported, immutable payload changes, receipt disagrees,
+or the link test does not give the specific result, the workflow stops at
+that checkpoint instead of falling back. No generic release rule is modified.
