@@ -32,4 +32,17 @@ jobs:
           persist-credentials: false
       - name: Link and audit positive and deliberately incompatible ARM64 fixtures
         shell: bash
-        run: bash tests/monterey-toolchain-fixtures.sh
+        run: |
+          set -euo pipefail
+          if bash -x tests/monterey-toolchain-fixtures.sh > fixture.log 2>&1; then
+            cat fixture.log
+          else
+            tail -30 fixture.log
+            python3 - <<'PYLOG'
+          from pathlib import Path
+          lines = Path("fixture.log").read_text(errors="replace").splitlines()[-22:]
+          for line in lines:
+              print("::error title=ARM64 fixture::" + line[:350].replace("%", "%25"))
+          PYLOG
+            exit 1
+          fi

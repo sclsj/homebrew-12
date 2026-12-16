@@ -27,7 +27,11 @@ xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains  
 for name in positive negative; do
   xcrun ld -dylib -arch arm64 -platform_version macos 12.0 12.0 -no_fixup_chains     "$name.o" ./libprovider.dylib -o "$name.dylib"
 done
-python3 "$repo/scripts/check-monterey-imports.py" positive.dylib --exports exports.json > positive.json
+if ! python3 "$repo/scripts/check-monterey-imports.py" positive.dylib --exports exports.json > positive.json; then
+  cat positive.json
+  exit 1
+fi
+cat positive.json
 jq -e '.status == "pass_import_slice" and .import_count == 1' positive.json
 if python3 "$repo/scripts/check-monterey-imports.py" negative.dylib --exports exports.json > negative.json; then
   printf 'Missing required provider export was not detected\n' >&2
@@ -35,4 +39,5 @@ if python3 "$repo/scripts/check-monterey-imports.py" negative.dylib --exports ex
 else
   test "$?" -eq 1
 fi
+cat negative.json
 jq -e '.status == "fail" and .missing_mandatory == ["/usr/lib/libMontereyFixture.dylib: _pilot_new"]' negative.json

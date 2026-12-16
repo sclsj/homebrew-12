@@ -6,6 +6,7 @@ on:
       - '.github/workflows/monterey-expansion-leaves.yml'
       - 'locks/expansion-leaves.json'
       - 'scripts/inventory-core.py'
+      - 'scripts/export-leaf-batch.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -69,6 +70,13 @@ jobs:
           /usr/bin/python3 scripts/resolve-batch.py --lock locks/expansion-leaves.json             --core-revision "$CORE_REV" --metadata-out results/target-metadata.json             --allow-build tree --allow-build xxhash --allow-host cmake tree xxhash > results/plan.json
           jq -e '.counts == {build:2, official:0, staged:0}' results/plan.json
           /usr/bin/python3 scripts/execute-batch.py results/plan.json staging locks/expansion-leaves.json results | tee results/execute.log
+      - name: Package reviewed-layout candidates without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 scripts/export-leaf-batch.py results --core /opt/homebrew/Library/Taps/homebrew/homebrew-core \
+            --run-id "$GITHUB_RUN_ID" --output release-layout
+          (cd release-layout/assets && shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -78,4 +86,5 @@ jobs:
             results/*.log
             results/*.txt
             results/*.tar.gz
+            release-layout/
           if-no-files-found: warn
