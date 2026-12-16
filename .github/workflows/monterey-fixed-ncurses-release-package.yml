@@ -1,0 +1,78 @@
+name: Package the exact hosted ncurses fixed-Cellar proof, no publishing
+on:
+  push:
+    branches: [dot/monterey-rollback]
+    paths:
+      - '.github/workflows/monterey-fixed-ncurses-release-package.yml'
+      - 'scripts/package-fixed-ncurses.py'
+      - 'tests/test-package-fixed-ncurses.py'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise fixed-Cellar package, origin, and preview rejection fixtures
+        run: python3 tests/test-package-fixed-ncurses.py -v
+      - name: Fetch the exact two read-only GitHub records and ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
+          mkdir inputs
+          api() {
+            local path="$1" file="$2" http rc=0
+            http="$(/usr/bin/curl --disable --silent --show-error --location --max-redirs 4 \
+              --connect-timeout 12 --max-time 65 --proto '=https' --proto-redir '=https' \
+              --max-filesize 8388608 --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --output "$file" --write-out '%{http_code}' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/$path")" || rc=$?
+            printf '%s HTTP=%s curl-exit=%s\n' "$file" "$http" "$rc"
+            test "$rc" = 0
+            test "$http" = 200
+          }
+          api actions/runs/49821129554 inputs/build-run.json
+          api actions/artifacts/17010229813 inputs/build-artifact.json
+          api actions/artifacts/17010229813/zip inputs/build.zip
+          api actions/runs/49825920215 inputs/proof-run.json
+          api actions/artifacts/17012418723 inputs/proof-artifact.json
+          api actions/artifacts/17012418723/zip inputs/proof.zip
+      - name: Fetch independently pinned corresponding source and recipe
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          get() { /usr/bin/curl --disable -fsSL --max-time 65 --max-filesize 8388608 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          get https://invisible-mirror.net/archives/ncurses/ncurses-6.6.tar.gz inputs/ncurses-source.tar.gz
+          get https://raw.githubusercontent.com/sclsj/homebrew-core/a3533922a798949706845bbaf0a03f642ef1f7da/Formula/n/ncurses.rb inputs/ncurses.rb
+      - name: Package offline and verify output checksums and fixed preview scope
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/package-fixed-ncurses.py package --build-run inputs/build-run.json \
+            --build-artifact inputs/build-artifact.json --build-zip inputs/build.zip \
+            --proof-run inputs/proof-run.json --proof-artifact inputs/proof-artifact.json \
+            --proof-zip inputs/proof.zip --source inputs/ncurses-source.tar.gz --recipe inputs/ncurses.rb \
+            --output ncurses-package
+          (cd ncurses-package/assets && sha256sum -c SHA256SUMS)
+          manifest_sha="$(sha256sum ncurses-package/assets/manifest.json | cut -d' ' -f1)"
+          python3 scripts/package-fixed-ncurses.py verify-preview --manifest ncurses-package/assets/manifest.json \
+            --manifest-sha256 "$manifest_sha" --recipe ncurses-package/core/Formula/n/ncurses.rb --prefix /opt/homebrew --cellar /opt/homebrew/Cellar
+          printf '::notice title=ncurses CI-only package::manifest=%s checksums=%s\n' \
+            "$(sha256sum ncurses-package/assets/manifest.json | cut -d' ' -f1)" \
+            "$(sha256sum ncurses-package/assets/SHA256SUMS | cut -d' ' -f1)"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ncurses-fixed-cellar-ci-only-release-package-NOT-PUBLISHABLE
+          path: ncurses-package/
+          if-no-files-found: error
+          retention-days: 14
