@@ -34,6 +34,9 @@ GMP_PATH = mixed.RECIPES["gmp"][0]
 PROOF_PATH = "evidence-check/gmp-public-proof.json"
 SOURCE_NAME = "mpfr-4.2.2-source.tar.xz"
 NOTICE_NAMES = ("COPYING", "COPYING.LESSER")
+ORIGINAL_TEST = "514f6cdbed0c41b2414616e65112c0ba3cdbbefc2ab9c5e0eda309ad12815a78"
+MODERN_LINK_ARGUMENT = b'"-L#{formula_opt_lib("gmp")}"'
+LEGACY_LINK_ARGUMENT = b'"-L#{Formula["gmp"].opt_lib}"'
 
 
 def read(path):
@@ -78,6 +81,19 @@ def source_assets(source, notices):
             (notices / name).write_bytes(tf.extractfile(matches[0]).read())
 
 
+def legacy_test_recipe(origin, candidate):
+    delimiter = b"\n  test do\n"
+    require(origin.count(delimiter) == candidate.count(delimiter) == 1,
+            "Expected exactly one pinned original and candidate test block")
+    test = b"  test do\n" + origin.split(delimiter, 1)[1]
+    require(public.digest(test) == ORIGINAL_TEST and
+            candidate.endswith(test) and origin.count(MODERN_LINK_ARGUMENT) == 1 and
+            candidate.count(MODERN_LINK_ARGUMENT) == 1 and test.count(MODERN_LINK_ARGUMENT) == 1 and
+            LEGACY_LINK_ARGUMENT not in candidate,
+            "Original test, candidate test, or reviewed GMP link helper differs")
+    return candidate.replace(MODERN_LINK_ARGUMENT, LEGACY_LINK_ARGUMENT, 1)
+
+
 def prepare(args):
     run, artifact = read(args.run), read(args.artifact)
     stage.verified_run(run, artifact, {"run_id": RUN}, ARTIFACT, ARCHIVE, HEAD)
@@ -102,7 +118,8 @@ def prepare(args):
         root = f'root_url "{exporter.EXPECTED_ROOT}"'.encode()
         require(public.digest(original) == row["rendered_recipe_sha256"] and original.count(root) == 1,
                 "Wrong candidate release recipe")
-        local = original.replace(root, f'root_url "{LOCAL}"'.encode())
+        reviewed = legacy_test_recipe(args.recipe.read_bytes(), original)
+        local = reviewed.replace(root, f'root_url "{LOCAL}"'.encode())
         tmp = Path(td) / "ready"
         for d in ("bottles", "recipes", "sources"):
             (tmp / d).mkdir(parents=True)
@@ -113,7 +130,8 @@ def prepare(args):
             shutil.copyfileobj(src, dst)
         require(digest(bottle) == row["sha256"], "Wrong candidate bottle")
         (tmp / "candidate.json").write_bytes(contract_raw)
-        (tmp / "recipes/mpfr.rb").write_bytes(original)
+        (tmp / "recipes/mpfr.rb").write_bytes(reviewed)
+        (tmp / "sources/mpfr-candidate-rendered.rb").write_bytes(original)
         shutil.copyfile(args.recipe, tmp / "sources/mpfr-original.rb")
         shutil.copyfile(args.source, tmp / "sources" / SOURCE_NAME)
         source_assets(tmp / "sources" / SOURCE_NAME, tmp / "sources/notices")
@@ -197,9 +215,14 @@ def verify_pours(rows, cellar, cache, before, http):
 
 
 def environment(args, row, external):
-    base = args.payload / "recipes/mpfr.rb"
-    require(digest(base) == row["rendered_recipe_sha256"], "Original release recipe drift")
-    local = base.read_bytes().replace(f'root_url "{exporter.EXPECTED_ROOT}"'.encode(),
+    original = args.payload / "sources/mpfr-candidate-rendered.rb"
+    source_recipe = args.payload / "sources/mpfr-original.rb"
+    reviewed = args.payload / "recipes/mpfr.rb"
+    require(digest(original) == row["rendered_recipe_sha256"] and
+            digest(source_recipe) == row["source_recipe_sha256"] and
+            reviewed.read_bytes() == legacy_test_recipe(source_recipe.read_bytes(), original.read_bytes()),
+            "Candidate, original source, or tested release recipe drift")
+    local = reviewed.read_bytes().replace(f'root_url "{exporter.EXPECTED_ROOT}"'.encode(),
                                       f'root_url "{LOCAL}"'.encode())
     verify_core(args.core, external, public.digest(local), False)
     require(git(args.brew, "rev-parse", "HEAD").decode().strip() == BREW and
@@ -247,6 +270,13 @@ def finalize(args):
             "receipt_sha256": receipts,
             "source_archive_sha256": row["source_archive_sha256"],
             "source_recipe_sha256": row["source_recipe_sha256"],
+            "candidate_rendered_recipe_sha256": row["rendered_recipe_sha256"],
+            "release_recipe_sha256": digest(out / "recipes/mpfr.rb"),
+            "legacy_test_translation": {
+                "original_test_sha256": ORIGINAL_TEST,
+                "original_link_argument": MODERN_LINK_ARGUMENT.decode(),
+                "release_link_argument": LEGACY_LINK_ARGUMENT.decode(),
+            },
             "notice_sha256": {n: digest(out / "sources/notices" / n) for n in NOTICE_NAMES},
             "rehearsal_evidence_sha256": {n: digest(args.logs / n) for n in
                  ("before.json", "metadata.json", "http.log", "otool.log", "dyld.log",
@@ -262,7 +292,7 @@ def finalize(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("phase", choices=("prepare", "snapshot", "metadata", "finalize"))
+    p.add_argument("phase", choices=("prepare", "snapshot", "metadata", "pours", "finalize"))
     for k in ("core", "brew", "payload", "run", "artifact", "zip", "recipe", "source", "evidence",
               "gmp-manifest", "gmp-archive", "cellar", "cache", "logs", "output"):
         p.add_argument("--" + k, type=Path)
@@ -274,10 +304,15 @@ if __name__ == "__main__":
             before = snapshot(a.cellar)
             require(not ({"mpfr", "gmp"} & before.keys()), "Deselected dependency already exists")
             write(a.logs / "before.json", before)
-        elif a.phase == "metadata":
+        elif a.phase in ("metadata", "pours"):
             contract = read(a.payload / "candidate.json")
             external = contract["existing_public_dependencies_not_rebundled"]["gmp"]
-            verify_metadata(read(a.logs / "metadata.json"), environment(a, candidate_row(contract, external), external))
+            rows = environment(a, candidate_row(contract, external), external)
+            if a.phase == "metadata":
+                verify_metadata(read(a.logs / "metadata.json"), rows)
+            else:
+                verify_pours(rows, a.cellar, a.cache, read(a.logs / "before.json"),
+                             (a.logs / "http.log").read_text())
         else:
             finalize(a)
     except (AttributeError, KeyError, OSError, TypeError, ValueError, tarfile.TarError,

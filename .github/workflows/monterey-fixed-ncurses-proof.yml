@@ -32,14 +32,65 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
+          phase=runner-preflight
+          trap 'printf "::error title=Fixed ncurses artifact review::phase=%s line=%s exit=%s\n" "$phase" "$LINENO" "$?" >&2' ERR
+          test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
+          test -n "$GH_TOKEN"
           mkdir evidence
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SELECTOR_RUN" > evidence/selector.json
-          jq -e --arg head "$ORIGINAL_HEAD" '.status == "completed" and .conclusion == "success" and .head_sha == $head and .path == ".github/workflows/monterey-fixed-cellar-selector.yml"' evidence/selector.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" > run.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID" > artifact.json
-          jq -e --arg sha "$ORIGINAL_SHA" '.expired == false and .digest == ("sha256:" + $sha)' artifact.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID/zip" > original.zip
-          printf '%s  original.zip\n' "$ORIGINAL_SHA" | sha256sum -c -
+          : > evidence/transport.txt
+          announce() {
+            local m="$1"
+            m="$(printf '%s' "$m" | tr -d '\r\n' | sed 's/%/%25/g' | cut -c1-1000)"
+            printf '::notice title=Fixed ncurses %s::%s\n' "$phase" "$m"
+          }
+          get() {
+            local suffix="$1" out="$2" code rc=0
+            # No verbose/request-header output; curl strips Authorization on
+            # redirects to a different origin. All redirects must stay HTTPS.
+            code="$(/usr/bin/curl --disable --silent --show-error --location --max-redirs 4 \
+              --connect-timeout 12 --max-time 65 --proto '=https' --proto-redir '=https' \
+              --max-filesize 8388608 --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --output "$out" --write-out '%{http_code}' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/$suffix")" || rc=$?
+            printf '%s HTTP=%s curl-exit=%s\n' "$phase" "$code" "$rc" | tee -a evidence/transport.txt
+            announce "HTTP=$code curl-exit=$rc"
+            test "$rc" = 0 && test "$code" = 200
+          }
+          phase=selector-http
+          get "actions/runs/$SELECTOR_RUN" evidence/selector.json
+          phase=selector-fields
+          observed="$(jq -c '{id,status,conclusion,head_sha,path,repo:.repository.full_name}' evidence/selector.json)"
+          announce "$observed"
+          jq -e --arg head "$ORIGINAL_HEAD" --argjson id "$SELECTOR_RUN" --arg repo "$GITHUB_REPOSITORY" '
+            .id == $id and .status == "completed" and .conclusion == "success" and .head_sha == $head and
+            .path == ".github/workflows/monterey-fixed-cellar-selector.yml" and
+            .repository.full_name == $repo and .head_repository.full_name == $repo' evidence/selector.json
+          phase=original-run-http
+          get "actions/runs/$ORIGINAL_RUN" run.json
+          phase=original-run-fields
+          observed="$(jq -c '{id,status,conclusion,head_sha,path,repo:.repository.full_name}' run.json)"
+          announce "$observed"
+          jq -e --argjson id "$ORIGINAL_RUN" --arg head "$ORIGINAL_HEAD" --arg repo "$GITHUB_REPOSITORY" '
+            .id == $id and .status == "completed" and .conclusion == "success" and .head_sha == $head and
+            .path == ".github/workflows/monterey-fixed-ncurses-build.yml" and
+            .repository.full_name == $repo and .head_repository.full_name == $repo' run.json
+          phase=original-artifact-http
+          get "actions/artifacts/$ORIGINAL_ID" artifact.json
+          phase=original-artifact-fields
+          observed="$(jq -c '{id,name,expired,digest,size_in_bytes,run_id:.workflow_run.id,run_head:.workflow_run.head_sha}' artifact.json)"
+          announce "$observed"
+          jq -e --argjson id "$ORIGINAL_ID" --argjson run "$ORIGINAL_RUN" --arg head "$ORIGINAL_HEAD" --arg sha "$ORIGINAL_SHA" '
+            .id == $id and .workflow_run.id == $run and .workflow_run.head_sha == $head and
+            .name == "monterey-fresh-fixed-ncurses-originals-NOT-PUBLISHABLE" and .expired == false and
+            .size_in_bytes == 2743224 and .digest == ("sha256:" + $sha)' artifact.json
+          phase=original-zip-http
+          get "actions/artifacts/$ORIGINAL_ID/zip" original.zip
+          phase=original-zip-bytes
+          actual="$(sha256sum original.zip | awk '{print $1}')"
+          bytes="$(stat -c %s original.zip)"
+          printf 'ZIP bytes=%s sha256=%s expected_sha256=%s\n' "$bytes" "$actual" "$ORIGINAL_SHA" | tee -a evidence/transport.txt
+          announce "ZIP bytes=$bytes sha256=$actual expected_sha256=$ORIGINAL_SHA"
+          test "$bytes" = 2743224 && test "$actual" = "$ORIGINAL_SHA"
       - name: Independently hash the archive and raw Brew metadata
         id: hash
         run: |
@@ -76,6 +127,7 @@ jobs:
               print(f'archive={archive_sha}', f'metadata={meta_sha}', sep='\n', file=outputs)
           PY
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: fixed-ncurses-original-hash-review-NO-BOTTLES
           path: evidence/
@@ -110,9 +162,39 @@ jobs:
         shell: /bin/bash --noprofile --norc -eo pipefail {0}
         run: |
           set -Eeuo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" > run.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID" > artifact.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL_ID/zip" > original.zip
+          phase=transport-preflight
+          trap 'printf "::error title=Fixed ncurses artifact recheck::phase=%s line=%s exit=%s\n" "$phase" "$LINENO" "$?" >&2' ERR
+          test "$GITHUB_REPOSITORY" = sclsj/homebrew-12
+          test -n "$GH_TOKEN"
+          announce() {
+            local m="$1"
+            m="$(printf '%s' "$m" | tr -d '\r\n' | sed 's/%/%25/g' | cut -c1-1000)"
+            printf '::notice title=Fixed ncurses %s::%s\n' "$phase" "$m"
+          }
+          get() {
+            local suffix="$1" out="$2" code rc=0
+            code="$(/usr/bin/curl --disable --silent --show-error --location --max-redirs 4 \
+              --connect-timeout 12 --max-time 65 --proto '=https' --proto-redir '=https' \
+              --max-filesize 8388608 --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --output "$out" --write-out '%{http_code}' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/$suffix")" || rc=$?
+            printf '%s HTTP=%s curl-exit=%s\n' "$phase" "$code" "$rc"
+            announce "HTTP=$code curl-exit=$rc"
+            test "$rc" = 0 && test "$code" = 200
+          }
+          phase=original-run-http
+          get "actions/runs/$ORIGINAL_RUN" run.json
+          phase=original-artifact-http
+          get "actions/artifacts/$ORIGINAL_ID" artifact.json
+          phase=original-zip-http
+          get "actions/artifacts/$ORIGINAL_ID/zip" original.zip
+          phase=original-zip-bytes
+          actual="$(shasum -a 256 original.zip | awk '{print $1}')"
+          bytes="$(/usr/bin/stat -f %z original.zip)"
+          printf 'ZIP bytes=%s sha256=%s expected_sha256=%s\n' "$bytes" "$actual" "$ORIGINAL_SHA"
+          announce "ZIP bytes=$bytes sha256=$actual expected_sha256=$ORIGINAL_SHA"
+          test "$bytes" = 2743224 && test "$actual" = "$ORIGINAL_SHA"
+          phase=review-pins
           jq -e --arg a "$EXPECT_ARCHIVE" --arg m "$EXPECT_METADATA" --arg h "$ORIGINAL_HEAD" --arg s "$ORIGINAL_SHA" --argjson r "$ORIGINAL_RUN" --argjson i "$ORIGINAL_ID" '.workflow_head == $h and .artifact_sha256 == $s and .run_id == $r and .artifact_id == $i and .archive_sha256 == $a and .metadata_sha256 == $m' review/review.json
       - name: Render the pinned recipe, verify source and COPYING, and prepare legacy Brew
         shell: /bin/bash --noprofile --norc -eo pipefail {0}
@@ -214,4 +296,5 @@ jobs:
           name: fixed-ncurses-hosted-legacy-proof-NOT-PUBLISHABLE
           path: proof-evidence/
           if-no-files-found: warn
+
 

@@ -12,6 +12,9 @@ r = importlib.util.module_from_spec(s)
 s.loader.exec_module(r)
 
 
+PINNED_ORIGINAL_TEST = b'  test do\n    (testpath/"test.c").write <<~C\n      #include <mpfr.h>\n      #include <math.h>\n      #include <stdlib.h>\n      #include <string.h>\n\n      int main() {\n        mpfr_t x, y;\n        mpfr_inits2 (256, x, y, NULL);\n        mpfr_set_ui (x, 2, MPFR_RNDN);\n        mpfr_rootn_ui (y, x, 2, MPFR_RNDN);\n        mpfr_pow_si (x, y, 4, MPFR_RNDN);\n        mpfr_add_si (y, x, -4, MPFR_RNDN);\n        mpfr_abs (y, y, MPFR_RNDN);\n        if (fabs(mpfr_get_d (y, MPFR_RNDN)) > 1.e-30) abort();\n        if (strcmp("#{version}", mpfr_get_version())) abort();\n        return 0;\n      }\n    C\n    system ENV.cc, "test.c", "-L#{lib}", "-L#{formula_opt_lib("gmp")}",\n                   "-lgmp", "-lmpfr", "-o", "test"\n    system "./test"\n  end\nend\n'
+
+
 class Rehearsal(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -48,9 +51,48 @@ class Rehearsal(unittest.TestCase):
         return r.verify_pours(self.rows, self.cellar, self.downloads.parent, before or {},
                               self.http if http is None else http)
 
+    def test_legacy_test_translation_preserves_entire_original_assertions_and_link_args(self):
+        source = b"class Mpfr < Formula\n" + PINNED_ORIGINAL_TEST
+        candidate = b"class Mpfr < Formula\n  bottle do\n  end\n" + PINNED_ORIGINAL_TEST
+        translated = r.legacy_test_recipe(source, candidate)
+        self.assertEqual(translated.replace(r.LEGACY_LINK_ARGUMENT, r.MODERN_LINK_ARGUMENT), candidate)
+        self.assertIn(b'Formula["gmp"].opt_lib', translated)
+        self.assertNotIn(b'formula_opt_lib', translated)
+
+    def test_refuses_source_test_drift_candidate_test_drift_or_duplicate_helpers(self):
+        source = b"class Mpfr < Formula\n" + PINNED_ORIGINAL_TEST
+        changed = source.replace(b"1.e-30", b"1.e-10")
+        for origin, candidate in ((changed, source), (source, changed), (changed, changed),
+                                   (source, r.MODERN_LINK_ARGUMENT + source)):
+            with self.subTest(origin=origin[:20], candidate=candidate[:20]):
+                with self.assertRaisesRegex(ValueError, "reviewed GMP link helper differs"):
+                    r.legacy_test_recipe(origin, candidate)
+
     def test_exact_url_hashes_dependency_receipts_and_metadata(self):
         r.verify_metadata(self.metadata, self.rows)
         self.assertEqual(set(self.pours()), {"gmp", "mpfr"})
+
+    def test_refuses_candidate_dependency_drift_or_preadmission(self):
+        external = dict(self.rows["gmp"][0], release_recipe_sha256=r.BASE_GMP)
+        row = dict(self.rows["mpfr"][0], source_archive_sha256=r.mixed.MPFR_SOURCE,
+                   source_recipe_sha256=r.mixed.RECIPES["mpfr"][1],
+                   rendered_recipe_sha256="a"*64, original_metadata_sha256="b"*64)
+        contract = {"schema": 1, "target": r.public.TARGET, "core_revision": r.mixed.REVISION,
+                    "status": "cross-release-review-candidate-not-publishable",
+                    "proposed_release_root_not_published": r.exporter.EXPECTED_ROOT,
+                    "release_admitted": False, "monterey_abi_or_native_admitted": False,
+                    "existing_public_dependencies_not_rebundled": {"gmp": external},
+                    "proof": {"run_id": r.exporter.PROOF_RUN, "workflow_head": r.exporter.PROOF_HEAD,
+                              "artifact_id": r.exporter.PROOF_ARTIFACT_ID,
+                              "artifact_sha256": r.exporter.PROOF_ARTIFACT_SHA},
+                    "new_bottles": {"mpfr": row}}
+        self.assertEqual(r.candidate_row(contract, external), row)
+        changed = copy.deepcopy(contract)
+        changed["new_bottles"]["mpfr"]["dependencies"]["gmp"] = "c"*64
+        with self.assertRaisesRegex(ValueError, "identity or edge"):
+            r.candidate_row(changed, external)
+        with self.assertRaisesRegex(ValueError, "Candidate contract"):
+            r.candidate_row(dict(contract, release_admitted=True), external)
 
     def test_refuses_cached_gmp_from_loopback_or_other_url(self):
         row, url = self.rows["gmp"]

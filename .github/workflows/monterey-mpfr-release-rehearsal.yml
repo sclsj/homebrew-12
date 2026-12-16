@@ -121,8 +121,21 @@ jobs:
           /usr/bin/python3 scripts/rehearse-mpfr-release.py snapshot "${exec_args[@]}"
           phase=install
           brew install mpfr 2>&1 | tee rehearsal-evidence/install.log
+          phase=pour-evidence
+          /usr/bin/python3 scripts/rehearse-mpfr-release.py pours "${exec_args[@]}"
           phase=formula-tests
-          brew test mpfr gmp 2>&1 | tee rehearsal-evidence/formula-tests.log
+          if ! brew test mpfr gmp 2>&1 | tee rehearsal-evidence/formula-tests.log; then
+            /usr/bin/python3 - rehearsal-evidence/formula-tests.log <<'PYTEST'
+          import sys
+          from pathlib import Path
+
+          log = Path(sys.argv[1]).read_text(errors="replace")
+          tail = "\n".join(log.splitlines()[-60:])[-12000:]
+          escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=Exact Brew formula test output::" + escaped)
+          PYTEST
+            exit 1
+          fi
           printf '%s\n' '{"gmp":"passed","mpfr":"passed"}' > rehearsal-evidence/formula-tests.json
           phase=link-and-load
           mpfr=/opt/homebrew/Cellar/mpfr/4.2.2
