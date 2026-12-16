@@ -4,7 +4,17 @@ set -Eeuo pipefail
 phase=preflight
 trap 'printf "::error title=libedit hosted system ncurses proof::%s failed at line %s\n" "$phase" "$LINENO" >&2' ERR
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${GITHUB_REPOSITORY:-}" == sclsj/homebrew-12 ]]
-[[ "${GITHUB_REF:-}" == refs/heads/dot/monterey-libedit-system-ncurses && "${RUNNER_OS:-}" == macOS ]]
+[[ "${RUNNER_OS:-}" == macOS ]]
+case "${1:-proof}" in
+  proof)
+    [[ $# == 0 && "${GITHUB_REF:-}" == refs/heads/dot/monterey-libedit-system-ncurses ]]
+    ;;
+  --redacted-loader-diagnostic)
+    [[ $# == 1 && "${GITHUB_REF:-}" == refs/heads/dot/monterey-libedit-loader-diagnostic ]]
+    [[ "${GITHUB_WORKFLOW_REF:-}" == sclsj/homebrew-12/.github/workflows/monterey-libedit-loader-diagnostic.yml@refs/heads/dot/monterey-libedit-loader-diagnostic ]]
+    ;;
+  *) exit 1 ;;
+esac
 [[ "$(/usr/bin/uname -m)" == arm64 ]]
 [[ "$(/usr/bin/sw_vers -productVersion)" == 15.* ]]
 [[ "$(/usr/bin/git rev-parse HEAD)" == "$GITHUB_SHA" ]]
@@ -161,6 +171,15 @@ C
 /usr/bin/otool -l "$evidence/caller" > "$evidence/caller.loads"
 "${record[@]}" caller --arch "$evidence/caller.arch" --loads "$evidence/caller.loads" > "$evidence/caller-static.json"
 DYLD_PRINT_LIBRARIES=1 "$evidence/caller" >/dev/null 2>"$evidence/caller.dyld"
+if [[ "${1:-proof}" == --redacted-loader-diagnostic ]]; then
+  # A later independent step can classify only a successfully executed caller.
+  printf '%s\n' "$GITHUB_SHA" > "$evidence/caller-exited-zero.sha"
+  # The unmodified strict provider check still runs and its exit status is
+  # preserved. Do not share raw exception content in the diagnostic lane.
+  "${audit[@]}" loader --log "$evidence/caller.dyld" > "$evidence/caller-dyld.json" 2>/dev/null
+  # Never create a proof outcome here, even if the original gate passes.
+  exit 0
+fi
 "${audit[@]}" loader --log "$evidence/caller.dyld" > "$evidence/caller-dyld.json"
 phase=verified-proof-only-outcome
 check_pins

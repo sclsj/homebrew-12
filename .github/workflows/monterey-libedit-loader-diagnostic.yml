@@ -1,0 +1,63 @@
+name: Classify redacted hosted libedit loader diagnostic only
+on:
+  push:
+    branches: [dot/monterey-libedit-loader-diagnostic]
+    paths: [.github/workflows/monterey-libedit-loader-diagnostic.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/monterey-libedit-loader-diagnostic'
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      trace: ${{ steps.classify.outputs.trace }}
+      apple: ${{ steps.classify.outputs.apple }}
+      keg: ${{ steps.classify.outputs.keg }}
+      brewed: ${{ steps.classify.outputs.brewed }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Exercise fixed no-proof diagnostic vocabularies
+        shell: bash
+        run: /usr/bin/python3 tests/test-classify-libedit-loader-redacted.py -v
+      - id: proof
+        name: Repeat exact pinned hosted recipe and original local-bottle caller
+        shell: bash
+        env:
+          HOMEBREW_FAKE_MACOS: '12.0'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: /bin/bash scripts/hosted-libedit-system-ncurses.sh --redacted-loader-diagnostic
+      - id: classify
+        name: Emit only bounded diagnostic labels if the exact caller exited zero
+        if: always() && (steps.proof.outcome == 'success' || steps.proof.outcome == 'failure')
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          d="$RUNNER_TEMP/libedit-system-ncurses-proof-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          marker="$d/caller-exited-zero.sha"
+          test -f "$marker" && test ! -L "$marker" && [[ "$(cat "$marker")" == "$GITHUB_SHA" ]] || exit 0
+          /usr/bin/python3 scripts/classify-libedit-loader-redacted.py --trace "$d/caller.dyld" >> "$GITHUB_OUTPUT"
+  diagnostic-labels:
+    needs: diagnostic
+    if: always() && needs.diagnostic.outputs.trace != ''
+    name: libedit diagnostic-only trace=${{ needs.diagnostic.outputs.trace }} apple=${{ needs.diagnostic.outputs.apple }} keg=${{ needs.diagnostic.outputs.keg }} brewed=${{ needs.diagnostic.outputs.brewed }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check finite output enums, never report compatibility
+        shell: bash
+        env:
+          TRACE: ${{ needs.diagnostic.outputs.trace }}
+          APPLE: ${{ needs.diagnostic.outputs.apple }}
+          KEG: ${{ needs.diagnostic.outputs.keg }}
+          BREWED: ${{ needs.diagnostic.outputs.brewed }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$TRACE" =~ ^(unreadable|too-large|empty|unrecognized|recognized|mixed-format)$ ]]
+          [[ "$APPLE" =~ ^(missing|exact|alternate-spelling|other-provider|mixed|unassessed)$ ]]
+          [[ "$KEG" =~ ^(missing|exact|alternate-spelling|other-provider|mixed|unassessed)$ ]]
+          [[ "$BREWED" =~ ^(not-seen|seen|unassessed)$ ]]
