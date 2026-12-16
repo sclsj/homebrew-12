@@ -1,0 +1,39 @@
+name: CheapGlk static proof guard (synthetic only)
+on:
+  push:
+    branches: [dot/cheapglk-static-synthetic]
+    paths:
+      - .github/workflows/cheapglk-static-synthetic.yml
+      - scripts/audit-cheapglk-static-bottle.py
+      - scripts/check-monterey-archive.py
+      - scripts/probe-monterey-sdk.py
+      - tests/test-cheapglk-static-bottle.py
+      - tests/test-cheapglk-hosted-synthetic-archive.py
+      - tests/test-monterey-archive.py
+permissions:
+  contents: read
+concurrency:
+  group: cheapglk-static-synthetic
+  cancel-in-progress: true
+jobs:
+  regression:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/cheapglk-static-synthetic'
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate host and fail-closed archive and bottle guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          python3 tests/test-monterey-archive.py -v
+          python3 tests/test-cheapglk-static-bottle.py -v
+      - name: Assemble and link generated C with the runner's installed toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/test-cheapglk-hosted-synthetic-archive.py
