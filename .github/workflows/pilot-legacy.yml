@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/pilot-legacy.yml'
       - 'scripts/export-pilot-release.py'
+      - 'scripts/verify-pilot-release.py'
+      - 'tests/test-pilot-release.py'
       - 'scripts/prepare-pilot-overlay.py'
       - 'locks/pilot-legacy.json'
 permissions:
@@ -183,4 +185,60 @@ jobs:
             overlay/*.json
             overlay/*.log
           if-no-files-found: warn
+          retention-days: 14
+
+  release-preview:
+    needs: legacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: monterey-pilot-release-layout
+          path: release-layout
+      - name: Verify the exact uploaded release layout against repository locks
+        run: |
+          set -euo pipefail
+          python3 tests/test-pilot-release.py -v
+          mkdir release-preview
+          python3 scripts/verify-pilot-release.py release-layout | tee release-preview/verification.json
+      - uses: actions/checkout@v4
+        with:
+          repository: sclsj/homebrew-core
+          ref: 2ccafbcacd7a2404700af32857c76a2b0578f501
+          path: core-base
+          persist-credentials: false
+      - name: Rehearse the exact overlay on the historical core without pushing
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="$(jq -r .historical_core release-preview/verification.json)"
+          test "$(git -C core-base rev-parse HEAD)" = "$expected"
+          test -z "$(git -C core-base status --porcelain)"
+          while IFS= read -r -d '' file; do
+            target="${file#release-layout/core/}"
+            git -C core-base ls-files --error-unmatch "$target" >/dev/null
+            cp "$file" "core-base/$target"
+            git -C core-base add -- "$target"
+          done < <(find release-layout/core -type f -print0)
+          test "$(git -C core-base diff --cached --name-only | wc -l)" -eq 8
+          git -C core-base diff --cached --check
+          git -C core-base diff --cached --binary > release-preview/monterey-core.patch
+          tree="$(git -C core-base write-tree)"
+          git -C core-base restore --source=HEAD --staged --worktree -- Formula
+          git -C core-base apply --index --check "$PWD/release-preview/monterey-core.patch"
+          git -C core-base apply --index "$PWD/release-preview/monterey-core.patch"
+          test "$(git -C core-base write-tree)" = "$tree"
+          jq -n --arg base "$expected" --arg result "$tree" --arg ci "${GITHUB_SHA}" \
+            '{historical_core: $base, candidate_tree: $result, workflow_commit: $ci, pushed: false}' \
+            > release-preview/core-preview.json
+          sha256sum release-preview/monterey-core.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monterey-core-preview
+          path: release-preview/
+          if-no-files-found: error
           retention-days: 14
