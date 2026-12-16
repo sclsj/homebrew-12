@@ -2,7 +2,7 @@ name: Export one reviewed and sealed Monterey matrix group as a candidate
 on:
   push:
     branches: [dot/monterey-rollback, "dot/monterey-postflight-*"]
-    paths: ['locks/monterey-matrix-postflight-reviewed.json', '.github/workflows/monterey-matrix-group-postflight.yml']
+    paths: ['locks/monterey-matrix-postflight-reviewed.json', '.github/workflows/monterey-matrix-group-postflight.yml', 'tests/test-export-matrix-group.py']
   workflow_dispatch:
 permissions:
   actions: read
