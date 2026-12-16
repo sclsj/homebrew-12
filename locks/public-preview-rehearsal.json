@@ -2,17 +2,18 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49863993383",
-  "core_sha": "5243194b10a48a3ac016d2480372aa61af258c30",
-  "baseline": "e9edf0345e7abc79d901aaae8911de683ab892ef",
+  "core_ref": "monterey-arm64-ci-preview-49866054718",
+  "core_sha": "eda0d7b133ec3508d518fd595179eee30baccc6b",
+  "baseline": "5243194b10a48a3ac016d2480372aa61af258c30",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49863993383",
-      "manifest_sha256": "170a798773281991048fa16fad7e88c55825c4b18d1b53e2c66a9f7c509b3df9",
+      "tag": "monterey-arm64-batch-49866054718",
+      "manifest_sha256": "72aefc1d3279520505b9b26d124d4ce38976d10040718469e9e6195c96c8eda0",
       "recipes": {
-        "jcal": "Formula/j/jcal.rb",
-        "npth": "Formula/n/npth.rb"
+        "lrzsz": "Formula/l/lrzsz.rb",
+        "mpck": "Formula/m/mpck.rb",
+        "stress": "Formula/s/stress.rb"
       }
     }
   ]
