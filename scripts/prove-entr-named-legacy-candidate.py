@@ -211,7 +211,7 @@ def verify_named_pour(inputs, prepared):
 
 def verify_named(inputs, prepared):
     verify_named_pour(inputs, prepared)
-    need(re.search(rb"\bTesting (?:homebrew/core/)?entr\b",inputs["test_log"]),"ordinary-original-legacy-test-not-observed")
+    need(has_exact_named_test_headline(inputs["test_log"]),"ordinary-original-legacy-test-not-observed")
 
 def verify_native_test_proof(log, prepared):
     need(not re.search(rb"(?m)^ENTR_NATIVE_NETWORK_FAIL=",log) and
@@ -222,12 +222,25 @@ def verify_native_test_proof(log, prepared):
 
 
 
-# Diagnostic only. Do not normalize the bytes used by verify_named().
+# Entr headline only: ignore bounded SGR styling, not other controls or text.
 STYLE = re.compile(rb"\x1b\[[0-9;]{0,24}m")
 EXACT_LINE = re.compile(rb"(?:==> )?Testing (?:homebrew/core/)?entr")
 SPACE_LINE = re.compile(rb"(?:==>[ 	]+)?Testing[ 	]+(?:homebrew/core/)?entr")
 TITLE = re.compile(rb"Testing[ 	]+(?:homebrew/core/)?entr(?=$|[ 	])")
 ENDS = {b"\r\n":"crlf", b"\r":"cr", b"\n":"lf"}
+
+
+def has_exact_named_test_headline(raw):
+    if not isinstance(raw, bytes) or not raw or len(raw) > 1_000_000:
+        return False
+    for line in re.split(rb"\r\n|[\r\n]", raw):
+        if EXACT_LINE.fullmatch(line):
+            return True
+        # Accept the observed color/wrapping shape only. The literal title is
+        # still required, and unrelated output remains untouched.
+        if b"Testing " in line and EXACT_LINE.fullmatch(STYLE.sub(b"", line)):
+            return True
+    return False
 
 
 def test_marker_format(raw):

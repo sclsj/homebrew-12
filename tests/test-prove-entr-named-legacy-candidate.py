@@ -78,6 +78,21 @@ class EntrNamed(unittest.TestCase):
                 "http_log":f'127.0.0.1 - - "GET /{g.FILENAME} HTTP/1.1" 200 -\n'.encode(),
                 "test_log":b"==> Testing entr\n"}
         g.verify_named(passed,proof)
+        colored=b"noise\r\n\x1b[32m==>\x1b[0m \x1b[1mTesting entr\x1b[0m\n"
+        g.verify_named(passed|{"test_log":colored},proof)
+        for invalid in (
+            b"prefix \x1b[1mTesting entr\x1b[0m",
+            b"==> \x1b[1mTesting entr\x1b[0m suffix",
+            b"==> Testing entr-other",
+            b"==> Testing\tentr",
+            b"==> Te\x1b[1msting entr",
+            b"==> Testing entr\x1b[?25l",
+            b"==> Testing entr\x00",
+            b"==> Testing \x1b[1mhomebrew/core/ent\x1b[0m",
+            b"==> Testing entr\n" + b"x"*1_000_000,
+        ):
+            with self.subTest(test_log=invalid[:100]),self.assertRaisesRegex(ValueError,"legacy-test-not-observed"):
+                g.verify_named(passed|{"test_log":invalid},proof)
         for delta,reason in (
             ({"cache_bottle":b"other byte"},"cache-bottle-bytes-differ"),
             ({"receipt":{"poured_from_bottle":False,"runtime_dependencies":[]}},"not-an-ordinary"),
