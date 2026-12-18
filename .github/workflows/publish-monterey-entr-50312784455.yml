@@ -1,0 +1,104 @@
+name: Publish exact Entr 5.9 hosted CI bottle
+on:
+  push:
+    branches: [dot/publish-monterey-entr-50312784455]
+    paths: ['.github/workflows/publish-monterey-entr-50312784455.yml']
+permissions: {}
+concurrency:
+  group: publish-reviewed-entr-50312784455
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sclsj/homebrew-12' && github.ref == 'refs/heads/dot/publish-monterey-entr-50312784455'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    permissions:
+      actions: read
+      contents: write
+    env:
+      REPO: sclsj/homebrew-12
+      TAG: monterey-arm64-batch-50312784455
+      TARGET: c2bff40005376e077a8586d46892e4976f555843
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test the pinned reader and fetch corresponding public source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          python3 tests/test-verify-entr-publish-inputs.py
+          mkdir entr-inputs
+          unset CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR
+          get() {
+            local url="$1" result
+            result="$(curl --disable --fail --silent --show-error --max-time 30 --max-filesize "$3" \
+              --proto '=https' --max-redirs 0 --output "$2" --write-out '%{http_code} %{url_effective}' "$url")"
+            test "$result" = "200 $url"
+          }
+          get https://eradman.com/entrproject/code/entr-5.9.tar.gz entr-inputs/source.tar.gz 22991
+          get https://raw.githubusercontent.com/sclsj/homebrew-core/a3533922a798949706845bbaf0a03f642ef1f7da/Formula/e/entr.rb entr-inputs/original.rb 8192
+          printf '%s\n' \
+            '0ef2ce7db728167844a91904944cd07c7ccc6fd3041b849cad861224d106a845  entr-inputs/source.tar.gz' \
+            '5225302db41b665e4533f833b7a675e702c8abe00c5a6744d4695f0c2df2a8ea  entr-inputs/original.rb' | sha256sum --strict -c
+      - name: Bind successful run, exact retained candidate and proof, source and inventory
+        shell: bash
+        env:
+          ENTR_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          python3 scripts/verify-entr-publish-inputs.py entr-inputs/source.tar.gz entr-inputs/original.rb release-assets
+          (cd release-assets && sha256sum --strict -c SHA256SUMS)
+      - name: Verify draft asset bytes before exposing the experimental prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' > existing-tags
+          if grep -Fxq "$TAG" existing-tags; then exit 1; fi
+          status="$(curl --disable --silent --show-error --max-time 20 --output ref.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/git/ref/tags/$TAG")"
+          test "$status" = 404
+          cat > notes.md <<'EOF'
+          Experimental relocatable Entr 5.9 bottle for Apple Silicon, targeting macOS 12 Monterey. Brew 7.0.19 built and tested the original recipe on hosted macOS 15 ARM64. Brew 4.4.17 selected, installed, tested and checked linkage of the exact bottle on a hosted macOS 15 ARM64 runner. CI-verified only; not Monterey ABI-verified or native-runtime-verified.
+          The release includes corresponding source and its original ISC license, the exact original build recipe, and source provenance. This does not change either main branch.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --target "$TARGET" --draft --prerelease --latest=false \
+            --title "Homebrew Monterey ARM64: Entr 5.9 CI-only preview" --notes-file notes.md
+          gh release view "$TAG" --repo "$REPO" --json databaseId,isDraft,isPrerelease,tagName,targetCommitish > draft.json
+          jq -e --arg tag "$TAG" --arg target "$TARGET" '.isDraft and .isPrerelease and .tagName == $tag and .targetCommitish == $target' draft.json >/dev/null
+          release_id="$(jq -er .databaseId draft.json)"
+          gh release upload "$TAG" release-assets/* --repo "$REPO"
+          gh api "repos/$REPO/releases/$release_id/assets?per_page=100" > uploaded.json
+          python3 - <<'PY'
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          rows=json.loads(Path("uploaded.json").read_text())
+          names={x["name"]:x for x in rows}
+          files=list(Path("release-assets").iterdir())
+          if len(names)!=7 or len(rows)!=7 or names.keys()!={p.name for p in files}:
+              raise SystemExit("Unexpected uploaded asset inventory")
+          for p in files:
+              record=names[p.name]
+              if (record["state"],record["digest"],record["size"])!=("uploaded","sha256:"+sha256(p.read_bytes()).hexdigest(),p.stat().st_size):
+                  raise SystemExit("Uploaded asset verification refused")
+          PY
+          gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false
+      - name: Confirm anonymous HTTPS downloads match the verified bytes
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir entr-readback
+          for asset in release-assets/*; do
+            name="$(basename "$asset")"
+            curl --disable -fsSL --retry 4 --retry-all-errors --max-time 60 --max-filesize 1200000 \
+              --proto '=https' --proto-redir '=https' \
+              "https://github.com/$REPO/releases/download/$TAG/$name" -o "entr-readback/$name"
+            cmp "$asset" "entr-readback/$name"
+          done
+          (cd entr-readback && sha256sum --strict -c SHA256SUMS)
+
