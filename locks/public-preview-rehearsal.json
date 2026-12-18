@@ -2,16 +2,16 @@
   "schema": 1,
   "target": "arm64_monterey",
   "core_repo": "https://github.com/sclsj/homebrew-core.git",
-  "core_ref": "monterey-arm64-ci-preview-49921958727",
-  "core_sha": "25a9dd3d0438b7c65761d23859efac2bc6fe55d6",
-  "baseline": "395a0269288e9ca9b9d1678aa872078c55006aec",
+  "core_ref": "monterey-arm64-ci-preview-50312784455",
+  "core_sha": "6464480d80f8724aee8ed8054ddfa76e03334308",
+  "baseline": "25a9dd3d0438b7c65761d23859efac2bc6fe55d6",
   "brew_sha": "55f399c10dc7e6cc07497bdfccdecc96329e3b57",
   "releases": [
     {
-      "tag": "monterey-arm64-batch-49921958727",
-      "manifest_sha256": "82d9ec124dac9e0006acc7d830c94ae5e8d6e2abbda088c4789b52e789ffbf3d",
+      "tag": "monterey-arm64-batch-50312784455",
+      "manifest_sha256": "dd780a7c3be10302aa79cd6ce9b0cd4d44d1e7ddc724518acf390599cd93bc28",
       "recipes": {
-        "roll": "Formula/r/roll.rb"
+        "entr": "Formula/e/entr.rb"
       }
     }
   ]
