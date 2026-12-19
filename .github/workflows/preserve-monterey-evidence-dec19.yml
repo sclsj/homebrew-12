@@ -1,4 +1,4 @@
-name: Preserve exact Monterey evidence ZIPs
+name: Preserve exact historical native-test ZIPs
 on:
   push:
     branches: [dot/preserve-monterey-evidence-dec19]
@@ -24,7 +24,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          source = [["49246819151","16731507363",807879,"cccdd65d65dcd505dceeb9ec614711b33091d4863b3e957d866262a1c4f18ff0","experimental-xz-arm64-monterey",{"xz":"9d688f5e93dc94373f0290044be4f38565a9f6d2ee30d9ee17f7be0d4dfb90f4"}],["49249998416","16733456568",895917,"591a54be027d3c747a1f81d9db9ed38b40ed8e8c93c89c081bca1132e4a8abc9","experimental-jq-oniguruma-arm64-monterey",{"jq":"7e76267ce73fc0f7f7ff7de9e9292cccc5f3c95f838a579cafba0775688f01b9","oniguruma":"8f0007bd7cf10e66e8329a04148752e431590bd33cb7995b0fbcdef028e4ea61"}],["49833338554","17016871282",93559,"2022c29d58ae7c32c4594974e7cfc43710af3d70c670787b8063aee6ad8ecf9a","measured-monterey-target-brew-catalog-not-build-proof",{}]]
+          source = [["49246819151","16731507363",807879,"cccdd65d65dcd505dceeb9ec614711b33091d4863b3e957d866262a1c4f18ff0","experimental-xz-arm64-monterey",{"xz":"9d688f5e93dc94373f0290044be4f38565a9f6d2ee30d9ee17f7be0d4dfb90f4"}],["49249998416","16733456568",895917,"591a54be027d3c747a1f81d9db9ed38b40ed8e8c93c89c081bca1132e4a8abc9","experimental-jq-oniguruma-arm64-monterey",{"jq":"7e76267ce73fc0f7f7ff7de9e9292cccc5f3c95f838a579cafba0775688f01b9","oniguruma":"8f0007bd7cf10e66e8329a04148752e431590bd33cb7995b0fbcdef028e4ea61"}]]
           out = Path("retained-evidence")
           pins = []
           state = ['initial']
@@ -90,7 +90,7 @@ jobs:
       - name: Retain a copy in the same repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: exact-monterey-evidence-retention-copy
+          name: exact-monterey-native-evidence-retention-copy
           path: retained-evidence/
           compression-level: 0
           retention-days: 90
