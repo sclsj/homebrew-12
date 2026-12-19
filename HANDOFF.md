@@ -1,5 +1,10 @@
 # Handoff: maintaining current Homebrew bottles for Apple Silicon Monterey
 
+**Current operating status (2026-12-19).** The [opt-in Core preview](https://github.com/sclsj/homebrew-core/tree/monterey-arm64-ci-preview) contains reviewed experimental ARM64 bottles, not an official or production tap. Review each release's evidence separately: CI on newer macOS, Monterey ABI verification, and native runtime testing are distinct. Preserve existing native evidence by exact bottle and dependency hashes. The all-formula rollout remains incomplete.
+
+The December 16 text below is a historical record. Its draft-only phase and proposed owner-Mac pilot are not current next steps. Keep both default branches and daily Homebrew unchanged; automate verification on GitHub Actions where feasible. Do not waive checks, promote an unverified artifact, or repeat successful native tests unnecessarily.
+
+
 **Status as of 2026-12-16.** This is the primary handoff for a successor agent (including a Dot). Read this first, then [cross-build-design.md](docs/cross-build-design.md) and the actual workflows/logs. The design notes are chronological; later results supersede earlier "pending" statements.
 
 ## 1. Objective and non-negotiable constraints

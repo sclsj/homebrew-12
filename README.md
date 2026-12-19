@@ -1,14 +1,19 @@
 # Homebrew 12 (experimental)
 
-Personal ARM64 bottle tap for macOS Monterey (minimum target 12.0, standard /opt/homebrew prefix). Not affiliated with Homebrew.
+An opt-in Apple Silicon bottle preview targeting macOS Monterey (`arm64_monterey`, deployment target 12.0). It is incomplete and is **not** the official Homebrew tap. It is not a production rollout.
 
-## Architecture
-- sclsj/homebrew-core: upstream formula mirror; do not edit it for the initial experiment.
-- This repository: selected formulas, compatibility patches and CI.
-- GitHub-hosted macOS ARM64 builds with Homebrew's cross-build target, followed by static checks.
-- Actual Monterey runtime verification is mandatory before publishing any bottle. Passing CI on a newer host is not equivalent to passing on Monterey.
+- [Opt-in Core preview](https://github.com/sclsj/homebrew-core/tree/monterey-arm64-ci-preview)
+- [Experimental releases](https://github.com/sclsj/homebrew-12/releases)
+- [Example: Entr 5.9](https://github.com/sclsj/homebrew-12/releases/tag/monterey-arm64-batch-50312784455), a hosted-CI-verified prerelease
 
-## Phase 1
-GNU hello, a small no-dependency C formula, is the first proof of concept. The workflow checks the host architecture, target tag, minimum OS load command and linked libraries, and produces an unpublished bottle and JSON artifact. The target is macOS 12.0 even though the intended machine runs 12.6.7.
+## What verification means
 
-No automatic releases, publishing, installation overrides or dependency reuse until the experiment passes. Later phases will address build-tool versus runtime dependencies, ABI/symbol availability, clean installation on Monterey, and pinned source/toolchain provenance. Do not use experimental artifacts for production.
+- **CI-verified:** The artifact passed the checks named in its release on GitHub-hosted runners. A newer macOS runner targeting Monterey is not a Monterey runtime.
+- **Monterey ABI-verified:** The artifact was checked against an authorized Monterey system-library inventory. Synthetic binary fixtures, deployment metadata, or compiler diagnostics alone do not establish this.
+- **Native-runtime-verified:** Only the exact bottle and dependency hashes tested on Monterey qualify, and only for the recorded test scope. Do not transfer the label to another build of the same version.
+
+Existing checks still apply. Do not change your daily Homebrew or run the disposable CI setup there. See [HANDOFF.md](HANDOFF.md) for the current boundary and the archived test record.
+
+## Original proof of concept (historical)
+
+The initial GNU Hello work produced an unpublished artifact. Its architecture and constraints are preserved in the [original README](https://github.com/sclsj/homebrew-12/blob/f0d266d6e10da0f489608eebdd72b9d9026840aa/README.md).
