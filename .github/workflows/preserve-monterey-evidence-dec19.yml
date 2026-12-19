@@ -1,0 +1,83 @@
+name: Preserve exact Monterey evidence ZIPs
+on:
+  push:
+    branches: [dot/preserve-monterey-evidence-dec19]
+    paths: ['.github/workflows/preserve-monterey-evidence-dec19.yml']
+permissions:
+  actions: read
+jobs:
+  preserve:
+    if: github.repository == 'sclsj/homebrew-12'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Verify original metadata and preserve exact ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir retained-evidence
+          python3 - <<'PY'
+          import hashlib, json, os, re, stat, subprocess
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          source = [["49246819151","16731507363",807879,"cccdd65d65dcd505dceeb9ec614711b33091d4863b3e957d866262a1c4f18ff0","experimental-xz-arm64-monterey",{"xz":"9d688f5e93dc94373f0290044be4f38565a9f6d2ee30d9ee17f7be0d4dfb90f4"}],["49249998416","16733456568",895917,"591a54be027d3c747a1f81d9db9ed38b40ed8e8c93c89c081bca1132e4a8abc9","experimental-jq-oniguruma-arm64-monterey",{"jq":"7e76267ce73fc0f7f7ff7de9e9292cccc5f3c95f838a579cafba0775688f01b9","oniguruma":"8f0007bd7cf10e66e8329a04148752e431590bd33cb7995b0fbcdef028e4ea61"}],["49833338554","17016871282",93559,"2022c29d58ae7c32c4594974e7cfc43710af3d70c670787b8063aee6ad8ecf9a","measured-monterey-target-brew-catalog-not-build-proof",{}]]
+          out = Path("retained-evidence")
+          pins = []
+          for run, aid, size, sha, name, inner in source:
+              run_path = f"repos/sclsj/homebrew-12/actions/runs/{run}"
+              api = json.loads(subprocess.check_output(["gh", "api", f"{run_path}/artifacts"]))
+              rows = [a for a in api["artifacts"] if a["id"] == int(aid)]
+              if len(rows) != 1:
+                  raise SystemExit("Expected exact original artifact")
+              a = rows[0]
+              if (a["expired"] or a["name"] != name or a["size_in_bytes"] != size
+                  or a["digest"] != f"sha256:{sha}" or a["workflow_run"]["id"] != int(run)):
+                  raise SystemExit("Original metadata mismatch")
+              bundle = out / (aid + ".zip")
+              with bundle.open("xb") as f:
+                  subprocess.run(["gh", "api", f"repos/sclsj/homebrew-12/actions/artifacts/{aid}/zip"],
+                                 stdout=f, check=True, timeout=30)
+              if bundle.stat().st_size != size or hashlib.sha256(bundle.read_bytes()).hexdigest() != sha:
+                  raise SystemExit("Exact original ZIP mismatch")
+              with ZipFile(bundle) as z:
+                  entries = z.infolist()
+                  names = {e.filename for e in entries}
+                  if (not entries or len(entries) != len(names) or len(names) > 20
+                      or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+@-]{0,160}", e.filename)
+                             or e.is_dir() or stat.S_ISLNK(e.external_attr >> 16)
+                             or e.file_size > 4000000 for e in entries)):
+                      raise SystemExit("Unexpected ZIP structure")
+                  if inner:
+                      payloads = {n for n in names if n.endswith(".tar.gz")}
+                      if len(payloads) != len(inner):
+                          raise SystemExit("Unexpected bottle count")
+                      for package, expected in inner.items():
+                          hits = [n for n in payloads if n.startswith(package + "--")]
+                          if len(hits) != 1 or hashlib.sha256(z.read(hits[0])).hexdigest() != expected:
+                              raise SystemExit("Historical bottle hash mismatch")
+                  else:
+                      required = {"input-sha256.json", "catalog.json", "inventory.json", "evidence.json", "quarantine.json"}
+                      if not required.issubset(names) or any(not n.endswith(".json") for n in names):
+                          raise SystemExit("Unexpected measured catalog member scope")
+                      m = json.loads(z.read("input-sha256.json"))
+                      for kind in ("catalog", "inventory", "evidence", "quarantine"):
+                          if hashlib.sha256(z.read(kind + ".json")).hexdigest() != m.get(kind):
+                              raise SystemExit("Catalog inner hash mismatch")
+              pins.append({"run_id": int(run), "original_artifact_id": int(aid),
+                           "original_name": name, "bytes": size, "sha256": sha,
+                           "historical_bottle_sha256": inner,
+                           "scope": "historical-native-smoke-exact-bytes-only" if inner else "measured-planning-input-not-build-evidence"})
+          (out / "provenance.json").write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
+          PY
+      - name: Retain a copy in the same repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exact-monterey-evidence-retention-copy
+          path: retained-evidence/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
