@@ -744,6 +744,7 @@ def linked_provider_record(data):
     umbrella=[]
     linkedit=[]
     attempts=set()
+    targets=[]
     for _ in range(n):
         cmd,size=fields("<II",cmds,p)
         require(size>=8 and size%8==0,"invalid export-provider load command")
@@ -765,6 +766,16 @@ def linked_provider_record(data):
             off,=fields("<I",c,8)
             require(off>=12,"invalid LC_RPATH offset in provider")
             rpaths.append(cstr(c,off)[0])
+        elif cmd==BUILD_VERSION:
+            platform,minimum,_,ntools=fields("<4I",c,8)
+            require(size==24+8*ntools and platform>0 and minimum>0,
+                    "invalid standalone provider LC_BUILD_VERSION")
+            targets.append({"platform":platform,"minimum":minimum})
+        elif cmd in (OLDER_MIN,0x25,0x2f,0x30):
+            minimum,_=fields("<2I",c,8)
+            require(size==16 and minimum>0,"invalid standalone provider LC_VERSION_MIN")
+            platform={OLDER_MIN:1,0x25:2,0x2f:3,0x30:4}[cmd]
+            targets.append({"platform":platform,"minimum":minimum})
         elif cmd in DYLD_INFO:
             require(size==48,"invalid classic dyld-info length in provider")
             offset,length=fields("<II",c,40)
@@ -783,6 +794,8 @@ def linked_provider_record(data):
                 linkedit.append((fo,fs))
     require(p==len(cmds),"trailing unread provider load commands")
     require(lib_id is not None,"linked dylib has no LC_ID_DYLIB")
+    if len(targets)>1:
+        raise Unsupported("multiple standalone provider deployment targets not modeled")
     if not attempts:
         raise Unsupported("provider has no export trie; legacy symbol-table fallback not audited")
     if len(attempts)!=1 or len(linkedit)!=1:
@@ -794,6 +807,7 @@ def linked_provider_record(data):
     return {"install_name":lib_id,"sha256":sha256(data).hexdigest(),"complete":True,
             "exports":sorted(direct),"reexports":aliases,"reexport_libraries":umbrella,
             "export_attributes":flags,
+            "deployment_target":targets[0] if targets else None,
             "loader_metadata":{"dependencies":loader_deps,"rpaths":rpaths}}
 
 def main():

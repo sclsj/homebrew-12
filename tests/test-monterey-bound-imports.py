@@ -49,9 +49,12 @@ def declare(root,search,first=True):
     }}
     return image,inv,db
 
-def provider_fixture(path, symbol, terminal, dependency=None, rpaths=()):
+def provider_fixture(path, symbol, terminal, dependency=None, rpaths=(), *,
+                     target=(1,0xc0000)):
     """Thin ARM64 MH_DYLIB with measured ordered load commands + export trie."""
     commands=[loadcmd(0xd,path,24)]
+    if target is not None:
+        commands.append(struct.pack("<6I",0x32,24,*target,0xf0000,0))
     if dependency is not None:
         commands.append(loadcmd(0xc,dependency,24))
     commands.extend(loadcmd(0x8000001c,item,12) for item in rpaths)
@@ -107,6 +110,42 @@ class BoundImportTest(unittest.TestCase):
                 self.assertEqual(mismatch["status"],"unverified")
                 self.assertIn("standalone re-export loader metadata",mismatch["unverified_reasons"][0])
                 self.assertFalse(mismatch["verified_imports"])
+
+    def test_selected_ordinary_transitive_provider_target(self):
+        # The root uses only the first dylib's export; the ordinary transitive
+        # load still selects a provider with independently pinned bytes.
+        encode=_b["macho"].linked_provider_record
+        app,inv,db=declare("/A/bin/app",["/first","/second"])
+        first=encode(provider_fixture(FIRST,"_need",b"\x00\x01",LEAF))
+        inv["images"][inv["root"]]["dependencies"][0]["expected_sha256"]=first["sha256"]
+        db["providers"][FIRST]=first
+        for target,status in (((1,0xc0000),"pass_bound_import_slice"),
+                              ((1,0xd0000),"fail"),((2,0xc0000),"fail"),
+                              (None,"unverified")):
+            with self.subTest(target=target):
+                leaf=encode(provider_fixture(LEAF,"_unrelated",b"\x00\x01",target=target))
+                db["providers"][LEAF]=leaf
+                inv["images"][FIRST]={"type":"dylib","sha256":first["sha256"],"dependencies":[
+                    {"name":LEAF,"kind":"load","expected_sha256":leaf["sha256"]}]}
+                inv["images"][LEAF]={"type":"dylib","sha256":leaf["sha256"],"dependencies":[]}
+                report=bound_audit(app,inv,db,require_standalone_targets=True)
+                self.assertEqual(report["status"],status)
+                self.assertEqual(report["verified_imports"][0]["selected_provider"],FIRST)
+                self.assertEqual(report["standalone_deployment_targets"].get(LEAF),
+                                 dict(zip(("platform","minimum"),target)) if target else None)
+                self.assertEqual(report["unmeasured_standalone_deployment_targets"],
+                                 [] if target else [LEAF])
+                if status=="fail":
+                    self.assertIn("macOS 12.0-compatible deployment target",report["errors"][0])
+        db["providers"][LEAF].pop("deployment_target")
+        self.assertEqual(bound_audit(app,inv,db)["status"],"pass_bound_import_slice")
+        strict=bound_audit(app,inv,db,require_standalone_targets=True)
+        self.assertEqual(strict["status"],"unverified")
+        self.assertIn("no measured standalone provider deployment target",strict["unverified_reasons"][0])
+        inv["images"][FIRST]["dependencies"]=[]
+        omitted=bound_audit(app,inv,db,require_standalone_targets=True)
+        self.assertEqual(omitted["status"],"unverified")
+        self.assertIn("needs matching measured loader metadata",omitted["unverified_reasons"][0])
 
     def test_executable_embedded_path_override_is_not_a_bound_ordinal_proof(self):
         search=["/second","/first"]

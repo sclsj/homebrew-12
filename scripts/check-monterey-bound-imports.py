@@ -53,7 +53,7 @@ def edge_index(edges):
         index[key]=value
     return index
 
-def bound_audit(image,inventory,export_db):
+def bound_audit(image,inventory,export_db,*,require_standalone_targets=False):
     need(export_db.get("schema")==1 and isinstance(export_db.get("providers"),dict),
          "invalid measured export database")
     root=inventory["root"]
@@ -115,6 +115,9 @@ def bound_audit(image,inventory,export_db):
             raise ValueError(f"export record hash differs from selected provider: {path}")
         return record
 
+    standalone_targets={}
+    without_target=set()
+    checked=set()
     for edge in edges.values():
         selected=edge.get("provider_identity")
         if selected and selected["kind"]==identities.CACHE:
@@ -124,6 +127,37 @@ def bound_audit(image,inventory,export_db):
                 gaps.append(str(e))
             except ValueError as e:
                 errors.append(str(e))
+
+        if not selected or selected["kind"]!=identities.FILE:
+            continue
+        path=edge["provider"]
+        if path in checked:
+            continue
+        checked.add(path)
+        record=providers.get(path)
+        if not isinstance(record,dict) or "deployment_target" not in record:
+            without_target.add(path)
+            if require_standalone_targets:
+                gaps.append(f"no measured standalone provider deployment target: {path}")
+            continue
+        try:
+            record=lookup_record(path,selected)
+            if require_standalone_targets and record.get("loader_metadata")!=declared_loader_metadata(path):
+                raise Unverified(f"standalone deployment coverage needs matching measured loader metadata: {path}")
+            target=record["deployment_target"]
+            if target is None:
+                without_target.add(path)
+                raise Unverified(f"no declared standalone provider deployment target: {path}")
+            need(isinstance(target,dict) and set(target)=={"platform","minimum"} and
+                 all(type(v) is int and 0<v<=0xffffffff for v in target.values()),
+                 f"invalid standalone provider deployment target record: {path}")
+            standalone_targets[path]=target
+            need(target["platform"]==1 and target["minimum"]<=macho.MAC12,
+                 f"standalone provider does not declare a macOS 12.0-compatible deployment target: {path}")
+        except Unverified as e:
+            gaps.append(str(e))
+        except ValueError as e:
+            errors.append(str(e))
 
     def by_name(path,name,kind=None):
         commands=images[path].get("dependencies",[])
@@ -228,6 +262,8 @@ def bound_audit(image,inventory,export_db):
             "encodings":encodings,"loader_status":g["status"],"verified_imports":verified,
             "missing_mandatory":missing,"missing_weak":weak_missing,"errors":sorted(set(errors)),
             "unverified_reasons":sorted(set(gaps)),
+            "standalone_deployment_targets":standalone_targets,
+            "unmeasured_standalone_deployment_targets":sorted(without_target),
             "scope":"independently pinned, declared executable-root loader graph and "
                     "full-image export records only; no runtime or whole Monterey ABI claim"}
 
@@ -238,6 +274,8 @@ def main():
     p.add_argument("--inventory-sha256",required=True)
     p.add_argument("--exports",required=True,type=Path)
     p.add_argument("--exports-sha256",required=True)
+    p.add_argument("--require-standalone-targets",action="store_true",
+                   help="leave the slice unverified unless all selected standalone providers have measured targets")
     args=p.parse_args()
     try:
         with args.image.open("rb") as fp:
@@ -245,7 +283,8 @@ def main():
         if len(image)>256*1024*1024:
             raise Unverified("executable exceeds byte budget")
         r=bound_audit(image,read_pinned(args.inventory,args.inventory_sha256),
-                      read_pinned(args.exports,args.exports_sha256))
+                      read_pinned(args.exports,args.exports_sha256),
+                      require_standalone_targets=args.require_standalone_targets)
     except (Unverified,graph.Unsupported,macho.Unsupported) as e:
         r={"status":"unverified","unverified_reasons":[str(e)]}
     except (ValueError,KeyError,TypeError,AttributeError,OSError,RecursionError) as e:

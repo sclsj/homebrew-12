@@ -80,6 +80,13 @@ def checked_names(value, what):
     return value
 
 
+def regular_blob(blobs, digest, name):
+    blob = blobs / f"{cache.digest(digest)}.tar.gz"
+    if not blob.is_file() or blob.is_symlink():
+        raise ValueError(f"Cached blob missing or not regular: {name}")
+    return blob
+
+
 def next_pass(plan, provenance, index, blobs):
     if (plan.get("schema") != 1 or plan.get("status") != "pilot-plan-only" or
         plan.get("target") != "arm64_monterey" or
@@ -137,9 +144,7 @@ def next_pass(plan, provenance, index, blobs):
                     # The index cannot redirect callers outside the digest store.
                     entry = index[key]
                     digest = cache.digest(entry["sha256"])
-                    blob = blobs / f"{digest}.tar.gz"
-                    if not blob.is_file() or blob.is_symlink():
-                        raise ValueError(f"Cached blob missing or not regular: {name}")
+                    blob = regular_blob(blobs, digest, name)
                     if not cache.verify(index, inputs, blob):
                         raise ValueError(f"Unexpected cache miss: {name}")
                     known[name] = digest
@@ -152,15 +157,55 @@ def next_pass(plan, provenance, index, blobs):
             "jobs": rows}
 
 
+def propose_index(plan, provenance, index, blobs, approved):
+    """Return an index proposal for independently approved outputs from one pass.
+
+    Neither the approval nor the blob store is created here. This function
+    checks identity against a replayed plan, not CI/release/ABI eligibility.
+    """
+    if (not isinstance(approved, dict) or
+        set(approved) != {"schema", "mode", "core_revision", "outputs"} or
+        type(approved["schema"]) is not int or approved["schema"] != 1 or
+        approved["mode"] != "exact-incremental-cache-outputs-v1" or
+        approved["core_revision"] != plan.get("core_revision") or
+        not isinstance(approved["outputs"], dict) or not approved["outputs"]):
+        raise ValueError("Unexpected or empty incremental cache output approval")
+
+    # Establish readiness from the original index only. An approval within this
+    # batch must not create readiness for a dependent in the same pass.
+    ready = {row["name"]: row for row in next_pass(plan, provenance, index, blobs)["jobs"]}
+    proposal = index.copy()
+    for name, approval in sorted(approved["outputs"].items()):
+        row = ready.get(name)
+        if row is None or row["state"] not in ("build-ready", "cache-verified"):
+            raise ValueError(f"Output is not an eligible build row: {name}")
+        if not isinstance(approval, dict) or set(approval) != {"build_key", "sha256"}:
+            raise ValueError(f"Unexpected output approval fields: {name}")
+        key = cache.digest(approval["build_key"])
+        if key != row["build_key"]:
+            raise ValueError(f"Approved build key differs from current plan: {name}")
+        sha = cache.digest(approval["sha256"])
+        if row["state"] == "cache-verified" and row["sha256"] != sha:
+            raise ValueError(f"Approved output conflicts with existing cache entry: {name}")
+        blob = regular_blob(blobs, sha, name)
+        cache.register(proposal, row["inputs"], blob, sha)
+    return proposal
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path)
     parser.add_argument("provenance", type=Path)
     parser.add_argument("index", type=Path)
     parser.add_argument("blobs", type=Path)
+    parser.add_argument("--approved-outputs", type=Path,
+                        help="emit only a separate proposed index from reviewed outputs")
     args = parser.parse_args()
     try:
-        print(json.dumps(next_pass(read_json(args.plan), read_json(args.provenance),
-                                   read_json(args.index), args.blobs), indent=2))
+        inputs = (read_json(args.plan), read_json(args.provenance),
+                  read_json(args.index), args.blobs)
+        result = (propose_index(*inputs, read_json(args.approved_outputs))
+                  if args.approved_outputs is not None else next_pass(*inputs))
+        print(json.dumps(result, indent=2))
     except (KeyError, OSError, TypeError, ValueError) as exc:
         parser.exit(1, f"Incremental planning failed: {exc}\n")

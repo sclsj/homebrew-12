@@ -1,5 +1,8 @@
 import hashlib
 import importlib.util
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +40,97 @@ class PlannerTest(unittest.TestCase):
         path.write_bytes(payload)
         mod.cache.register(self.index, row["inputs"], path, digest)
         return path
+
+    def approved(self, **outputs):
+        return {"schema": 1, "mode": "exact-incremental-cache-outputs-v1",
+                "core_revision": self.plan["core_revision"], "outputs": outputs}
+
+    def saved_output(self, row, payload):
+        sha = hashlib.sha256(payload).hexdigest()
+        path = self.blobs / f"{sha}.tar.gz"
+        path.write_bytes(payload)
+        return {"build_key": row["build_key"], "sha256": sha}, path
+
+    def proposal(self, approved):
+        return mod.propose_index(self.plan, self.pins, self.index, self.blobs, approved)
+
+    def test_propose_outputs_then_plan_next_layer_and_replay_idempotently(self):
+        _, parent, _, independent = self.jobs()
+        par, _ = self.saved_output(parent, b"libb")
+        extra, _ = self.saved_output(independent, b"independent")
+        approved = self.approved(libb=par, example=extra)
+        proposal = self.proposal(approved)
+        self.assertEqual(self.index, {})
+        self.assertEqual(set(proposal), {parent["build_key"], independent["build_key"]})
+        self.index = proposal
+        _, parent, child, independent = self.jobs()
+        self.assertEqual((parent["state"], child["state"], independent["state"]),
+                         ("cache-verified", "build-ready", "cache-verified"))
+        self.assertEqual(child["inputs"]["runtime_bottles"]["libb"], par["sha256"])
+        self.assertEqual(self.proposal(approved), proposal)
+
+    def test_proposal_rejects_replayed_or_misplaced_approval(self):
+        _, parent, _, _ = self.jobs()
+        par, _ = self.saved_output(parent, b"libb")
+        wrong = self.approved(libb=par)
+        wrong["core_revision"] = "e" * 40
+        with self.assertRaisesRegex(ValueError, "Unexpected"):
+            self.proposal(wrong)
+        with self.assertRaisesRegex(ValueError, "build key differs"):
+            self.proposal(self.approved(example=par))
+        self.plan["jobs"][0]["sha256"] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "build key differs"):
+            self.proposal(self.approved(libb=par))
+
+    def test_external_unknown_and_waiting_rows_cannot_be_approved(self):
+        _, parent, _, _ = self.jobs()
+        par, _ = self.saved_output(parent, b"libb")
+        for name in ("liba", "cli", "unknown"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "not an eligible build row"):
+                self.proposal(self.approved(libb=par, **{name: par}))
+            self.assertEqual(self.index, {})
+
+    def test_proposal_is_not_partial_for_bad_bytes_missing_blob_or_symlink(self):
+        _, parent, _, independent = self.jobs()
+        par, path = self.saved_output(parent, b"libb")
+        extra, extra_path = self.saved_output(independent, b"independent")
+        approved = self.approved(libb=par, example=extra)
+        path.write_bytes(b"wrong")
+        with self.assertRaisesRegex(ValueError, "Archive checksum mismatch"):
+            self.proposal(approved)
+        self.assertEqual(self.index, {})
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "Cached blob missing"):
+            self.proposal(approved)
+        path.symlink_to(extra_path)
+        with self.assertRaisesRegex(ValueError, "not regular"):
+            self.proposal(approved)
+        self.assertEqual(self.index, {})
+
+    def test_proposal_refuses_conflicting_output_for_existing_build_key(self):
+        _, parent, _, _ = self.jobs()
+        self.put(parent, b"existing valid libb")
+        replacement, _ = self.saved_output(parent, b"different valid libb")
+        with self.assertRaisesRegex(ValueError, "conflicts with existing"):
+            self.proposal(self.approved(libb=replacement))
+
+    def test_cli_prints_only_a_complete_proposal_and_leaves_index_untouched(self):
+        _, parent, _, independent = self.jobs()
+        par, _ = self.saved_output(parent, b"libb")
+        extra, extra_path = self.saved_output(independent, b"example")
+        values = [self.plan, self.pins, self.index, self.approved(libb=par, example=extra)]
+        paths = [self.blobs / name for name in ("plan.json", "pins.json", "index.json", "approved.json")]
+        for path, value in zip(paths, values):
+            path.write_text(json.dumps(value), encoding="utf-8")
+        args = [sys.executable, spec.origin, *map(str, paths[:3]), str(self.blobs),
+                "--approved-outputs", str(paths[3])]
+        success = subprocess.run(args, text=True, capture_output=True, check=True)
+        self.assertEqual(set(json.loads(success.stdout)), {par["build_key"], extra["build_key"]})
+        extra_path.write_bytes(b"corrupt")
+        failure = subprocess.run(args, text=True, capture_output=True, check=False)
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertEqual(failure.stdout, "")
+        self.assertEqual(paths[2].read_text(encoding="utf-8"), "{}")
 
     def test_layered_reuse_waits_and_then_verifies(self):
         first = self.jobs()
